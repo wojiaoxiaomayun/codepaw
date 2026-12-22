@@ -1,4 +1,4 @@
-module codex-board
+module codepaw
 
 go 1.27.3
 

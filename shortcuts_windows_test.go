@@ -33,6 +33,9 @@ func TestThemeAssets(t *testing.T) {
 			seen[string(img)] = true
 			path, err := cacheIcon(root, key)
 			mustOK(t, err)
+			if filepath.Dir(path) != filepath.Join(root, "CodePaw", "Icons") {
+				t.Fatalf("unexpected icon cache path %q", path)
+			}
 			data, err := os.ReadFile(path)
 			mustOK(t, err)
 			if len(data) < 6 || binary.LittleEndian.Uint16(data[4:6]) != 10 {
@@ -96,7 +99,7 @@ func TestThemeShortcuts(t *testing.T) {
 	}
 
 	sync(first, false, false)
-	path := filepath.Join(desktop, "Codex Board.lnk")
+	path := filepath.Join(desktop, "CodePaw.lnk")
 	if _, err := os.Lstat(path); !os.IsNotExist(err) {
 		t.Fatal("sync should not create a shortcut")
 	}
@@ -115,7 +118,7 @@ func TestThemeShortcuts(t *testing.T) {
 	check(path, first, "")
 	renamed := filepath.Join(desktop, "面板.lnk")
 	mustOK(t, os.Rename(path, renamed))
-	pin := filepath.Join(taskbar, "Board.lnk")
+	pin := filepath.Join(taskbar, "CodePaw.lnk")
 	link, err := newLink()
 	mustOK(t, err)
 	mustOK(t, link.load(renamed))

@@ -16,7 +16,7 @@ const picker = ref<InstanceType<typeof ChoiceMenu>>()
 const confirm = ref<HTMLDialogElement>()
 const panel = ref<HTMLElement>()
 const screens = new Map<string, InstanceType<typeof TerminalScreen>>()
-const heightKey = 'board.terminalHeight'
+const heightKey = 'codepaw.terminalHeight'
 const height = ref(Number(localStorage.getItem(heightKey)) || 250)
 let dragStart = 0
 function resize(delta: number) {

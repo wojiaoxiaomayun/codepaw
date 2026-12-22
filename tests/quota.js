@@ -224,7 +224,7 @@ async (page) => {
   })
   await refresh.click()
   await panel.getByText('100%', { exact: true }).waitFor()
-  await page.evaluate(() => window.eventFromCodex('board/offline', {}))
+  await page.evaluate(() => window.eventFromCodex('codepaw/offline', {}))
   await panel.getByText(/已离线/).waitFor()
   check((await percent()) === '' && (await refresh.isDisabled()), 'offline')
   await page.keyboard.press('Escape')

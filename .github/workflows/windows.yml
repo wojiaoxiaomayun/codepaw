@@ -36,8 +36,8 @@ jobs:
       - name: Check Windows version and update manifest
         shell: pwsh
         run: |
-          $manifest = Get-Content -Raw build/CodexBoard-windows-amd64.json | ConvertFrom-Json
-          $exe = Get-Item build/CodexBoard.exe
+          $manifest = Get-Content -Raw build/CodePaw-windows-amd64.json | ConvertFrom-Json
+          $exe = Get-Item build/CodePaw.exe
           if ($exe.VersionInfo.ProductVersion -ne $manifest.version -or
               $exe.Length -ne $manifest.size -or
               (Get-FileHash $exe.FullName -Algorithm SHA256).Hash -ne $manifest.sha256) {
@@ -45,11 +45,11 @@ jobs:
           }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: CodexBoard-windows-amd64
+          name: CodePaw-windows-amd64
           if-no-files-found: error
           path: |
-            build/CodexBoard.exe
-            build/CodexBoard-windows-amd64.json
+            build/CodePaw.exe
+            build/CodePaw-windows-amd64.json
 
   release:
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
@@ -61,11 +61,11 @@ jobs:
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          name: CodexBoard-windows-amd64
+          name: CodePaw-windows-amd64
       - name: Publish Windows portable release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" CodexBoard.exe CodexBoard-windows-amd64.json \
+          gh release create "$GITHUB_REF_NAME" CodePaw.exe CodePaw-windows-amd64.json \
             --repo "$GITHUB_REPOSITORY" --verify-tag \
             --title "CodePaw $GITHUB_REF_NAME" --generate-notes

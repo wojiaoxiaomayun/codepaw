@@ -15,7 +15,7 @@ import (
 // Run the installed CLI against an isolated local Responses API, without using
 // the user's projects, config, credentials or model quota.
 func TestGitMessageLocal(t *testing.T) {
-	if os.Getenv("BOARD_CHECK_STREAM") != "1" {
+	if os.Getenv("CODEPAW_CHECK_STREAM") != "1" {
 		t.Skip("requires local Codex CLI")
 	}
 	root := newGitFixture(t)

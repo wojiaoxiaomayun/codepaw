@@ -11,7 +11,7 @@ export const swatches = [
 ] as const
 export type ProjectGroup = { id: string; name: string; color: string; paths: string[] }
 export const ungrouped = 'unsorted'
-const storageKey = 'board.projectGroups.v1'
+const storageKey = 'codepaw.projectGroups.v1'
 type Library = { groups: ProjectGroup[]; collapsed: string[]; loose: string[] }
 
 export function normalize(s: string) {

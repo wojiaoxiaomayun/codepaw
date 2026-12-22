@@ -10,7 +10,7 @@ async (page) => {
     localStorage.clear()
     const dirs = ['D:\\Work\\Atlas', 'D:\\Work\\Northwind', 'D:\\Personal\\中文项目']
     localStorage.setItem(
-      'board.projectGroups.v1',
+      'codepaw.projectGroups.v1',
       JSON.stringify({
         collapsed: ['work'],
         groups: [{ id: 'work', name: '产品研发', color: '#68c8a6', paths: dirs.slice(0, 2) }],

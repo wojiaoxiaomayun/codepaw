@@ -250,7 +250,7 @@ async (page) => {
   await has(entry, 'access', '项目编辑')
   await page.evaluate(() =>
     localStorage.setItem(
-      'board.sessionDefaults.v1',
+      'codepaw.sessionDefaults.v1',
       JSON.stringify({ model: 'retired', effort: 'high', access: 'read-only' }),
     ),
   )
@@ -264,11 +264,11 @@ async (page) => {
   await save()
   assert(
     await page.evaluate(
-      () => JSON.parse(localStorage.getItem('board.sessionDefaults.v1')).model === 'retired',
+      () => JSON.parse(localStorage.getItem('codepaw.sessionDefaults.v1')).model === 'retired',
     ),
     'lost temporarily unavailable model',
   )
-  await page.evaluate(() => localStorage.setItem('board.sessionDefaults.v1', '{"access":"full"'))
+  await page.evaluate(() => localStorage.setItem('codepaw.sessionDefaults.v1', '{"access":"full"'))
   await page.reload()
   await page.locator('.history-item').first().waitFor()
   await has(entry, 'access', '项目编辑')

@@ -325,7 +325,7 @@ async function save() {
       >
         <h4>关于与更新</h4>
         <div class="row version-info">
-          <img src="/board.png" width="44" height="44" alt="" />
+          <img src="/codepaw.png" width="44" height="44" alt="" />
           <div>
             <strong>{{ appName }}</strong>
             <p class="subtle">v{{ appVersion }} · Windows x64 便携版</p>

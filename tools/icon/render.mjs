@@ -5,9 +5,9 @@ const root = new URL('../../', import.meta.url)
 const accents = JSON.parse(readFileSync(new URL('src/accents.json', root), 'utf8'))
 
 // Share the sidebar's artwork and accent lighting with the native window and shortcuts.
-const png = readFileSync(new URL('public/board.png', root)).toString('base64')
-const source = readFileSync(new URL('src/board.svg', root), 'utf8').replace(
-  '/board.png',
+const png = readFileSync(new URL('public/codepaw.png', root)).toString('base64')
+const source = readFileSync(new URL('src/codepaw.svg', root), 'utf8').replace(
+  '/codepaw.png',
   'data:image/png;base64,' + png,
 )
 mkdirSync(new URL('dist/icons/', root), { recursive: true })

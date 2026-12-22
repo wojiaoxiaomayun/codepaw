@@ -49,7 +49,7 @@ import {
   visible,
   type Session,
 } from './board'
-import boardMark from './board.svg?raw'
+import codePawMark from './codepaw.svg?raw'
 import HistoryList from './History.vue'
 import TodoList from './TodoList.vue'
 import GitView from './GitView.vue'
@@ -102,7 +102,7 @@ if (customButtons) {
   )
 }
 
-const light = ref(localStorage.getItem('theme') === 'light'),
+const light = ref(localStorage.getItem('codepaw.theme') === 'light'),
   collapsed = ref(false)
 provide('light', light)
 const grouped = ref(false),
@@ -229,7 +229,7 @@ function key(e: KeyboardEvent) {
       break
   }
 }
-watch(light, (v) => localStorage.setItem('theme', v ? 'light' : 'dark'))
+watch(light, (v) => localStorage.setItem('codepaw.theme', v ? 'light' : 'dark'))
 onMounted(() => {
   void loadEditors()
   void restoreWorkspace({ initial, draftProject, grouped, columns, compact, collapsed }).then(connect)
@@ -246,7 +246,7 @@ onUnmounted(() => window.removeEventListener('keydown', key))
   >
     <ResizableSidebar v-show="!collapsed">
       <div class="brand row">
-        <span class="brand-mark" v-html="boardMark"></span>
+        <span class="brand-mark" v-html="codePawMark"></span>
         <span>Code<b>Paw</b></span>
         <button
           class="version ml"

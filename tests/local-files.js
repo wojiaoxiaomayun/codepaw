@@ -62,7 +62,7 @@ async (page) => {
   const word = 'D:\\材料\\会议纪要.docx'
   const archive = 'E:\\存档\\old.zip'
   await page.evaluate(async (path) => {
-    const png = await (await fetch('/board.png')).arrayBuffer()
+    const png = await (await fetch('/codepaw.png')).arrayBuffer()
     window.picked = [
       { path, data: btoa('%PDF-1.7 private bytes') },
       { path: 'D:\\说明.md', data: btoa('some text') },

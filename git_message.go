@@ -87,7 +87,7 @@ func (b *Board) GitMessage(ctx context.Context, cwd, version, model string) (git
 		return gitDraft{}, err
 	}
 	// Keep repository instructions and chat history out of one-off drafts.
-	dir, err := os.MkdirTemp("", "codex-board-message-")
+	dir, err := os.MkdirTemp("", "codepaw-message-")
 	if err != nil {
 		return gitDraft{}, err
 	}

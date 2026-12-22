@@ -33,7 +33,7 @@ func (t *boardTray) install(w *mygo.Window, icon []byte) {
 		{Label: "打开 " + displayName, Click: func(*mygo.MenuItem, *mygo.Window) { show() }},
 		{Label: "查看 Todos", Click: func(*mygo.MenuItem, *mygo.Window) {
 			show()
-			_ = updates.Broadcast(`{"method":"board/todos"}`)
+			_ = updates.Broadcast(`{"method":"codepaw/todos"}`)
 		}},
 		mygo.Separator(),
 		{Label: "退出应用", Click: func(*mygo.MenuItem, *mygo.Window) { mygo.App.Quit() }},

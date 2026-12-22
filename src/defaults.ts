@@ -37,7 +37,7 @@ export function proxyAddress(mode: ProxyMode, input: string) {
   return url.origin
 }
 
-const key = 'board.sessionDefaults.v1'
+const key = 'codepaw.sessionDefaults.v1'
 
 export function factoryDefaults(): Preferences {
   return {

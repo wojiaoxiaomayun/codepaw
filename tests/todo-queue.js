@@ -14,7 +14,7 @@ async (page) => {
       ;['A1', 'A2', 'B1', 'C1', 'A3', 'D1', 'X1', 'B2', 'C2'].forEach((title, i) => {
         const cwd = title.startsWith('X') ? '' : i === 1 ? 'd:\\work\\a\\' : 'D:\\Work\\' + title[0]
         localStorage.setItem(
-          'board.todo.v1.' + i,
+          'codepaw.todo.v1.' + i,
           JSON.stringify({ id: String(i), title, cwd, created: 100 + i, done: i === 8 }),
         )
       })
@@ -71,7 +71,7 @@ async (page) => {
   })
   await page.goto('http://127.0.0.1:51389/')
   await page.locator('.history-item,.no-rows,.entry textarea').first().waitFor()
-  await page.evaluate(() => window.emit('board/todos', {}))
+  await page.evaluate(() => window.emit('codepaw/todos', {}))
   const bar = page.locator('.queue-bar')
   const card = (name) => page.locator('.todo-row').filter({ hasText: name })
   const limit = bar.locator('.choice-trigger.concurrency')
@@ -129,7 +129,7 @@ async (page) => {
   await done('A2')
   await wait('A2,D1')
   await done('D1')
-  await page.evaluate(() => window.emit('board/todos', {}))
+  await page.evaluate(() => window.emit('codepaw/todos', {}))
   await bar.getByText('排队 0').waitFor()
   check(errors.length === 0, errors.join('\n'))
   return { ok: true }

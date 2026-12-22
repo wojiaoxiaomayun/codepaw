@@ -125,7 +125,7 @@ func TestReferenceIsolation(t *testing.T) {
 		t.Fatal("unrelated grant cleared")
 	}
 	for _, id := range []string{"one", "", "src\nbad", "../../other"} {
-		if _, err := c.referenceRequest(context.Background(), "turn/start", object{"threadId": "one", "boardReferenceIds": []any{id}}); err == nil {
+		if _, err := c.referenceRequest(context.Background(), "turn/start", object{"threadId": "one", "codePawReferenceIds": []any{id}}); err == nil {
 			t.Fatal("accepted", id)
 		}
 	}

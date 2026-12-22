@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="256" height="256" viewBox="0 0 256 256" aria-hidden="true">
+  <defs>
+    <image id="codepawKitten" xlink:href="/codepaw.png" width="256" height="256"/>
+    <mask id="codepawShape" mask-type="alpha">
+      <use xlink:href="#codepawKitten"/>
+    </mask>
+    <linearGradient id="codepawRim" x1="0" y1="0" x2="0" y2="1">
+      <stop offset=".81" stop-color="currentColor" stop-opacity="0"/>
+      <stop offset=".98" stop-color="currentColor" stop-opacity=".9"/>
+    </linearGradient>
+  </defs>
+  <use xlink:href="#codepawKitten"/>
+  <rect width="256" height="256" fill="url(#codepawRim)" mask="url(#codepawShape)"/>
+</svg>

@@ -135,7 +135,7 @@ function assign(path: string, section: ProjectGroup) {
 function start(e: DragEvent, path: string) {
   if (!e.dataTransfer) return
   dragging.value = path
-  e.dataTransfer.setData('application/x-board-project', path)
+  e.dataTransfer.setData('application/x-codepaw-project', path)
   e.dataTransfer.effectAllowed = 'move'
 }
 function end() {
@@ -148,7 +148,7 @@ function hover(e: DragEvent, id: string) {
   over.value = id
 }
 function drop(e: DragEvent, section: ProjectGroup) {
-  if (dragging.value && dragging.value === e.dataTransfer?.getData('application/x-board-project')) {
+  if (dragging.value && dragging.value === e.dataTransfer?.getData('application/x-codepaw-project')) {
     e.preventDefault()
     assign(dragging.value, section)
   }

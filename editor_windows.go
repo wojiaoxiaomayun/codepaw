@@ -96,7 +96,7 @@ func editorConfigPath() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(root, "Codex Board", "editors.json"), nil
+	return filepath.Join(root, displayName, "editors.json"), nil
 }
 
 func (b *Board) ListEditors() ([]projectEditor, error) {

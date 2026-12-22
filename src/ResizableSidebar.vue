@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 
-const storageKey = 'board.sidebarWidth'
+const storageKey = 'codepaw.sidebarWidth'
 const minimum = 180
 const viewport = ref(window.innerWidth)
 const maximum = computed(() =>

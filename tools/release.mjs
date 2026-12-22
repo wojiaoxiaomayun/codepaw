@@ -8,11 +8,11 @@ if (lock.version !== version || lock.packages[''].version !== version)
 if (process.env.GITHUB_REF_TYPE === 'tag' && process.env.GITHUB_REF_NAME !== 'v' + version)
   throw new Error('发布标签必须与 package.json 一致，预期 v' + version)
 
-const exe = readFileSync('build/CodexBoard.exe')
+const exe = readFileSync('build/CodePaw.exe')
 const manifest = {
   version,
   size: exe.length,
   sha256: createHash('sha256').update(exe).digest('hex'),
 }
-writeFileSync('build/CodexBoard-windows-amd64.json', JSON.stringify(manifest, null, 2) + '\n')
+writeFileSync('build/CodePaw-windows-amd64.json', JSON.stringify(manifest, null, 2) + '\n')
 console.log('CodePaw v' + version, manifest.sha256)

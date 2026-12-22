@@ -9,7 +9,7 @@ import (
 
 // Optional integration check. Never log account identifiers or credit balances.
 func TestLocalQuota(t *testing.T) {
-	if os.Getenv("BOARD_CHECK_QUOTA") != "1" {
+	if os.Getenv("CODEPAW_CHECK_QUOTA") != "1" {
 		t.Skip("opt in to a read-only Codex usage check")
 	}
 	cmd, err := newCommand()

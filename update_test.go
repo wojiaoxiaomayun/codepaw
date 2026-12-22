@@ -14,7 +14,7 @@ import (
 	"strings"
 	"testing"
 
-	"codex-board/internal/version"
+	"codepaw/internal/version"
 )
 
 type updateTransport func(*http.Request) (*http.Response, error)
@@ -25,11 +25,15 @@ func mockUpdates(t *testing.T, b *Board, m *releaseManifest, payload []byte) {
 	t.Helper()
 	b.updater.init()
 	b.updater.client.Transport = updateTransport(func(r *http.Request) (*http.Response, error) {
+		if got := r.UserAgent(); got != "CodePaw/"+appVersion.String() {
+			t.Fatalf("unexpected updater user agent %q", got)
+		}
+		const releases = "https://github.com/wojiaoxiaomayun/codepaw/releases"
 		var data []byte
 		switch r.URL.String() {
-		case manifestURL:
+		case releases + "/latest/download/CodePaw-windows-amd64.json":
 			data, _ = json.Marshal(m)
-		case releasesURL + "/download/v" + m.Version + "/CodexBoard.exe":
+		case releases + "/download/v" + m.Version + "/CodePaw.exe":
 			data = payload
 		default:
 			t.Fatalf("unexpected URL %v", r.URL)
@@ -108,13 +112,13 @@ func TestUpdateRunningExecutable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if os.Getenv("BOARD_UPDATE_FIXTURE") != exe || filepath.Base(exe) != "Board 更新测试.exe" {
-		target := filepath.Join(t.TempDir(), "Board 更新测试.exe")
+	if os.Getenv("CODEPAW_UPDATE_FIXTURE") != exe || filepath.Base(exe) != "CodePaw 更新测试.exe" {
+		target := filepath.Join(t.TempDir(), "CodePaw 更新测试.exe")
 		if err := os.WriteFile(target, data, 0700); err != nil {
 			t.Fatal(err)
 		}
 		cmd := exec.CommandContext(t.Context(), target, "-test.run=^TestUpdateRunningExecutable$")
-		cmd.Env = append(os.Environ(), "BOARD_UPDATE_FIXTURE="+target)
+		cmd.Env = append(os.Environ(), "CODEPAW_UPDATE_FIXTURE="+target)
 		if out, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("%v: %s", err, out)
 		}
@@ -147,7 +151,7 @@ func TestUpdateRunningExecutable(t *testing.T) {
 	if current, err := os.ReadFile(exe); err != nil || !bytes.Equal(next, current) {
 		t.Fatal("wrong installed executable")
 	}
-	if backup, err := os.ReadFile(exe + ".codex-board.bak"); err != nil || !bytes.Equal(data, backup) {
+	if backup, err := os.ReadFile(exe + ".codepaw.bak"); err != nil || !bytes.Equal(data, backup) {
 		t.Fatal("backup missing")
 	}
 	b.tray.unfinished.Store(1)

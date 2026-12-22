@@ -4,9 +4,9 @@ Windows 多会话桌面面板。MyGo 承载 Vue 3 界面，Go 后端通过标准
 
 ## 开始使用
 
-从 [GitHub Releases 下载 Windows x64 便携版](https://github.com/wojiaoxiaomayun/codex-board/releases/latest/download/CodexBoard.exe)，将 `CodexBoard.exe` 保存到有写入权限的文件夹后双击运行，无需安装。需要 WebView2 以及已安装和登录的 Codex。左下角的“已连接”代表本地服务连接正常，模型调用仍取决于本机账号和配置。
+从 [GitHub Releases 下载 Windows x64 便携版](https://github.com/wojiaoxiaomayun/codepaw/releases/latest/download/CodePaw.exe)，将 `CodePaw.exe` 保存到有写入权限的文件夹后双击运行，无需安装。需要 WebView2 以及已安装和登录的 Codex。左下角的“已连接”代表本地服务连接正常，模型调用仍取决于本机账号和配置。
 
-CodePaw 沿用 Codex Board 的程序文件名、更新地址和本地数据目录。原有设置和工作区可以继续使用。
+从 v0.2.0 起，CodePaw 使用独立的数据目录和更新地址。v0.1.x 用户请先结束任务、关闭终端并从托盘退出旧版，再手动下载并运行新版。新版不会导入或删除旧版的设置、项目分组、待办和草稿。需要查看旧数据时，请保留原程序和数据目录。
 
 窗口操作与面板共用一条顶栏。拖动顶部空白处或左上角的 CodePaw 标志可以移动窗口，双击可以最大化或还原。最小化、最大化和关闭按钮在右上角。
 
@@ -26,7 +26,7 @@ Ctrl + N 新建，Ctrl + K 查历史，Ctrl + B 折叠侧栏。
 ## 系统托盘
 
 - 默认点主窗口右上角的 × 会收起到 Windows 托盘。运行中的任务和已启动的待办队列会继续执行。鼠标停在图标上可查看运行、待处理和排队数量。
-- 点击托盘图标或再次打开 EXE 返回原窗口。右键菜单可以直接打开 Todos，或选择「退出应用」。退出时如果还有任务，会要求确认。需要单独再开一个窗口时可运行 `CodexBoard.exe --new-window`。
+- 点击托盘图标或再次打开 EXE 返回原窗口。右键菜单可以直接打开 Todos，或选择「退出应用」。退出时如果还有任务，会要求确认。需要单独再开一个窗口时可运行 `CodePaw.exe --new-window`。
 - 在「设置」的「窗口与通知」中关闭「关闭窗口时收起到系统托盘」并保存，点 × 就会退出。退出应用会断开服务并中断运行中的任务。
 
 ## 消息操作
@@ -73,9 +73,9 @@ Ctrl + N 新建，Ctrl + K 查历史，Ctrl + B 折叠侧栏。
 
 ### 关于与更新
 
-- 点击左上角的版本号即可查看当前版本。默认启动时和每隔 6 小时检查 [GitHub 正式版](https://github.com/wojiaoxiaomayun/codex-board/releases)。关闭「自动更新」并保存后，仍可手动点击「检查更新」和「下载更新」。
+- 点击左上角的版本号即可查看当前版本。默认启动时和每隔 6 小时检查 [GitHub 正式版](https://github.com/wojiaoxiaomayun/codepaw/releases)。关闭「自动更新」并保存后，仍可手动点击「检查更新」和「下载更新」。
 - 自动更新会下载新版便携 EXE，核对文件大小、SHA-256 和 Windows x64 格式，备份旧程序后原位替换。不会自动退出或打断会话。设置齿轮出现提示点后，可点「立即重启」或下次启动时使用新版。运行中的任务、待处理队列和终端会阻止立即重启。
-- 关闭窗口默认收起到托盘。需要手动重启时，先结束任务并关闭终端，从托盘退出应用后再打开。要回退时，退出应用，将同目录的 `CodexBoard.exe.codex-board.bak` 恢复为原文件名，并关闭自动更新。重命名过 EXE 时备份名也会相应变化。
+- 关闭窗口默认收起到托盘。需要手动重启时，先结束任务并关闭终端，从托盘退出应用后再打开。要回退时，退出应用，将同目录的 `CodePaw.exe.codepaw.bak` 恢复为原文件名，并关闭自动更新。重命名过 EXE 时备份名也会相应变化。
 - 更新通过系统网络环境访问 GitHub，不使用面板中仅供 Codex 的代理。网络或目录权限有问题时，可从发布页手动下载。旧版没有更新入口时需要先手动换成支持更新的版本。
 
 ### 外观
@@ -83,7 +83,7 @@ Ctrl + N 新建，Ctrl + K 查历史，Ctrl + B 折叠侧栏。
 - 首次使用和“全部恢复默认”时采用鸢紫主题。已保存的主题色保持不变，早期未记录主题色的会话设置沿用青柠。首页和空白会话的插画、Geist 和 Geist Mono 字体均随应用打包。
 - “主题色”有青柠、薄荷、晴空、靛蓝、鸢紫、蔷薇、珊瑚和琥珀八款预设。点击色块或用方向键切换可即时预览。右上角的深浅模式切换会保留选色，项目分组和状态提示各自保留原色。
 - 侧栏、窗口、托盘和任务栏都使用抱云猫图标。蓝云底部的光晕随主题色预览，取消后恢复原色。点击“保存设置”或切换深浅模式后，面板会同步桌面快捷方式的图标。桌面上还没有快捷方式时，可以在色板下方点击“创建桌面快捷方式”，使用已保存的颜色。
-- 仅同步当前用户桌面和任务栏中直接指向当前程序的快捷方式，不会自动固定应用。Windows 可能会暂时保留固定图标的旧颜色。资源管理器中 `CodexBoard.exe` 文件本身使用内置的默认图标。
+- 仅同步当前用户桌面和任务栏中直接指向当前程序的快捷方式，不会自动固定应用。Windows 可能会暂时保留固定图标的旧颜色。资源管理器中 `CodePaw.exe` 文件本身使用内置的默认图标。
 
 ### 外部编辑器
 
@@ -91,7 +91,7 @@ Ctrl + N 新建，Ctrl + K 查历史，Ctrl + B 折叠侧栏。
 - 点击会话右上角的文件夹下拉按钮，或打开左侧项目的「⋯」或右键菜单，选择「用 VS Code 打开」等选项即可打开对应目录。菜单中的「配置编辑器…」可直接进入设置。
 - 选择快捷方式时，面板会保存目标程序路径。启动编辑器时只传入所选目录，忽略快捷方式原有的参数。编辑器需支持从命令行打开目录。
 - 添加编辑器和启动面板时会从目标 EXE 读取原生图标，在设置、项目和会话菜单中显示。快捷方式的箭头和自定义图标不会带入。读不到图标时显示通用代码图标。
-- 配置保存在 `%APPDATA%\Codex Board\editors.json`。移除条目或「全部恢复默认」并保存会清除对应配置，已安装的编辑器不受影响。
+- 配置保存在 `%APPDATA%\CodePaw\editors.json`。移除条目或「全部恢复默认」并保存会清除对应配置，已安装的编辑器不受影响。
 
 ### 模型与权限
 
@@ -206,13 +206,13 @@ npm ci
 npm run desktop
 ```
 
-`npm run desktop` 会生成图标、检查 TypeScript、构建界面，在 `build` 中生成 `CodexBoard.exe` 和更新清单 `CodexBoard-windows-amd64.json`。MyGo 依赖见 `go.mod`。`npm run dev` 只提供浏览器界面预览，没有桌面 IPC。
+`npm run desktop` 会生成图标、检查 TypeScript、构建界面，在 `build` 中生成 `CodePaw.exe` 和更新清单 `CodePaw-windows-amd64.json`。MyGo 依赖见 `go.mod`。`npm run dev` 只提供浏览器界面预览，没有桌面 IPC。
 
-抱云猫原图位于 `tools/icon/kitten.png`。替换原图后先运行 `npm run icon`，生成 `public/board.png`、含 10 种尺寸的 `build/CodexBoard.ico` 和 Windows 嵌入资源。侧栏与桌面图标共用 `src/board.svg` 的光晕和 `src/accents.json` 的色板。`npm run build` 在 `dist/icons` 中生成各主题的深浅两套 PNG 和多尺寸 ICO。面板会将快捷方式使用的图标缓存在 `%LOCALAPPDATA%\Codex Board\Icons`。
+抱云猫原图位于 `tools/icon/kitten.png`。替换原图后先运行 `npm run icon`，生成 `public/codepaw.png`、含 10 种尺寸的 `build/CodePaw.ico` 和 Windows 嵌入资源。侧栏与桌面图标共用 `src/codepaw.svg` 的光晕和 `src/accents.json` 的色板。`npm run build` 在 `dist/icons` 中生成各主题的深浅两套 PNG 和多尺寸 ICO。面板会将快捷方式使用的图标缓存在 `%LOCALAPPDATA%\CodePaw\Icons`。
 
 ## GitHub 构建和发布
 
-[Windows 工作流](https://github.com/wojiaoxiaomayun/codex-board/actions/workflows/windows.yml) 在向 `main` 推送、提交合并请求或手动触发时构建并运行 Go 测试。通过后可下载构建产物。只有推送与 `package.json` 完全匹配的 `v主版本.次版本.修订号` 标签才会发布正式版。程序从最新 Release 获取清单，再按清单版本下载对应标签下的 EXE。
+[Windows 工作流](https://github.com/wojiaoxiaomayun/codepaw/actions/workflows/windows.yml) 在向 `main` 推送、提交合并请求或手动触发时构建并运行 Go 测试。通过后可下载构建产物。只有推送与 `package.json` 完全匹配的 `v主版本.次版本.修订号` 标签才会发布正式版。程序从最新 Release 获取清单，再按清单版本下载对应标签下的 EXE。
 
 发布下一版时，在干净的 `main` 分支上运行以下命令。按版本变化选择 `patch`、`minor` 或 `major`。第一条命令会更新版本和锁文件、创建提交及本地标签。确认主分支构建成功后推送标签。
 
@@ -228,9 +228,9 @@ git push origin "v$version"
 先构建一次，确保 `dist` 存在。可选测试分别读取当前目录的历史元数据和消息类型、查询当前账号额度、使用临时 Codex 配置和回环地址上的模拟模型验证图片传递、文件搜索、技能调用、双会话流式响应、跨页搜索引用与重启续聊。测试不会调用真实模型生成回复。
 
 ```powershell
-$env:BOARD_CHECK_LOCAL = "1"
-$env:BOARD_CHECK_QUOTA = "1"
-$env:BOARD_CHECK_STREAM = "1"
+$env:CODEPAW_CHECK_LOCAL = "1"
+$env:CODEPAW_CHECK_QUOTA = "1"
+$env:CODEPAW_CHECK_STREAM = "1"
 go test -trimpath -count=1 -v ./...
 go vet ./...
 ```

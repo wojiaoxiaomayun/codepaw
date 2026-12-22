@@ -21,7 +21,7 @@ func cacheIcon(root, key string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	dir := filepath.Join(root, "Codex Board", "Icons")
+	dir := filepath.Join(root, displayName, "Icons")
 	if err := os.MkdirAll(dir, 0755); err != nil {
 		return "", err
 	}
@@ -107,7 +107,7 @@ func syncLinks(desktop, taskbar, exe, icon string, create bool) (bool, error) {
 	if err != nil || found || !create {
 		return found, err
 	}
-	path := filepath.Join(desktop, "Codex Board.lnk")
+	path := filepath.Join(desktop, displayName+".lnk")
 	if _, err := os.Lstat(path); !os.IsNotExist(err) {
 		return false, errors.New("桌面已有同名文件，请先为它重命名")
 	}
@@ -126,7 +126,7 @@ func syncLinks(desktop, taskbar, exe, icon string, create bool) (bool, error) {
 		return false, err
 	}
 	// Publish without overwriting a file that appeared while saving.
-	tmp, err := os.CreateTemp(desktop, ".board-*.lnk")
+	tmp, err := os.CreateTemp(desktop, ".codepaw-*.lnk")
 	if err != nil {
 		return false, err
 	}

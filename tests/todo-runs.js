@@ -19,7 +19,7 @@ async (page) => {
         '补充分页测试',
       ].entries()) {
         localStorage.setItem(
-          'board.todo.v1.' + i,
+          'codepaw.todo.v1.' + i,
           JSON.stringify({
             id: String(i),
             title,
@@ -160,7 +160,7 @@ async (page) => {
   await choice('model', 'tester')
   await choice('effort', '低')
   await choice('access', '只读')
-  await entry.locator('input[type=file]').setInputFiles(['public/board.png', 'package.json'])
+  await entry.locator('input[type=file]').setInputFiles(['public/codepaw.png', 'package.json'])
   await entry.locator('.thumbnail').waitFor()
   await text.fill('审查 @list')
   await menu.filter({ hasText: 'list.vue' }).click()
@@ -197,7 +197,7 @@ async (page) => {
   )
   const request = turns[0]
   check(
-    request.effort === 'low' && request.access === 'read-only' && request.boardReferenceIds[0] === 'prior',
+    request.effort === 'low' && request.access === 'read-only' && request.codePawReferenceIds[0] === 'prior',
     'lost options/reference',
   )
   check(

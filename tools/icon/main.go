@@ -9,7 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"codex-board/internal/version"
+	"codepaw/internal/version"
 	"github.com/nfnt/resize"
 	"github.com/tc-hib/winres"
 	winver "github.com/tc-hib/winres/version"
@@ -54,11 +54,11 @@ func main() {
 	check(os.MkdirAll("build", 0755))
 	// Downsample the full-size artwork once before packaging the shell icons.
 	mark := resize.Resize(256, 256, readPNG("tools/icon/kitten.png"), resize.Lanczos3)
-	file, err := os.Create("public/board.png")
+	file, err := os.Create("public/codepaw.png")
 	check(err)
 	check(png.Encode(file, mark))
 	check(file.Close())
-	icon := writeIcon(mark, "build/CodexBoard.ico")
+	icon := writeIcon(mark, "build/CodePaw.ico")
 
 	var res winres.ResourceSet
 	check(res.SetIcon(winres.ID(1), icon))
@@ -69,6 +69,8 @@ func main() {
 	info := winver.Info{FileVersion: number, ProductVersion: number}
 	info.Set(0, winver.ProductName, "CodePaw")
 	info.Set(0, winver.FileDescription, "CodePaw")
+	info.Set(0, winver.InternalName, "CodePaw")
+	info.Set(0, winver.OriginalFilename, "CodePaw.exe")
 	info.Set(0, winver.FileVersion, v.String())
 	info.Set(0, winver.ProductVersion, v.String())
 	res.SetVersionInfo(info)

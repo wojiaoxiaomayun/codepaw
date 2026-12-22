@@ -122,7 +122,7 @@ func saveResolution(root *os.Root, f gitFile, c gitConflict, text string) error 
 	if text == c.Text {
 		return nil
 	}
-	name := filepath.Join(filepath.Dir(f.Path), ".board-"+rand.Text()+".tmp")
+	name := filepath.Join(filepath.Dir(f.Path), ".codepaw-"+rand.Text()+".tmp")
 	file, err := root.OpenFile(name, os.O_EXCL|os.O_CREATE|os.O_WRONLY, c.mode.Perm())
 	if err != nil {
 		return err

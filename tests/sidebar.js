@@ -94,7 +94,7 @@ async (page) => {
   await verifyWidth(180)
   await handle.dblclick()
   await verifyWidth(194)
-  check(await page.evaluate(() => localStorage.getItem('board.sidebarWidth') === null), 'reset not saved')
+  check(await page.evaluate(() => localStorage.getItem('codepaw.sidebarWidth') === null), 'reset not saved')
   check(!errors.length, errors.join(', '))
   return 'Drag, bounds, keyboard, persistence, collapse, responsive layout, terminal and reset passed'
 }

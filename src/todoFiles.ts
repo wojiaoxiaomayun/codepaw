@@ -4,7 +4,7 @@ import type { Attachment } from './draft'
 // Only open the attachment database when a todo actually has files or references.
 function open() {
   return new Promise<IDBDatabase>((resolve, reject) => {
-    const request = indexedDB.open('board.todoFiles', 1)
+    const request = indexedDB.open('codepaw.todoFiles', 1)
     request.onupgradeneeded = () => request.result.createObjectStore('files')
     request.onsuccess = () => resolve(request.result)
     request.onerror = () => reject(new Error('无法打开待办附件库'))

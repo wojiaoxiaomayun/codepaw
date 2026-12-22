@@ -13,7 +13,7 @@ async (page) => {
       sessionStorage.seeded = 'yes'
       localStorage.clear()
       localStorage.setItem(
-        'board.todo.v1.old',
+        'codepaw.todo.v1.old',
         JSON.stringify({
           id: 'old',
           title: '整理搜索组件',

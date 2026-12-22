@@ -77,7 +77,7 @@ func TestProxyProbe(t *testing.T) {
 }
 
 func TestProxyLocalCodex(t *testing.T) {
-	if os.Getenv("BOARD_CHECK_STREAM") != "1" {
+	if os.Getenv("CODEPAW_CHECK_STREAM") != "1" {
 		t.Skip("requires local Codex CLI")
 	}
 	home := t.TempDir()

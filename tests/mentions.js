@@ -211,7 +211,7 @@ async (page) => {
   check(
     calls
       .filter((x) => x.method === 'turn/start')
-      .every((x) => x.boardReferenceIds.join() === 'docs,same,empty,huge') &&
+      .every((x) => x.codePawReferenceIds.join() === 'docs,same,empty,huge') &&
       !calls.some((x) => ['thread/turns/list', 'thread/read'].includes(x.method) && x.threadId !== 'here'),
     'missing grants on retry or unexpected source read',
   )
@@ -225,7 +225,7 @@ async (page) => {
   check((await legacy.locator('pre').innerText()).includes('旧版摘录'), 'legacy quote lost')
   check(
     !(await page.evaluate(
-      () => window.calls.filter((x) => x.method === 'turn/start').at(-1).boardReferenceIds,
+      () => window.calls.filter((x) => x.method === 'turn/start').at(-1).codePawReferenceIds,
     )),
     'raw text granted access',
   )

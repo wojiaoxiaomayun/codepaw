@@ -177,7 +177,7 @@ func (t *turnUndo) capture(root *os.Root, ch patchEvent, started bool) {
 // Observe the server event before delivering it to the webview. No files are
 // touched when browsing old conversations or receiving a rejected patch.
 func (j *undoJournal) observe(line string) string {
-	if line == `{"method":"board/offline","params":{}}` {
+	if line == `{"method":"codepaw/offline","params":{}}` {
 		j.mu.Lock()
 		clear(j.active)
 		j.mu.Unlock()
@@ -277,7 +277,7 @@ func (j *undoJournal) observe(line string) string {
 		meta, _ := json.Marshal(object{"id": t.id, "paths": paths})
 		var payload map[string]json.RawMessage
 		if json.Unmarshal([]byte(line), &payload) == nil {
-			payload["boardUndo"] = meta
+			payload["codePawUndo"] = meta
 			if raw, err := json.Marshal(payload); err == nil {
 				return string(raw)
 			}
@@ -359,7 +359,7 @@ func (t *turnUndo) restore(paths []string) error {
 		if !f.after.exists {
 			continue
 		}
-		backup := filepath.Join(filepath.Dir(path), ".board-"+rand.Text()+".bak")
+		backup := filepath.Join(filepath.Dir(path), ".codepaw-"+rand.Text()+".bak")
 		if err := root.Rename(path, backup); err != nil {
 			return rollback(err)
 		}
@@ -373,7 +373,7 @@ func (t *turnUndo) restore(paths []string) error {
 		if !v.exists {
 			continue
 		}
-		tmp := filepath.Join(filepath.Dir(path), ".board-"+rand.Text()+".tmp")
+		tmp := filepath.Join(filepath.Dir(path), ".codepaw-"+rand.Text()+".tmp")
 		f, err := root.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, v.mode)
 		if err != nil {
 			return rollback(err)

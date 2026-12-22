@@ -271,7 +271,7 @@ export function color(path: string) {
 }
 function cached(): string[] {
   try {
-    return JSON.parse(localStorage.getItem('projects') || '[]')
+    return JSON.parse(localStorage.getItem('codepaw.projects') || '[]')
   } catch {
     return []
   }
@@ -295,7 +295,7 @@ export const projects = computed(() => {
 })
 function remember(path: string) {
   saved.value = [path, ...saved.value.filter((p) => !same(p, path))].slice(0, 60)
-  localStorage.setItem('projects', JSON.stringify(saved.value))
+  localStorage.setItem('codepaw.projects', JSON.stringify(saved.value))
 }
 export async function chooseFolder() {
   try {
@@ -337,7 +337,7 @@ export function listThreads(query: string, cwd?: string | string[], cursor?: str
 export const shelf = ref<'all' | 'favorites' | 'archive'>('all')
 export const fullText = ref(false)
 export const searchStatus = ref('')
-const marksKey = 'board.threadMarks.v1'
+const marksKey = 'codepaw.threadMarks.v1'
 function savedMarks() {
   try {
     const raw = JSON.parse(localStorage.getItem(marksKey) || '{}')
@@ -795,7 +795,7 @@ export async function send(s: Session, source?: string | Draft) {
     return
   }
   const input = inputs(draft)
-  const boardReferenceIds = draft.files.flatMap((f) =>
+  const codePawReferenceIds = draft.files.flatMap((f) =>
     f.kind === 'thread' && f.threadId ? [f.threadId] : [],
   )
   const restore = () => {
@@ -855,7 +855,7 @@ export async function send(s: Session, source?: string | Draft) {
     }
     const result = await request<{ turn: Turn }>('turn/start', {
       threadId: s.threadId,
-      boardReferenceIds: boardReferenceIds.length ? boardReferenceIds : undefined,
+      codePawReferenceIds: codePawReferenceIds.length ? codePawReferenceIds : undefined,
       access: s.access,
       input,
       model: s.model || undefined,
@@ -1014,17 +1014,17 @@ function disconnect(reason: string) {
   }
 }
 function update(raw: string) {
-  const { id, method, params: p, boardUndo } = JSON.parse(raw)
-  if (method === 'board/todos') {
+  const { id, method, params: p, codePawUndo } = JSON.parse(raw)
+  if (method === 'codepaw/todos') {
     navigate('todos', { group: '' })
     return
   }
-  if (method === 'board/notification') {
+  if (method === 'codepaw/notification') {
     const target = sessions.value.find((s) => s.key === p?.key)
     if (target) openTask(target)
     return
   }
-  if (method === 'board/offline') {
+  if (method === 'codepaw/offline') {
     disconnect('Codex 已断开，请重新连接')
     return
   }
@@ -1060,7 +1060,7 @@ function update(raw: string) {
         if (isExecution(item)) upsert(s, item, p.turn.id || s.turnId)
       }
       updateEdits(s, p.turn.id || s.turnId, p.turn.items || [], p.turn.diff)
-      if (boardUndo?.id && s.editCard) s.editCard.undo = { ...boardUndo, done: [], busy: false }
+      if (codePawUndo?.id && s.editCard) s.editCard.undo = { ...codePawUndo, done: [], busy: false }
       finish(
         s,
         p.turn.status === 'completed' ? 'done' : p.turn.status === 'interrupted' ? 'interrupted' : 'failed',

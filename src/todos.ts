@@ -30,7 +30,7 @@ export type Todo = {
 }
 
 // Separate keys prevent two Board windows from replacing each other's lists.
-const prefix = 'board.todo.v1.'
+const prefix = 'codepaw.todo.v1.'
 const records = reactive(new Map<string, Todo>())
 
 function loadEntry(key: string) {

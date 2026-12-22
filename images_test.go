@@ -30,7 +30,7 @@ func TestImageAttachments(t *testing.T) {
 	dir := t.TempDir()
 	original := filepath.Join(dir, "新 截图.PNG")
 	notImage := filepath.Join(dir, "text.png")
-	png, err := fs.ReadFile(assets, "board.png")
+	png, err := fs.ReadFile(assets, "codepaw.png")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -77,7 +77,7 @@ func TestImageAttachments(t *testing.T) {
 	if res.Code != 200 || res.Header().Get("Content-Type") != "image/png" || !bytes.Equal(png, res.Body.Bytes()) {
 		t.Fatalf("image response: %d, %s", res.Code, res.Header().Get("Content-Type"))
 	}
-	if get("/board.png").Code != 200 {
+	if get("/codepaw.png").Code != 200 {
 		t.Fatal("app asset broken")
 	}
 	for _, bad := range []string{"../a.png", `\\server\share\a.png`, "https://test.invalid/a.png", filepath.Join(dir, "bad.svg")} {

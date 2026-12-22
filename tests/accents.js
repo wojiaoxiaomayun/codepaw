@@ -11,7 +11,7 @@ async (page) => {
       // Simulate a saved session preference from before accent colors were added.
       localStorage.clear()
       localStorage.setItem(
-        'board.sessionDefaults.v1',
+        'codepaw.sessionDefaults.v1',
         JSON.stringify({ model: 'test', effort: 'high', access: 'read-only' }),
       )
       sessionStorage.seeded = 'yes'
@@ -61,7 +61,7 @@ async (page) => {
     )
     check((await page.evaluate(() => window.icons.shell.length)) === count, 'unexpected shortcut writes')
   }
-  const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('board.sessionDefaults.v1')))
+  const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('codepaw.sessionDefaults.v1')))
   const radio = (label) => dialog.getByRole('radio', { name: label, exact: true })
   const appearance = dialog.getByRole('tab', { name: '外观' })
   const session = dialog.getByRole('tab', { name: '模型与权限' })
@@ -93,7 +93,7 @@ async (page) => {
         const bg = (s) => getComputedStyle(document.querySelector(s)).backgroundColor
         return (
           bg('.new') === expected &&
-          getComputedStyle(document.querySelector('.brand-mark #boardRim stop:last-child')).stopColor === expected &&
+          getComputedStyle(document.querySelector('.brand-mark #codepawRim stop:last-child')).stopColor === expected &&
           bg('.entry .send') === expected &&
           bg('.settings .primary') === expected
         )
@@ -184,7 +184,7 @@ async (page) => {
   await expectIcons('violet-light', 'violet-light', 4)
   await page.evaluate(() =>
     localStorage.setItem(
-      'board.sessionDefaults.v1',
+      'codepaw.sessionDefaults.v1',
       JSON.stringify({ model: 'test', effort: 'high', access: 'read-only', accent: '__proto__' }),
     ),
   )
@@ -193,7 +193,7 @@ async (page) => {
   check(await radio('青柠').isChecked(), 'invalid color handling')
   await session.click()
   check((await dialog.locator('button.access').innerText()).includes('只读'), 'lost access setting')
-  await page.evaluate(() => localStorage.removeItem('board.sessionDefaults.v1'))
+  await page.evaluate(() => localStorage.removeItem('codepaw.sessionDefaults.v1'))
   await page.reload()
   await openAppearance()
   check(await radio('鸢紫').isChecked(), 'fresh install should use violet')

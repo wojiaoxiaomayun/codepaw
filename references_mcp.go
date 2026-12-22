@@ -23,7 +23,7 @@ type referenceGrant struct {
 	sources map[string]bool
 }
 
-const referenceHeader = "X-Codex-Board-Reference"
+const referenceHeader = "X-CodePaw-Reference"
 const referenceTool = "read_referenced_thread"
 
 var referenceID = regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)
@@ -57,7 +57,7 @@ func (c *client) openReferenceTool(params object) (string, error) {
 		r.grants[token] = nil
 	}
 	// A dotted override leaves the user's other MCP servers in place.
-	params["config"] = object{"mcp_servers.board_refs": object{
+	params["config"] = object{"mcp_servers.codepaw_refs": object{
 		"url":          "http://" + r.server.Addr + "/mcp",
 		"http_headers": object{referenceHeader: token},
 	}}
@@ -98,8 +98,8 @@ func (c *client) referenceRequest(ctx context.Context, method string, params obj
 		return result, err
 	}
 	dest, _ := params["threadId"].(string)
-	raw, hasRefs := params["boardReferenceIds"]
-	delete(params, "boardReferenceIds")
+	raw, hasRefs := params["codePawReferenceIds"]
+	delete(params, "codePawReferenceIds")
 	ids, ok := raw.([]any)
 	if hasRefs && !ok {
 		return nil, errors.New("无效的会话引用")
@@ -174,7 +174,7 @@ func (c *client) serveReferences(w http.ResponseWriter, r *http.Request) {
 	case "initialize":
 		var p struct{ ProtocolVersion string }
 		_ = json.Unmarshal(req.Params, &p)
-		response["result"] = object{"protocolVersion": p.ProtocolVersion, "capabilities": object{"tools": object{}}, "serverInfo": object{"name": "board_refs", "version": "1.0.0"}}
+		response["result"] = object{"protocolVersion": p.ProtocolVersion, "capabilities": object{"tools": object{}}, "serverInfo": object{"name": "codepaw_refs", "version": "1.0.0"}}
 	case "ping":
 		response["result"] = object{}
 	case "tools/list":

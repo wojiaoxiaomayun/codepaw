@@ -27,21 +27,21 @@ func checkPatchUndo(t *testing.T, b *Board, root, thread string, events <-chan s
 		select {
 		case line := <-events:
 			var ev struct {
-				Method    string
-				BoardUndo struct {
+				Method string
+				Undo   struct {
 					ID    string
 					Paths []string
-				}
+				} `json:"codePawUndo"`
 			}
 			_ = json.Unmarshal([]byte(line), &ev)
 			if ev.Method != "turn/completed" {
 				continue
 			}
 			got, _ := os.ReadFile(path)
-			if strings.TrimSpace(string(got)) != "after" || ev.BoardUndo.ID == "" {
-				t.Fatalf("patch: %q, undo: %+v", got, ev.BoardUndo)
+			if strings.TrimSpace(string(got)) != "after" || ev.Undo.ID == "" {
+				t.Fatalf("patch: %q, undo: %+v", got, ev.Undo)
 			}
-			if err := b.Undo(ev.BoardUndo.ID, ev.BoardUndo.Paths); err != nil {
+			if err := b.Undo(ev.Undo.ID, ev.Undo.Paths); err != nil {
 				t.Fatal(err)
 			}
 			got, _ = os.ReadFile(path)
@@ -116,14 +116,14 @@ func TestUndo(t *testing.T) {
 	item["status"] = "completed"
 	event("item/completed", object{"item": item})
 	var result struct {
-		BoardUndo struct {
+		Undo struct {
 			ID    string
 			Paths []string
-		}
+		} `json:"codePawUndo"`
 	}
 	_ = json.Unmarshal([]byte(event("turn/completed", object{})), &result)
-	id := result.BoardUndo.ID
-	if len(result.BoardUndo.Paths) != 5 || id == "" {
+	id := result.Undo.ID
+	if len(result.Undo.Paths) != 5 || id == "" {
 		t.Fatal(result)
 	}
 	if b.Undo(id, []string{"../outside"}) == nil || b.Undo(id, []string{"new"}) == nil {

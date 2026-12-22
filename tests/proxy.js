@@ -8,7 +8,7 @@ async (page) => {
     const cwd = 'D:\\Studio\\Atlas'
     if (!sessionStorage.seeded) {
       localStorage.clear()
-      localStorage.setItem('board.sessionDefaults.v1', JSON.stringify({model:'', effort:'',access:'workspace',accent:'violet'}))
+      localStorage.setItem('codepaw.sessionDefaults.v1', JSON.stringify({model:'', effort:'',access:'workspace',accent:'violet'}))
       sessionStorage.seeded = 'yes'
     }
     window.connections = []
@@ -48,7 +48,7 @@ async (page) => {
   const save = async () => { await mode('保存设置').click(); await dialog.waitFor({state:'hidden'}) }
   const connections = () => page.evaluate(()=>window.connections)
   const pending = (n) => page.waitForFunction(n=>window.connections.length===n,n)
-  const settings = () => page.evaluate(()=>JSON.parse(localStorage.getItem('board.sessionDefaults.v1')))
+  const settings = () => page.evaluate(()=>JSON.parse(localStorage.getItem('codepaw.sessionDefaults.v1')))
   await page.goto('http://127.0.0.1:51389/')
   await pending(1)
   check((await connections())[0].join(',')==='auto,','legacy default')

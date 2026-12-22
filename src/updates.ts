@@ -5,7 +5,7 @@ import { appName, message, toast } from './board'
 import { savedSettings } from './defaults'
 
 export const appVersion = version
-export const releasesUrl = 'https://github.com/wojiaoxiaomayun/codex-board/releases'
+export const releasesUrl = 'https://github.com/wojiaoxiaomayun/codepaw/releases'
 export const canUpdate = isMyGo() && window.mygo?.platform === 'win32'
 export const update = reactive({
   busy: '' as '' | 'checking' | 'downloading',

@@ -89,7 +89,7 @@ async page => {
       {path:'file.ts',kind:{type:'update'},diff:'@@ -1 +1 @@\n-old\n+new\n'},
       {path:'other.txt',kind:{type:'add'},diff:'abc\n'}
     ]}})
-    window.fire('turn/completed',{turn:{id:'run',status:'completed'}},{boardUndo:{id:'abc',paths:['file.ts','other.txt']}})
+    window.fire('turn/completed',{turn:{id:'run',status:'completed'}},{codePawUndo:{id:'abc',paths:['file.ts','other.txt']}})
   })
   const undo=pane.locator('.undo-dialog[open]')
   await pane.locator('.undo-file').first().click()
@@ -107,7 +107,7 @@ async page => {
   await goHistory()
   await rows.filter({hasText:'重构菜单'}).locator('.history-item').click()
   await page.getByTitle('按项目分组').click()
-  await page.evaluate(()=>window.fire('board/notification',{key:window.notices[0][0]}))
+  await page.evaluate(()=>window.fire('codepaw/notification',{key:window.notices[0][0]}))
   await page.getByText('返回平铺').click()
   await field.fill('测试草稿恢复')
   await field.press('Enter')
@@ -125,7 +125,7 @@ async page => {
   await page.evaluate(()=>window.fire('item/commandExecution/requestApproval',{command:'test'},{id:234}))
   await pane.locator('.approval').waitFor()
   check(await page.evaluate(()=>window.notices.map(n=>n[1]).join('/')==='已完成/等待确认'),'notification types')
-  await page.waitForFunction(()=>localStorage.getItem('board.workspace.v1')==='db')
+  await page.waitForFunction(()=>localStorage.getItem('codepaw.workspace.v1')==='db')
   await page.reload()
   await pane.locator('.attachment').getByText('note.txt').waitFor()
   check(await field.inputValue()==='未发送草稿'&&await page.locator('.pane').last().locator('textarea').inputValue()==='第二个草稿','drafts or order')

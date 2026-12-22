@@ -10,7 +10,7 @@ async (page) => {
     if (!sessionStorage.seeded) {
       localStorage.clear()
       sessionStorage.seeded = '1'
-      localStorage.setItem('board.projectGroups.v1', JSON.stringify({
+      localStorage.setItem('codepaw.projectGroups.v1', JSON.stringify({
         groups:[{id:'dev', name:'研发', color:'#68c8a6', paths:[repo]}],
       }))
     }
@@ -63,7 +63,7 @@ async (page) => {
   await page.reload()
   await field.waitFor()
   check(await field.inputValue() === draft, 'lost unassigned draft')
-  check(!await page.evaluate(() => JSON.parse(localStorage.projects || '[]').includes('')), 'empty project saved')
+  check(!await page.evaluate(() => JSON.parse(localStorage['codepaw.projects'] || '[]').includes('')), 'empty project saved')
   await pane.locator('input[type="file"]').evaluate(el => {
     const files = new DataTransfer()
     files.items.add(new File(['linked note'], 'note.txt', {type:'text/plain'}))

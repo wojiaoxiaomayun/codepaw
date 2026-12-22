@@ -8,5 +8,5 @@ build/
 *.log
 *.tsbuildinfo
 *.syso
-*.exe.codex-board.bak
-.codex-board-update-*.tmp
+*.exe.codepaw.bak
+.codepaw-update-*.tmp

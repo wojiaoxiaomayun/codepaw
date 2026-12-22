@@ -8,7 +8,7 @@ async (page) => {
   const studio = 'D:\\Studio\\Atlas'
   await page.addInitScript(paths => {
     localStorage.clear()
-    localStorage.setItem('board.projectGroups.v1', JSON.stringify({
+    localStorage.setItem('codepaw.projectGroups.v1', JSON.stringify({
       groups: [{id:'dev', name:'研发', color:'#68c8a6', paths:[paths[0]]}],
     }))
     window.mygo = {

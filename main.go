@@ -211,7 +211,7 @@ func steerParams(params object) (object, error) {
 	thread, _ := params["threadId"].(string)
 	turn, _ := params["expectedTurnId"].(string)
 	input, _ := params["input"].([]any)
-	if thread == "" || turn == "" || len(input) == 0 || params["boardReferenceIds"] != nil {
+	if thread == "" || turn == "" || len(input) == 0 || params["codePawReferenceIds"] != nil {
 		return nil, errors.New("请在当前轮次追加消息，会话引用请排队发送")
 	}
 	parts := make([]object, 0, len(input))
@@ -420,7 +420,7 @@ func main() {
 		log.Fatal(err)
 	}
 	// MyGo uses this stable name for the WebView2 profile and single-instance lock.
-	mygo.App.SetName("Codex Board")
+	mygo.App.SetName(displayName)
 	mygo.App.SetVersion(appVersion.String())
 	// Opening the shortcut while the board is in the tray should bring back
 	// the running tasks. Keep an explicit way to open a second board.
@@ -433,13 +433,13 @@ func main() {
 	mygo.Bind(board)
 	mygo.App.WhenReady(func() {
 		w := mygo.NewWindow(mygo.WindowOptions{
-			Title: displayName, URL: "/", StateKey: "board",
+			Title: displayName, URL: "/", StateKey: "codepaw",
 			Width: 1390, Height: 905, MinWidth: 820, MinHeight: 590,
 			TitleBarStyle: mygo.TitleBarHidden, TitleBarHeight: 56,
 			HideWindowButtons: runtime.GOOS == "windows",
 			Page:              mygo.PageOptions{BackgroundThrottling: mygo.ThrottlingOff},
 		})
-		if icon, err := fs.ReadFile(assets, "board.png"); err == nil {
+		if icon, err := fs.ReadFile(assets, "codepaw.png"); err == nil {
 			_ = w.SetIcon(icon)
 			if runtime.GOOS == "windows" {
 				board.tray.install(w, icon)
@@ -450,7 +450,7 @@ func main() {
 		mygo.App.OnSecondInstance(func([]string, string) { showBoard(w) })
 		mygo.App.OnNotificationClick(func(id string) {
 			showBoard(w)
-			line, _ := json.Marshal(object{"method": "board/notification", "params": object{"key": id}})
+			line, _ := json.Marshal(object{"method": "codepaw/notification", "params": object{"key": id}})
 			_ = updates.Broadcast(string(line))
 		})
 		w.OnClose(func(e *mygo.CloseEvent) {

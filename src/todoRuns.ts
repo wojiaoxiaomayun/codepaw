@@ -30,7 +30,7 @@ import {
   type TodoRun,
 } from './todos'
 
-const lockName = (item: Todo) => 'board.todo.run.' + item.id
+const lockName = (item: Todo) => 'codepaw.todo.run.' + item.id
 
 // The view may unmount while an approval dialog or the conversation is open.
 // Follow this turn until it settles, independently of the current route.
@@ -155,8 +155,8 @@ async function launch(todo: Todo) {
   }
 }
 
-const limitKey = 'board.todoConcurrency'
-const pauseKey = 'board.todoQueuePaused'
+const limitKey = 'codepaw.todoConcurrency'
+const pauseKey = 'codepaw.todoQueuePaused'
 function readLimit() {
   const value = Number(localStorage.getItem(limitKey))
   return Number.isInteger(value) && value >= 1 && value <= 8 ? value : 3
@@ -251,10 +251,10 @@ function schedule(delay = 0) {
 // and prevent two Board windows from running the same project or exceeding the limit.
 async function reserve(todo: Todo, slot = 0): Promise<boolean> {
   if (slot >= concurrency.value || !canStart(todo)) return false
-  return navigator.locks.request('board.todo.slot.' + slot, { ifAvailable: true }, async (lock) => {
+  return navigator.locks.request('codepaw.todo.slot.' + slot, { ifAvailable: true }, async (lock) => {
     if (!lock) return reserve(todo, slot + 1)
     return navigator.locks.request(
-      'board.todo.project.' + normalize(todo.cwd),
+      'codepaw.todo.project.' + normalize(todo.cwd),
       { ifAvailable: true },
       async (project) => {
         if (!project) return false
@@ -262,7 +262,7 @@ async function reserve(todo: Todo, slot = 0): Promise<boolean> {
           if (!item || !canStart(todo)) return false
           if (todo.target) {
             return navigator.locks.request(
-              'board.todo.thread.' + todo.target.id,
+              'codepaw.todo.thread.' + todo.target.id,
               { ifAvailable: true },
               async (thread) => {
                 if (!thread) return false

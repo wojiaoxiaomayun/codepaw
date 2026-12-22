@@ -12,7 +12,7 @@ type Layout = {
   collapsed: Ref<boolean>
 }
 
-const key = 'board.workspace.v1'
+const key = 'codepaw.workspace.v1'
 let database: Promise<IDBDatabase> | undefined
 function open() {
   return (database ??= new Promise<IDBDatabase>((resolve, reject) => {

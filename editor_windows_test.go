@@ -18,7 +18,13 @@ import (
 )
 
 func TestProjectEditor(t *testing.T) {
-	t.Setenv("AppData", t.TempDir())
+	appData := t.TempDir()
+	t.Setenv("AppData", appData)
+	config, err := editorConfigPath()
+	mustOK(t, err)
+	if config != filepath.Join(appData, "CodePaw", "editors.json") {
+		t.Fatalf("unexpected editor config path %q", config)
+	}
 	dir := t.TempDir()
 	exe := filepath.Join(dir, "Code.exe")
 	other := filepath.Join(dir, "Other.exe")

@@ -155,7 +155,7 @@ async (page) => {
     sent.threadId === 'source' &&
       sent.input[0].text.startsWith('修改版\n\n') &&
       sent.input[0].text.includes('let n = 1') &&
-      sent.boardReferenceIds[0] === 'ref-id',
+      sent.codePawReferenceIds[0] === 'ref-id',
     'resend',
   )
   check(

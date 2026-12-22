@@ -8,7 +8,7 @@ async (page) => {
   await page.setViewportSize({ width: 1180, height: 850 })
   await page.route('**/_attachments/**', (route) => {
     if (route.request().url().includes('bbbb')) return route.fulfill({ status: 404 })
-    return route.fulfill({ path: 'public/board.png', contentType: 'image/png' })
+    return route.fulfill({ path: 'public/codepaw.png', contentType: 'image/png' })
   })
   await page.addInitScript(() => {
     const cwd = 'D:\\Studio\\Atlas'

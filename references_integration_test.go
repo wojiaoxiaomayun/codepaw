@@ -17,7 +17,7 @@ import (
 )
 
 func TestLocalReferenceTool(t *testing.T) {
-	if os.Getenv("BOARD_CHECK_STREAM") != "1" {
+	if os.Getenv("CODEPAW_CHECK_STREAM") != "1" {
 		t.Skip("requires local Codex CLI")
 	}
 	cli, err := findCodex()
@@ -48,11 +48,11 @@ func TestLocalReferenceTool(t *testing.T) {
 				if strings.Contains(payload, "SOURCE_PRIVATE_TEXT") {
 					t.Error("eagerly sent title-external history")
 				}
-				if !strings.Contains(payload, "mcp__board_refs") || !strings.Contains(payload, "read_referenced_thread") {
+				if !strings.Contains(payload, "mcp__codepaw_refs") || !strings.Contains(payload, "read_referenced_thread") {
 					t.Error("reference tool not available")
 				}
 				args, _ := json.Marshal(object{"threadId": source.Load(), "query": "source_private"})
-				item = object{"type": "function_call", "id": "fc_board", "call_id": fmt.Sprintf("call_%d", n), "name": "read_referenced_thread", "namespace": "mcp__board_refs", "arguments": string(args)}
+				item = object{"type": "function_call", "id": "fc_board", "call_id": fmt.Sprintf("call_%d", n), "name": "read_referenced_thread", "namespace": "mcp__codepaw_refs", "arguments": string(args)}
 			}
 		}
 		w.Header().Set("Content-Type", "text/event-stream")
@@ -108,7 +108,7 @@ func TestLocalReferenceTool(t *testing.T) {
 		t.Helper()
 		p := object{"threadId": id, "input": []object{{"type": "text", "text": text}}}
 		if len(refs) > 0 {
-			p["boardReferenceIds"] = refs
+			p["codePawReferenceIds"] = refs
 		}
 		call("turn/start", p)
 		timer := time.After(30 * time.Second)

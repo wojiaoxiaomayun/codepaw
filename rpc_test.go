@@ -33,7 +33,7 @@ func request[T any](t *testing.T, c *client, m string, p object) T {
 }
 
 func TestReadOnly(t *testing.T) {
-	if os.Getenv("BOARD_CHECK_LOCAL") != "1" {
+	if os.Getenv("CODEPAW_CHECK_LOCAL") != "1" {
 		t.Skip("opt in to local history check")
 	}
 	cmd, err := newCommand()
@@ -166,7 +166,7 @@ func TestSteerParams(t *testing.T) {
 	}
 	for _, bad := range []object{
 		{"threadId": "one", "input": []any{text}},
-		{"threadId": "one", "expectedTurnId": "turn", "input": []any{text}, "boardReferenceIds": []any{"two"}},
+		{"threadId": "one", "expectedTurnId": "turn", "input": []any{text}, "codePawReferenceIds": []any{"two"}},
 		{"threadId": "one", "expectedTurnId": "turn", "input": []any{text, object{"type": "localImage", "path": "private.png"}}},
 		{"threadId": "one", "expectedTurnId": "turn", "input": []any{object{"type": "image", "url": "https://example.test/test.png"}}},
 	} {
@@ -198,7 +198,7 @@ func TestSteerPastes(t *testing.T) {
 }
 
 func TestLocalStream(t *testing.T) {
-	if os.Getenv("BOARD_CHECK_STREAM") != "1" {
+	if os.Getenv("CODEPAW_CHECK_STREAM") != "1" {
 		t.Skip("requires local Codex CLI")
 	}
 	cli, e := findCodex()
@@ -206,7 +206,7 @@ func TestLocalStream(t *testing.T) {
 		t.Fatal(e)
 	}
 	root := t.TempDir()
-	icon, err := os.ReadFile("public/board.png")
+	icon, err := os.ReadFile("public/codepaw.png")
 	if err != nil {
 		t.Fatal(err)
 	}

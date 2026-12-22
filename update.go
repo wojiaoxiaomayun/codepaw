@@ -18,7 +18,7 @@ import (
 	"sync"
 	"time"
 
-	"codex-board/internal/version"
+	"codepaw/internal/version"
 	"github.com/egoist/mygo"
 )
 
@@ -27,8 +27,8 @@ var packageInfo []byte
 var appVersion = version.FromPackage(packageInfo)
 
 const (
-	releasesURL   = "https://github.com/wojiaoxiaomayun/codex-board/releases"
-	manifestURL   = releasesURL + "/latest/download/CodexBoard-windows-amd64.json"
+	releasesURL   = "https://github.com/wojiaoxiaomayun/codepaw/releases"
+	manifestURL   = releasesURL + "/latest/download/CodePaw-windows-amd64.json"
 	maxUpdateSize = 128 << 20
 )
 
@@ -90,7 +90,7 @@ func (u *appUpdater) get(ctx context.Context, url string) (io.ReadCloser, error)
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("User-Agent", "CodexBoard/"+appVersion.String())
+	req.Header.Set("User-Agent", displayName+"/"+appVersion.String())
 	req.Header.Set("Cache-Control", "no-cache")
 	res, err := u.client.Do(req)
 	if err != nil {
@@ -174,12 +174,12 @@ func (b *Board) InstallUpdate(ctx context.Context, expected string) error {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
 	// Pin to the version we checked even if a newer release appears in the meantime.
-	body, err := u.get(ctx, releasesURL+"/download/v"+m.Version+"/CodexBoard.exe")
+	body, err := u.get(ctx, releasesURL+"/download/v"+m.Version+"/CodePaw.exe")
 	if err != nil {
 		return err
 	}
 	defer body.Close()
-	f, err := os.CreateTemp(filepath.Dir(u.exe), ".codex-board-update-*.tmp")
+	f, err := os.CreateTemp(filepath.Dir(u.exe), ".codepaw-update-*.tmp")
 	if err != nil {
 		return errors.New("无法写入程序目录，请将 EXE 移到可写目录后重试")
 	}
@@ -198,7 +198,7 @@ func (b *Board) InstallUpdate(ctx context.Context, expected string) error {
 	}
 	// Windows allows renaming a running executable. Keep one backup next to
 	// the original path and let the current instance finish normally.
-	backup := u.exe + ".codex-board.bak"
+	backup := u.exe + ".codepaw.bak"
 	if err := os.Rename(u.exe, backup); err != nil {
 		return errors.New("无法备份当前程序，请检查目录权限或文件占用")
 	}

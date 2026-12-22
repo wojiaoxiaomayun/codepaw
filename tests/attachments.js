@@ -124,7 +124,7 @@ async (page) => {
   const text = entry.locator('textarea'),
     menu = page.locator('.suggest:popover-open'),
     rows = menu.locator('.suggest-row')
-  const picture = 'public/board.png'
+  const picture = 'public/codepaw.png'
   const sent = () => page.evaluate(() => window.calls.filter((r) => r.method === 'turn/start'))
   const upload = async (parent) => {
     await parent.locator('input[type=file]').setInputFiles(picture)
@@ -202,7 +202,7 @@ async (page) => {
   await input.fill('')
   await input.evaluate(async (el) => {
     const dt = new DataTransfer()
-    dt.items.add(new File([await (await fetch('/board.png')).blob()], '截图.png', { type: 'image/png' }))
+    dt.items.add(new File([await (await fetch('/codepaw.png')).blob()], '截图.png', { type: 'image/png' }))
     el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }))
   })
   await pane.locator('.thumbnail').waitFor()

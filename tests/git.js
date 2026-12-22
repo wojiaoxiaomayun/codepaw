@@ -10,7 +10,7 @@ async (page) => {
     localStorage.clear()
     const paths = ['D:\\Studio\\Atlas', 'D:\\Studio\\clean', 'D:\\Studio\\docs']
     localStorage.setItem(
-      'board.projectGroups.v1',
+      'codepaw.projectGroups.v1',
       JSON.stringify({
         groups: [
           { id: 'dev', name: '产品研发', color: '#68c8a6', paths: [paths[0]] },
@@ -63,6 +63,7 @@ async (page) => {
     window.commits = []
     window.batches = []
     window.unstages = []
+    let firstGeneration = true
     window.mygo = {
       on: () => () => {},
       call: async (method, ...args) => {
@@ -117,7 +118,11 @@ async (page) => {
           return { text, note: '' }
         }
         if (method === 'Board.GitMessage') {
-          await new Promise((r) => setTimeout(r, 260))
+          // Keep the first request pending until the user cancels it.
+          if (firstGeneration) {
+            firstGeneration = false
+            await new Promise((resolve) => signal.addEventListener('abort', resolve, { once: true }))
+          }
           return { message: '完善项目筛选和默认选中逻辑', omitted: 1 }
         }
         throw Error(method)
@@ -161,7 +166,7 @@ async (page) => {
   await input.fill('手写草稿')
   await git.getByText('AI 生成').click()
   await git.getByText('停止生成').click()
-  await page.waitForTimeout(350)
+  await git.getByText('AI 生成').waitFor()
   check((await input.inputValue()) === '手写草稿', 'cancel lost draft')
   await git.getByText('AI 生成').click()
   await git.getByText(/已略过/).waitFor()
