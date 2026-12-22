@@ -1,14 +1,13 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId } from 'vue'
-import { Check, ChevronDown, ChevronLeft, MessageCircleQuestion, Mic, Pencil, X } from 'lucide-vue-next'
-import { toast, type Question } from './board'
+import { Check, ChevronDown, ChevronLeft, MessageCircleQuestion, Pencil, X } from 'lucide-vue-next'
+import type { Question } from './board'
 
 const props = defineProps<{ questions: Question[]; busy: boolean }>()
 const emit = defineEmits<{ reply: [answers?: Record<string, string>] }>()
 const headingId = useId()
 const card = ref<HTMLElement>()
 const body = ref<HTMLElement>()
-const input = ref<HTMLInputElement>()
 const folded = ref(false)
 const page = ref(0)
 const current = computed(() => props.questions[page.value])
@@ -38,10 +37,6 @@ function advance() {
   const missing = props.questions.findIndex((_, i) => !answer(i).trim())
   if (missing >= 0) return go(missing)
   emit('reply', Object.fromEntries(props.questions.map((q, i) => [q.id, answer(i)])))
-}
-function voiceHint() {
-  input.value?.focus()
-  toast('按 Win + H 使用 Windows 语音输入')
 }
 
 // A keystroke must never select an option in another pane or replace text being edited.
@@ -130,7 +125,6 @@ onBeforeUnmount(() => window.removeEventListener('keydown', shortcuts))
           <Pencil :size="14" />
           <input
             :key="current.id"
-            ref="input"
             :value="choices[page] === undefined ? drafts[page] : ''"
             :type="current.isSecret ? 'password' : 'text'"
             :aria-label="current.question"
@@ -147,16 +141,6 @@ onBeforeUnmount(() => window.removeEventListener('keydown', shortcuts))
           />
         </label>
         <div class="reply-buttons row">
-          <button
-            v-if="!current.isSecret"
-            class="voice"
-            :disabled="busy"
-            title="Windows 语音输入 · Win + H"
-            aria-label="语音输入快捷键"
-            @click="voiceHint"
-          >
-            <Mic :size="16" />
-          </button>
           <button
             class="pill"
             v-if="page"
@@ -209,14 +193,11 @@ onBeforeUnmount(() => window.removeEventListener('keydown', shortcuts))
 .position {
   font-variant-numeric: tabular-nums;
 }
-.dismiss,
-.voice {
+.dismiss {
   width: 28px;
   height: 28px;
   border-radius: 50%;
   flex: none;
-}
-.dismiss {
   margin-block: -4px;
   margin-right: -5px;
 }

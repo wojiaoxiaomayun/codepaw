@@ -67,6 +67,10 @@ async (page) => {
   const choices = card.locator('.answer-choice')
   await card.waitFor()
   check((await choices.count()) === 4 && (await card.locator('.confirm').isDisabled()), 'initial options')
+  check(
+    (await card.locator('.reply-buttons button').allTextContents()).join(',') === '跳过,发送',
+    'unexpected reply actions',
+  )
   const rows = await choices.evaluateAll((els) => els.map((el) => el.getBoundingClientRect().top))
   check(
     rows.every((top, i) => i === 0 || top - rows[i - 1] >= 32),
