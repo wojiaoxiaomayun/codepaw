@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256" fill="none" aria-hidden="true">
+  <defs>
+    <linearGradient id="boardBack" gradientUnits="userSpaceOnUse" x1="128" y1="11" x2="128" y2="45">
+      <stop stop-color="#b6a1ff"/>
+      <stop offset=".55" stop-color="#8576fc"/>
+      <stop offset="1" stop-color="#5e42d4"/>
+    </linearGradient>
+    <linearGradient id="boardMiddle" gradientUnits="userSpaceOnUse" x1="128" y1="37" x2="128" y2="74">
+      <stop stop-color="#70ddff"/>
+      <stop offset=".52" stop-color="#47b8ff"/>
+      <stop offset="1" stop-color="#1466d9"/>
+    </linearGradient>
+    <linearGradient id="boardFront" x1="0" y1="0" x2=".9" y2="1">
+      <stop stop-color="#e1ffac"/>
+      <stop offset=".33" stop-color="#b2fa9d"/>
+      <stop offset=".69" stop-color="#71efb7"/>
+      <stop offset="1" stop-color="#26d8bf"/>
+    </linearGradient>
+    <linearGradient id="boardEdge" x1="0" y1="0" x2=".1" y2="1">
+      <stop stop-color="#fff" stop-opacity=".78"/>
+      <stop offset=".46" stop-color="#fff" stop-opacity=".08"/>
+      <stop offset="1" stop-color="#042f45" stop-opacity=".22"/>
+    </linearGradient>
+    <linearGradient id="boardInk" x1="0" y1="0" x2="1" y2=".6">
+      <stop stop-color="#173740"/>
+      <stop offset="1" stop-color="#081827"/>
+    </linearGradient>
+  </defs>
+  <g stroke="url(#boardEdge)" stroke-width="2">
+    <rect class="back" x="45" y="11" width="166" height="138" rx="34" fill="url(#boardBack)"/>
+    <rect class="middle" x="26" y="38" width="204" height="142" rx="37" fill="url(#boardMiddle)"/>
+    <rect class="front" x="9" y="66" width="238" height="179" rx="47" fill="url(#boardFront)"/>
+  </g>
+  <path class="prompt" d="M68 117 110 155 68 193 M141 193H188" stroke="url(#boardInk)" stroke-width="24" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

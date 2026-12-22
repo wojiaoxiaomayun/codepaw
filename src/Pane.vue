@@ -1,0 +1,241 @@
+<script setup lang="ts">
+import { computed, ref } from 'vue'
+import {
+  ArrowUp,
+  Check,
+  Circle,
+  CornerUpLeft,
+  FileDiff,
+  Folder,
+  GripVertical,
+  LoaderCircle,
+  ListPlus,
+  Maximize2,
+  MessageCircleQuestion,
+  Minimize2,
+  Square,
+  X,
+} from 'lucide-vue-next'
+import {
+  closePane,
+  color,
+  connected,
+  duration,
+  enqueue,
+  focus,
+  interrupt,
+  loadTurns,
+  nameOf,
+  send,
+  state,
+  stateLabel,
+  steer,
+  steerBlock,
+  swap,
+  type Session,
+} from './board'
+import MessageStream from './MessageStream.vue'
+import DraftInput from './DraftInput.vue'
+import MessageQueue from './MessageQueue.vue'
+import { hasDraft, reading } from './draft'
+const composer = ref<InstanceType<typeof DraftInput>>()
+const emit = defineEmits<{ new: [] }>()
+import SessionOptions from './SessionOptions.vue'
+import Approval from './Approval.vue'
+const props = defineProps<{ s: Session; solo: boolean; canZoom: boolean; compact: boolean }>()
+const stream = ref<InstanceType<typeof MessageStream>>(),
+  diffOpen = ref(false),
+  dragging = ref(false)
+const stats = computed(() => {
+  const edits = props.s.editCard?.edits
+  if (edits) return [edits.additions, edits.deletions]
+  const lines = (props.s.diff || '').split('\n')
+  return [
+    lines.filter((x) => x.startsWith('+') && !x.startsWith('+++')).length,
+    lines.filter((x) => x.startsWith('-') && !x.startsWith('---')).length,
+  ]
+})
+function zoom() {
+  if (props.canZoom) focus.value = props.solo ? '' : props.s.key
+}
+const blocked = computed(() => steerBlock(props.s, props.s.draft))
+const ready = computed(() => connected.value && hasDraft(props.s.draft) && !reading(props.s.draft))
+function submit() {
+  const { s } = props
+  if (!ready.value) return
+  if (s.active || (s.queue.length && !s.queuePaused)) {
+    enqueue(s)
+    composer.value?.focus()
+    return
+  }
+  if (s.sending || s.starting || s.loading || s.prompts.length) return
+  stream.value?.toBottom()
+  void send(s)
+}
+function guide() {
+  if (!ready.value) return
+  if (!blocked.value) stream.value?.toBottom()
+  void steer(props.s)
+  composer.value?.focus()
+}
+function reopenQuestion() {
+  const { s } = props
+  if (!s.interruptedQuestion || s.active || s.prompts.length) return
+  s.prompts.push(s.interruptedQuestion)
+  s.interruptedQuestion = undefined
+}
+function drop(event: DragEvent) {
+  dragging.value = false
+  const id = event.dataTransfer?.getData('application/x-board')
+  if (id) swap(id, props.s.key)
+  else composer.value?.addFiles(event.dataTransfer?.files)
+}
+function lineClass(line: string) {
+  return line.startsWith('+') ? 'plus' : line.startsWith('-') ? 'minus' : line.startsWith('@@') ? 'hunk' : ''
+}
+</script>
+
+<template>
+  <section
+    class="pane"
+    :id="s.key"
+    :class="{ waiting: s.prompts.length, dragging }"
+    @dragover.prevent="dragging = true"
+    @dragleave="dragging = false"
+    @drop.prevent="drop"
+  >
+    <div class="pane-head row" @dblclick="zoom">
+      <div
+        draggable="true"
+        @dragstart="(e) => e.dataTransfer?.setData('application/x-board', s.key)"
+        class="drag row"
+        title="拖动交换位置"
+      >
+        <GripVertical :size="15" />
+      </div>
+      <div class="pane-heading">
+        <strong class="truncate" :title="s.title">{{ s.title }}</strong>
+        <small class="row" :title="s.cwd"
+          ><Folder :size="12" :style="{ color: color(s.cwd) }" /><span class="truncate">{{
+            nameOf(s.cwd)
+          }}</span></small
+        >
+      </div>
+      <span class="row status ml" :class="state(s)"><i class="dot" />{{ stateLabel(s) }}</span>
+      <span v-if="s.started" class="elapsed">{{ duration(s) }}</span>
+      <button
+        v-if="canZoom"
+        class="icon"
+        @click="zoom"
+        @dblclick.stop
+        :title="solo ? '恢复平铺' : '最大化此会话'"
+      >
+        <Minimize2 v-if="solo" /><Maximize2 v-else />
+      </button>
+      <button class="icon" title="收起会话，保留后台任务" @click="closePane(s)" @dblclick.stop><X /></button>
+    </div>
+    <div class="body">
+      <MessageStream ref="stream" :s="s" :compact="compact">
+        <details v-if="s.plan.length" class="plan" :open="s.active">
+          <summary>
+            执行计划 · {{ s.plan.filter((i) => i.status === 'completed').length }} / {{ s.plan.length }}
+          </summary>
+          <div class="row" v-for="(i, n) in s.plan" :key="n">
+            <Check v-if="i.status === 'completed'" :size="14" class="accent" /><LoaderCircle
+              v-else-if="i.status === 'inProgress'"
+              :size="14"
+              class="spin"
+            /><Circle v-else :size="11" />{{ i.step }}
+          </div>
+        </details>
+        <button
+          v-if="s.interruptedQuestion && !s.active && !s.prompts.length"
+          class="plain lit"
+          @click="reopenQuestion"
+        >
+          <MessageCircleQuestion :size="15" />回复这个问题
+        </button>
+        <div class="progress row" v-if="s.active && !s.prompts.length">
+          <LoaderCircle class="spin" :size="13" />{{ s.turnId ? '正在执行…' : '正在连接会话…' }}
+        </div>
+        <div v-if="s.problem" class="error">
+          {{ s.problem }}
+          <button v-if="!s.items.length && s.threadId && !s.active" class="plain" @click="loadTurns(s)">
+            重新读取
+          </button>
+        </div>
+      </MessageStream>
+      <div class="diff" v-if="diffOpen && s.diff">
+        <div class="row">
+          本轮变更 <span class="plus">+{{ stats[0] }}</span
+          ><span class="minus">−{{ stats[1] }}</span
+          ><button class="icon ml" title="关闭变更" @click="diffOpen = false"><X /></button>
+        </div>
+        <pre
+          class="scroll"
+        ><span v-for="(line,i) in s.diff.split('\n')" :key="i" :class="lineClass(line)">{{line+'\n'}}</span></pre>
+      </div>
+    </div>
+    <Approval v-if="s.prompts.length" :p="s.prompts[0]" :key="s.prompts[0].id" :s="s" />
+    <DraftInput
+      ref="composer"
+      :cwd="s.cwd"
+      :draft="s.draft"
+      :session="s"
+      @submit="submit"
+      @steer="guide"
+      @new="emit('new')"
+      @diff="diffOpen = !diffOpen"
+    >
+      <template #before>
+        <MessageQueue v-if="s.queue.length" :s="s" @edit="composer?.focus()" />
+      </template>
+      <SessionOptions
+        v-model:model="s.model"
+        v-model:effort="s.effort"
+        v-model:access="s.access"
+        :disabled="s.active"
+        :history="!!s.threadId"
+      />
+      <span class="ml" />
+      <span v-if="s.tokens" class="tokens" :title="s.tokens.toLocaleString() + ' tokens'"
+        >{{ s.tokens >= 1000 ? (s.tokens / 1000).toFixed(1) + 'k' : s.tokens }} tokens</span
+      >
+      <button class="plain changes" v-if="s.diff" title="查看本轮变更" @click="diffOpen = !diffOpen">
+        <FileDiff :size="14" /><span class="plus">+{{ stats[0] }}</span
+        ><span class="minus">-{{ stats[1] }}</span>
+      </button>
+      <div v-if="s.active" class="row follow-actions" :class="{ empty: !hasDraft(s.draft) }">
+        <button
+          class="plain steer"
+          :disabled="!ready || !!blocked"
+          :title="blocked || '立即引导当前任务  Ctrl+Enter'"
+          @click="guide"
+        >
+          <LoaderCircle v-if="s.sending === 'steer'" :size="14" class="spin" />
+          <CornerUpLeft v-else :size="14" />立即引导
+        </button>
+        <button
+          class="plain lit enqueue"
+          :disabled="!ready"
+          title="本轮完成后按顺序发送  Enter"
+          @click="submit"
+        >
+          <ListPlus :size="15" />排队发送
+        </button>
+      </div>
+      <button v-if="s.active" class="send stop" :disabled="!s.turnId" @click="interrupt(s)" title="停止执行">
+        <Square :size="11" fill="currentColor" />
+      </button>
+      <button
+        v-else
+        class="send"
+        :disabled="!ready || s.loading || s.starting || !!s.sending || !!s.prompts.length"
+        title="发送  Enter"
+        @click="submit"
+      >
+        <ArrowUp :size="17" :stroke-width="2.6" />
+      </button>
+    </DraftInput>
+  </section>
+</template>

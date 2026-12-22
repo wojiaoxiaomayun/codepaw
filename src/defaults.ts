@@ -1,0 +1,107 @@
+import { computed, reactive } from 'vue'
+import accents from './accents.json'
+
+export type Access = 'read-only' | 'workspace' | 'full'
+export type SessionConfig = { model: string; effort: string; access: Access }
+
+export { accents }
+
+export type ProxyMode = 'auto' | 'direct' | 'manual'
+export type Preferences = SessionConfig & {
+  accent: keyof typeof accents
+  proxyMode: ProxyMode
+  proxyAddress: string
+  restoreSessions: boolean
+  notifications: boolean
+  closeToTray: boolean
+}
+
+export class ProxyAddressError extends Error {}
+
+export function proxyAddress(mode: ProxyMode, input: string) {
+  if (mode !== 'manual') return ''
+  const text = input.trim()
+  if (!text) throw new ProxyAddressError('请填写代理地址')
+  const value = text.includes('://') ? text : 'http://' + text
+  const invalid = '请输入有效的 HTTP 或 HTTPS 代理地址，不含账号、密码、路径或参数'
+  if (value.length > 1024 || !/^https?:\/\/[^\s\\/?#@]+\/?$/i.test(value) || /:\/?$/.test(value))
+    throw new ProxyAddressError(invalid)
+  let url: URL
+  try {
+    url = new URL(value)
+  } catch {
+    throw new ProxyAddressError(invalid)
+  }
+  if (!url.hostname || url.port === '0') throw new ProxyAddressError(invalid)
+  return url.origin
+}
+
+const key = 'board.sessionDefaults.v1'
+
+export function factoryDefaults(): Preferences {
+  return {
+    model: '',
+    effort: '',
+    access: 'workspace',
+    accent: 'lime',
+    proxyMode: 'auto',
+    proxyAddress: '',
+    restoreSessions: true,
+    notifications: true,
+    closeToTray: true,
+  }
+}
+
+function read(): Preferences {
+  try {
+    const data = JSON.parse(localStorage.getItem(key) || 'null')
+    if (
+      typeof data?.model === 'string' &&
+      typeof data.effort === 'string' &&
+      ['read-only', 'workspace', 'full'].includes(data.access)
+    ) {
+      const accent =
+        typeof data.accent === 'string' && Object.hasOwn(accents, data.accent) ? data.accent : 'lime'
+      const settings = {
+        ...factoryDefaults(),
+        model: data.model,
+        effort: data.effort,
+        access: data.access,
+        restoreSessions: data.restoreSessions !== false,
+        notifications: data.notifications !== false,
+        closeToTray: data.closeToTray !== false,
+        accent,
+      }
+      if (data.proxyMode === 'direct') settings.proxyMode = 'direct'
+      if (data.proxyMode === 'manual' && typeof data.proxyAddress === 'string') {
+        try {
+          settings.proxyAddress = proxyAddress('manual', data.proxyAddress)
+          settings.proxyMode = 'manual'
+        } catch {
+          // Keep valid session preferences if only the proxy setting was damaged.
+        }
+      }
+      return settings
+    }
+  } catch {
+    // A damaged preference must not enable full access.
+  }
+  return factoryDefaults()
+}
+
+export const savedSettings = reactive(read())
+// Changing the accent must leave one-off model and permission choices in the composer alone.
+export const savedDefaults = computed<SessionConfig>(() => {
+  const { model, effort, access } = savedSettings
+  return { model, effort, access }
+})
+
+export function saveSettings(next: Preferences) {
+  const clean = { ...next, proxyAddress: proxyAddress(next.proxyMode, next.proxyAddress) }
+  localStorage.setItem(key, JSON.stringify(clean))
+  Object.assign(savedSettings, clean)
+}
+
+window.addEventListener('storage', (event) => {
+  if (event.key === key || event.key === null) Object.assign(savedSettings, read())
+})

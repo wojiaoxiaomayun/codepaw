@@ -1,0 +1,692 @@
+<script lang="ts">
+const drafts = new Map<string, string>()
+let lastRoot = ''
+</script>
+
+<script setup lang="ts">
+import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
+import { call, callWith } from 'mygo-runtime'
+import {
+  CheckCheck,
+  Copy,
+  FolderPlus,
+  GitBranch,
+  GitCommitHorizontal,
+  GitPullRequest,
+  LoaderCircle,
+  RefreshCw,
+  Search,
+  Sparkles,
+  Square,
+  Undo2,
+  X,
+} from 'lucide-vue-next'
+import {
+  chooseFolder,
+  message,
+  nameOf,
+  navigate,
+  normalize,
+  projectFilter,
+  projects,
+  same,
+  selectedGroup,
+  sessionDefaults,
+  toast,
+} from './board'
+import ChoiceMenu from './ChoiceMenu.vue'
+import { projectOptions } from './projectOptions'
+import GitDiff from './GitDiff.vue'
+import GitChanges from './GitChanges.vue'
+import GitActions from './GitActions.vue'
+import GitConflict from './GitConflict.vue'
+import {
+  branchRevision,
+  fileKey,
+  type GitFile,
+  type GitStatus,
+  type GitAction,
+  type SyncResult,
+  type Resolution,
+} from './git'
+
+const paths = computed(() => selectedGroup.value?.paths ?? projects.value)
+const cwd = computed(
+  () => projectFilter.value || paths.value.find((p) => same(lastRoot, p)) || paths.value[0] || '',
+)
+async function selectProject(path?: string) {
+  const next = path ?? (await chooseFolder())
+  if (next && !same(next, cwd.value)) navigate('git', { project: next })
+}
+
+const repo = shallowRef<GitStatus>()
+const selected = ref('')
+const search = ref('')
+const failure = ref('')
+const loading = ref(false)
+const writing = ref(false)
+const generating = ref(false)
+const draft = ref('')
+const generatedNote = ref('')
+const replacedDraft = ref('')
+const confirm = ref<HTMLDialogElement>()
+const actions = ref<InstanceType<typeof GitActions>>()
+const running = ref<GitAction>()
+const problem = ref('')
+const edits = new Map<string, string>()
+type BatchAction = 'stageAll' | 'unstageAll'
+const confirming = ref<BatchAction>('stageAll')
+const selectedFile = computed(() => repo.value?.files.find((f) => fileKey(f) === selected.value))
+const staged = computed(() => repo.value?.files.filter((f) => f.staged) || [])
+const conflicts = computed(() => repo.value?.files.filter((f) => f.kind === 'U') || [])
+const unstaged = computed(() => repo.value?.files.filter((f) => !f.staged && f.kind !== 'U') || [])
+const stageable = computed(() => unstaged.value.filter((f) => !f.blocked))
+const confirmFiles = computed(() => (confirming.value === 'stageAll' ? stageable.value : staged.value))
+const hiddenCount = computed(() => confirmFiles.value.filter((f) => !matches(f)).length)
+const confirmLabel = computed(() => (confirming.value === 'stageAll' ? '全部暂存' : '全部取消暂存'))
+const merging = computed(() => repo.value?.operation === 'MERGE_HEAD')
+const busy = computed(() => loading.value || writing.value || generating.value)
+const hint = computed(() => {
+  if (conflicts.value.length) return '选择冲突文件，处理后逐个暂存'
+  if (merging.value) return '冲突已解决，可完成合并'
+  if (repo.value?.operation) return '请在外部 Git 中完成当前操作'
+  if (generatedNote.value) return generatedNote.value
+  if (staged.value.length) return repo.value?.upstream ? '提交已暂存内容，自动合并更新' : '仅提交已暂存的更改'
+  if (!repo.value?.files.length && repo.value?.upstream) return '跟踪 ' + repo.value.upstream
+  return repo.value?.files.length ? '点文件旁的 + 暂存更改' : '没有可暂存的更改'
+})
+const scope = computed(() => (staged.value.length ? '已暂存' : '全部'))
+function matches(file: GitFile) {
+  return file.path.toLowerCase().includes(search.value.trim().toLowerCase())
+}
+const groups = computed(() => [
+  conflicts.value.filter(matches),
+  staged.value.filter(matches),
+  unstaged.value.filter(matches),
+])
+const draftKey = computed(() =>
+  repo.value ? normalize(repo.value.root) + '\n' + repo.value.branch + (merging.value ? '\nmerge' : '') : '',
+)
+watch(
+  draft,
+  (v) => {
+    if (!draftKey.value) return
+    if (v) drafts.set(draftKey.value, v)
+    else drafts.delete(draftKey.value)
+  },
+  { flush: 'sync' },
+)
+
+let statusJob: AbortController | undefined
+let draftJob: AbortController | undefined
+let epoch = 0
+async function refresh(prefer?: string) {
+  if (!cwd.value || generating.value || writing.value || document.querySelector('.git-view dialog[open]'))
+    return
+  statusJob?.abort()
+  const job = (statusJob = new AbortController())
+  const path = cwd.value
+  loading.value = true
+  failure.value = ''
+  try {
+    const next = await callWith<GitStatus>('Board.GitStatus', [path], { signal: job.signal })
+    if (job.signal.aborted) return
+    const old = draftKey.value
+    const changed = repo.value?.version !== next.version
+    const newConflict = !conflicts.value.length && next.files.some((f) => f.kind === 'U')
+    repo.value = next
+    if (old !== draftKey.value) {
+      edits.clear()
+      problem.value = ''
+      draft.value = drafts.get(draftKey.value) || ''
+      generatedNote.value = ''
+      replacedDraft.value = ''
+    } else if (changed && generatedNote.value) {
+      generatedNote.value = '变更已更新，请核对提交说明'
+    }
+    if (newConflict) search.value = ''
+    const file =
+      (newConflict && conflicts.value[0]) ||
+      next.files.find((f) => fileKey(f) === (prefer ?? selected.value)) ||
+      conflicts.value[0] ||
+      staged.value[0] ||
+      unstaged.value[0]
+    selected.value = file ? fileKey(file) : ''
+  } catch (e) {
+    if (!job.signal.aborted) {
+      repo.value = undefined
+      failure.value = message(e)
+    }
+  } finally {
+    if (!job.signal.aborted) loading.value = false
+  }
+}
+function reset() {
+  epoch++
+  statusJob?.abort()
+  draftJob?.abort()
+  confirm.value?.close()
+  running.value = undefined
+  problem.value = ''
+  edits.clear()
+  loading.value = writing.value = generating.value = false
+}
+watch(
+  cwd,
+  (path) => {
+    reset()
+    repo.value = undefined
+    selected.value = search.value = failure.value = draft.value = generatedNote.value = ''
+    if (path) {
+      lastRoot = path
+      void refresh()
+    }
+  },
+  { immediate: true },
+)
+async function reload(force = true) {
+  if (busy.value) return
+  await refresh()
+  void actions.value?.checkRemote(force)
+}
+function onFocus() {
+  void reload(false)
+}
+watch(branchRevision, () => void refresh())
+onMounted(() => window.addEventListener('focus', onFocus))
+onUnmounted(() => {
+  reset()
+  window.removeEventListener('focus', onFocus)
+})
+
+function showConflicts() {
+  search.value = ''
+  if (conflicts.value.length) selected.value = fileKey(conflicts.value[0])
+}
+async function write(action: GitFile | BatchAction | GitAction | Resolution) {
+  const s = repo.value
+  if (
+    !s ||
+    busy.value ||
+    (action === 'stageAll' && !stageable.value.length) ||
+    (action === 'unstageAll' && !staged.value.length)
+  )
+    return
+  const token = epoch
+  const key = draftKey.value
+  writing.value = true
+  problem.value = ''
+  let prefer = selected.value
+  try {
+    if (action === 'stageAll' || action === 'unstageAll') {
+      const stage = action === 'stageAll'
+      const count = stage ? stageable.value.length : staged.value.length
+      const selected = selectedFile.value
+      if (selected && !selected.blocked) prefer = fileKey({ ...selected, staged: stage })
+      await call(stage ? 'Board.GitStageAll' : 'Board.GitUnstageAll', s.root, s.version)
+      if (token === epoch) {
+        const skipped = stage ? unstaged.value.length - count : 0
+        toast(
+          (stage ? '已暂存 ' : '已取消暂存 ') +
+            count +
+            ' 个文件' +
+            (skipped ? '，跳过 ' + skipped + ' 个冲突文件或嵌套仓库' : ''),
+        )
+      }
+    } else if (typeof action === 'string') {
+      running.value = action
+      const notices: string[] = []
+      let committed = false
+      if (action === 'commit') {
+        const hash = await call<string>('Board.GitCommit', s.root, s.version, draft.value)
+        notices.push('已提交到 ' + s.branch + ' · ' + hash)
+        committed = true
+      } else if (action === 'finish' || action === 'abort') {
+        await call('Board.GitMerge', s.root, s.version, action, draft.value)
+        committed = action === 'finish'
+        notices.push(committed ? '已完成本地合并提交' : '已中止合并')
+        if (token === epoch) edits.clear()
+      } else {
+        const result = await call<SyncResult>('Board.GitSync', s.root, s.version, action, draft.value)
+        if (result.commit) {
+          committed = true
+          notices.push('已本地提交 ' + result.commit)
+        }
+        if (result.merged) notices.push('已合并远程更新')
+        if (result.pushed) notices.push('已推送到 ' + s.upstream)
+        if (result.conflict) notices.push('合并暂停，请处理冲突')
+        if (result.problem) {
+          notices.push(result.problem)
+          if (token === epoch) problem.value = notices.join(' · ')
+        }
+      }
+      if (committed || action === 'abort') {
+        drafts.delete(key)
+        if (token === epoch) draft.value = replacedDraft.value = generatedNote.value = ''
+      }
+      toast(notices.join(' · ') || '已是最新状态')
+    } else if ('choice' in action) {
+      await call('Board.GitResolve', s.root, s.version, action.path, action.stamp, action.choice, action.text)
+      if (token === epoch) {
+        edits.delete(action.path + '\n' + action.stamp)
+        const next = conflicts.value.find((f) => f.path !== action.path)
+        prefer = next ? fileKey(next) : 'index:' + action.path
+        search.value = ''
+        toast('已解决并暂存 · ' + action.path)
+      }
+    } else {
+      await call('Board.GitStage', s.root, action.path, !action.staged, s.version)
+      if (prefer === fileKey(action)) prefer = fileKey({ ...action, staged: !action.staged })
+    }
+  } catch (e) {
+    if (token === epoch) problem.value = message(e)
+    else toast(message(e))
+  } finally {
+    if (token === epoch) {
+      writing.value = false
+      running.value = undefined
+      void refresh(prefer)
+    }
+  }
+}
+function askBatch(action: BatchAction) {
+  confirming.value = action
+  if (!hiddenCount.value) return void write(action)
+  confirm.value?.showModal()
+}
+function confirmWrite() {
+  confirm.value?.close()
+  void write(confirming.value)
+}
+async function generate() {
+  const s = repo.value
+  if (!s || busy.value || !s.files.length) return
+  const job = (draftJob = new AbortController())
+  generating.value = true
+  try {
+    const data = await callWith<{ message: string; omitted: number }>(
+      'Board.GitMessage',
+      [s.root, s.version, sessionDefaults.value.model],
+      { signal: job.signal },
+    )
+    if (job.signal.aborted) return
+    replacedDraft.value = draft.value
+    draft.value = data.message
+    generatedNote.value =
+      '根据' + scope.value + '变更生成' + (data.omitted ? '，已略过 ' + data.omitted + ' 个文件的内容' : '')
+  } catch (e) {
+    if (!job.signal.aborted) toast(message(e))
+  } finally {
+    if (draftJob === job) generating.value = false
+  }
+}
+function undoGeneration() {
+  draft.value = replacedDraft.value
+  replacedDraft.value = generatedNote.value = ''
+}
+async function copy() {
+  try {
+    await navigator.clipboard.writeText(draft.value)
+    toast('已复制提交说明')
+  } catch {
+    toast('复制失败，请选中文字后按 Ctrl+C')
+  }
+}
+</script>
+
+<template>
+  <section class="git-view" aria-label="Git 变更">
+    <div class="repo-bar row">
+      <ChoiceMenu
+        kind="project"
+        label="选择 Git 项目"
+        :options="projectOptions"
+        :value="cwd"
+        :caption="cwd ? nameOf(cwd) : '选择项目'"
+        @change="selectProject"
+      />
+      <span v-if="repo" class="branch-name row" :title="repo.branch"
+        ><GitBranch :size="15" /><span class="truncate">{{ repo.branch }}</span></span
+      >
+      <span class="repo-path truncate" :title="repo?.root || cwd">{{ repo?.root || cwd }}</span>
+      <button class="icon ml" title="选择本地文件夹" @click="selectProject()">
+        <FolderPlus />
+      </button>
+      <button class="icon" :disabled="busy || !cwd" title="刷新变更" @click="reload()">
+        <RefreshCw :class="{ spin: loading }" />
+      </button>
+    </div>
+    <div v-if="!repo" class="empty">
+      <LoaderCircle v-if="loading" class="spin" :size="28" />
+      <GitBranch v-else :size="32" />
+      <h3>{{ loading ? '正在读取仓库…' : failure || '选择项目查看 Git 变更' }}</h3>
+      <button v-if="!loading" class="secondary" @click="selectProject()">
+        <FolderPlus :size="16" />选择本地文件夹
+      </button>
+    </div>
+    <template v-else>
+      <section class="git-changes" aria-label="源代码管理">
+        <div class="message">
+          <div class="row caption">
+            <strong>{{ merging ? '合并说明' : '提交说明' }}</strong>
+            <button
+              v-if="replacedDraft && !busy"
+              class="icon ml"
+              title="恢复生成前的草稿"
+              @click="undoGeneration"
+            >
+              <Undo2 />
+            </button>
+            <button
+              v-if="draft"
+              class="icon"
+              :class="{ ml: !replacedDraft || busy }"
+              title="复制提交说明"
+              @click="copy"
+            >
+              <Copy />
+            </button>
+            <button
+              v-if="generating"
+              class="plain generate"
+              :class="{ ml: !draft }"
+              @click="draftJob?.abort()"
+            >
+              <Square :size="13" />停止生成
+            </button>
+            <button
+              v-else
+              class="plain generate"
+              :class="{ ml: !draft }"
+              :disabled="busy || !repo.files.length || !!conflicts.length || (merging && !staged.length)"
+              :title="
+                '将' +
+                scope +
+                '变更的文件名和差异片段发送给 Codex，生成中文提交说明' +
+                (draft ? '并替换当前草稿' : '')
+              "
+              @click="generate"
+            >
+              <Sparkles :size="15" />AI 生成
+            </button>
+          </div>
+          <textarea
+            v-model="draft"
+            :readonly="generating || writing"
+            :placeholder="generating ? 'Codex 正在生成…' : merging ? '留空使用默认合并说明' : '描述本次变更…'"
+            rows="3"
+            aria-label="提交说明"
+            @input="generatedNote = replacedDraft = ''"
+            @keydown.ctrl.enter.prevent="!$event.isComposing && actions?.activate()"
+          />
+          <small class="hint truncate" :title="hint">{{ hint }}</small>
+          <GitActions
+            ref="actions"
+            :key="draftKey + '|' + repo.upstream + '|' + repo.operation"
+            :repo="repo"
+            :busy="busy"
+            :draft="draft"
+            :running="running"
+            @run="write"
+            @conflicts="showConflicts"
+          />
+          <div v-if="problem" class="problem row" role="alert">
+            <span class="scroll">{{ problem }}</span><button
+              class="icon"
+              title="关闭提示"
+              @click="problem = ''"
+            >
+              <X />
+            </button>
+          </div>
+        </div>
+        <label v-if="repo.files.length" class="searchbar">
+          <Search /><input
+            v-model="search"
+            placeholder="筛选文件"
+            aria-label="筛选文件"
+            @keydown.esc="search = ''"
+          />
+          <button v-if="search" class="icon" title="清空筛选" @click="search = ''"><X /></button>
+        </label>
+        <div class="file-list scroll">
+          <GitChanges
+            v-for="(files, i) in groups"
+            :key="repo.root + i"
+            :files="files"
+            :conflicts="i === 0"
+            :locked="merging"
+            :staged="i === 1"
+            :batch-count="i === 1 ? staged.length : stageable.length"
+            :selected="selected"
+            :disabled="busy"
+            @select="selected = fileKey($event)"
+            @stage="write"
+            @batch="askBatch(i === 1 ? 'unstageAll' : 'stageAll')"
+          />
+          <div v-if="!repo.files.length" class="no-rows">没有更改</div>
+          <div v-else-if="!groups.some((g) => g.length)" class="no-rows">没有匹配的文件</div>
+        </div>
+      </section>
+      <GitConflict
+        v-if="selectedFile?.kind === 'U'"
+        :key="repo.root + selected"
+        :repo="repo"
+        :path="selectedFile.path"
+        :busy="busy"
+        :edits="edits"
+        @resolve="write"
+      />
+      <GitDiff v-else-if="selectedFile" :key="repo.root + selected" :root="repo.root" :file="selectedFile" />
+      <div v-else class="empty clean">
+        <CheckCheck v-if="!repo.files.length" :size="32" /><GitPullRequest v-else :size="32" />
+        <h3>{{ repo.files.length ? '选择文件查看差异' : merging ? '冲突已解决' : '工作区干净' }}</h3>
+        <span v-if="!repo.files.length">{{
+          merging ? '点击「完成合并」记录合并结果' : '当前分支没有未提交的更改'
+        }}</span>
+      </div>
+      <dialog ref="confirm" @click.self="confirm?.close()">
+        <div class="modal">
+          <div class="row modal-title">
+            <GitCommitHorizontal :size="20" />
+            <h3>{{ confirmLabel }}？</h3>
+          </div>
+          <p class="truncate" :title="repo.root">{{ repo.root }}</p>
+          <p class="stage-notice">
+            将{{ confirming === 'stageAll' ? '暂存' : '取消暂存' }}以下 {{ confirmFiles.length }} 个文件，其中
+            {{ hiddenCount }} 个被当前筛选隐藏。
+          </p>
+          <ul class="scroll">
+            <li v-for="f in confirmFiles" :key="f.path">{{ f.from ? f.from + ' → ' : '' }}{{ f.path }}</li>
+          </ul>
+          <div class="row dialog-actions">
+            <button class="secondary ml" autofocus @click="confirm?.close()">取消</button>
+            <button class="primary" @click="confirmWrite">确认{{ confirmLabel }}</button>
+          </div>
+        </div>
+      </dialog>
+    </template>
+  </section>
+</template>
+
+<style scoped>
+.git-view {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-columns: clamp(238px, 21vw, 332px) minmax(0, 1fr);
+  container-type: inline-size;
+}
+.repo-bar {
+  grid-column: 1/-1;
+  min-width: 0;
+  gap: 12px;
+  height: 51px;
+  border-bottom: 1px solid var(--border);
+  padding: 0 16px;
+  background: var(--side);
+}
+.repo-bar :deep(.choice-trigger.project) {
+  max-width: 40%;
+  color: var(--text);
+  background: var(--raised);
+  font-weight: 550;
+}
+.repo-bar .icon + .icon {
+  margin-left: -6px;
+}
+.repo-path,
+.branch-name {
+  font-size: 12px;
+  color: var(--muted);
+}
+.branch-name {
+  gap: 5px;
+  max-width: 30%;
+  flex-shrink: 0;
+  color: var(--normal);
+}
+.branch-name svg {
+  color: var(--accent);
+}
+.git-changes {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  border-right: 1px solid var(--border);
+  background: var(--side);
+}
+.message {
+  padding: 9px 13px 13px;
+  border-bottom: 1px solid var(--border);
+}
+.caption {
+  font-size: 13px;
+  gap: 4px;
+  margin-bottom: 6px;
+  min-height: 30px;
+}
+.caption .icon {
+  height: 24px;
+  width: 24px;
+}
+.caption .icon svg {
+  width: 14px;
+}
+.generate {
+  color: var(--accent);
+  font-size: 12px;
+  gap: 5px;
+}
+.caption strong {
+  font-weight: 600;
+}
+.message textarea {
+  border: 1px solid var(--edge);
+  padding: 8px 10px;
+  line-height: 1.55;
+  font-size: 13px;
+  border-radius: 8px;
+  background: var(--surface);
+  field-sizing: content;
+  min-height: 76px;
+  max-height: min(205px, 24vh);
+}
+.message textarea:focus {
+  border-color: var(--accent);
+}
+.hint {
+  display: block;
+  font-size: 12px;
+  color: var(--muted);
+  margin: 6px 0 9px;
+}
+.problem {
+  align-items: flex-start;
+  margin-top: 7px;
+  font-size: 12px;
+  gap: 5px;
+  color: var(--red);
+}
+.problem span {
+  max-height: 12vh;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.problem .icon {
+  width: 20px;
+  height: 20px;
+}
+.stage-notice {
+  margin-top: 14px;
+}
+.searchbar {
+  margin: 12px 13px 3px;
+  flex-shrink: 0;
+  background: var(--surface);
+  height: 32px;
+  padding: 0 8px;
+  gap: 6px;
+  border-color: var(--border);
+}
+.searchbar .icon {
+  width: 20px;
+  height: 20px;
+}
+.file-list {
+  flex: 1;
+  padding-bottom: 10px;
+}
+.empty {
+  grid-column: 1/-1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 13px;
+  padding: 26px;
+  color: var(--muted);
+  font-size: 13px;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.empty h3 {
+  font-size: 16px;
+  font-weight: 550;
+  color: var(--normal);
+  max-width: min(540px, 100%);
+}
+.clean {
+  grid-column: 2;
+}
+.clean svg {
+  color: var(--green);
+}
+.modal {
+  color: var(--normal);
+  font-size: 13px;
+}
+.modal h3 {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.modal ul {
+  padding-left: 18px;
+  max-height: 23vh;
+  overflow-wrap: anywhere;
+}
+@container (max-width:760px) {
+  .repo-bar {
+    gap: 7px;
+    padding: 0 8px;
+  }
+  .git-changes .message {
+    padding: 6px 10px 10px;
+  }
+  .repo-path {
+    display: none;
+  }
+}
+</style>

@@ -1,0 +1,525 @@
+<script setup lang="ts">
+import { computed, nextTick, ref } from 'vue'
+import { call } from 'mygo-runtime'
+import {
+  ArrowLeft,
+  ArrowDown,
+  ArrowUp,
+  Check,
+  ChevronDown,
+  ChevronRight,
+  Ellipsis,
+  Folder,
+  FolderOpen,
+  FolderPlus,
+  Layers3,
+  Pencil,
+  Plus,
+  Search,
+  SquareTerminal,
+  Trash2,
+  X,
+} from 'lucide-vue-next'
+import {
+  chooseFolder,
+  color,
+  groupFilter,
+  message,
+  nameOf,
+  navigate,
+  projectFilter,
+  same,
+  sections,
+  sessions,
+  toast,
+  view,
+} from './board'
+import {
+  collapsedGroups,
+  foldGroup,
+  moveProject,
+  normalize,
+  owners,
+  projectGroups,
+  shiftGroup,
+  ungrouped,
+  type ProjectGroup,
+} from './groups'
+import GroupEditor from './GroupEditor.vue'
+import { incomplete } from './todos'
+
+const emit = defineEmits<{ create: [path: string]; terminal: [path: string] }>()
+const editor = ref<InstanceType<typeof GroupEditor>>()
+const query = ref('')
+const filter = computed(() => normalize(query.value.trim()))
+const moving = ref(false)
+const dragging = ref(''),
+  over = ref('')
+const menu = ref<HTMLDivElement>(),
+  menuProject = ref(''),
+  menuGroup = ref<ProjectGroup>()
+const grouped = computed(() => projectGroups.value.length > 0)
+const rows = computed(() => {
+  const byPath = new Map<string, number>()
+  for (const s of sessions.value) {
+    if (!s.active) continue
+    const key = normalize(s.cwd)
+    byPath.set(key, (byPath.get(key) || 0) + 1)
+  }
+  return sections.value.flatMap((section) => {
+    const matchGroup = grouped.value && normalize(section.name).includes(filter.value)
+    const entries = section.paths.filter(
+      (p) => !filter.value || matchGroup || normalize(p).includes(filter.value),
+    )
+    if (filter.value && !entries.length) return []
+    return [
+      {
+        section,
+        entries,
+        active: entries.reduce((n, p) => n + (byPath.get(normalize(p)) || 0), 0),
+      },
+    ]
+  })
+})
+const folded = (id: string) => !filter.value && collapsedGroups.value.includes(id)
+function fold(id: string, collapsed: boolean) {
+  try {
+    foldGroup(id, collapsed)
+  } catch (e) {
+    toast(message(e))
+  }
+}
+function reveal(p: string) {
+  if (!rows.value.some((row) => row.entries.some((x) => same(x, p)))) query.value = ''
+  const id = owners.value.get(normalize(p))?.id || ungrouped
+  if (collapsedGroups.value.includes(id)) fold(id, false)
+}
+function selectGroup(id: string) {
+  navigate(view.value, { group: groupFilter.value === id ? '' : id })
+}
+function selectProject(path: string) {
+  navigate(view.value, {
+    project: same(path, projectFilter.value) ? '' : path,
+  })
+}
+function edit(group?: ProjectGroup, first?: string, remove = false) {
+  menu.value?.hidePopover()
+  editor.value?.open(group, first, remove)
+}
+function shift(group: ProjectGroup, delta: number) {
+  menu.value?.hidePopover()
+  try {
+    shiftGroup(group.id, delta)
+  } catch (e) {
+    toast(message(e))
+  }
+}
+function assign(path: string, section: ProjectGroup) {
+  menu.value?.hidePopover()
+  try {
+    if ((owners.value.get(normalize(path))?.id || ungrouped) === section.id) return
+    moveProject(path, section.id)
+    toast(nameOf(path) + ' 已移至“' + section.name + '”')
+  } catch (e) {
+    toast(message(e))
+  }
+}
+function start(e: DragEvent, path: string) {
+  if (!e.dataTransfer) return
+  dragging.value = path
+  e.dataTransfer.setData('application/x-board-project', path)
+  e.dataTransfer.effectAllowed = 'move'
+}
+function end() {
+  dragging.value = over.value = ''
+}
+function hover(e: DragEvent, id: string) {
+  if (!dragging.value || !e.dataTransfer) return
+  e.preventDefault()
+  e.dataTransfer.dropEffect = 'move'
+  over.value = id
+}
+function drop(e: DragEvent, section: ProjectGroup) {
+  if (dragging.value && dragging.value === e.dataTransfer?.getData('application/x-board-project')) {
+    e.preventDefault()
+    assign(dragging.value, section)
+  }
+  end()
+}
+async function actions(e: MouseEvent, group?: ProjectGroup, path = '') {
+  if (!menu.value) return
+  const box = (e.currentTarget as HTMLElement).getBoundingClientRect()
+  const x = e.type === 'contextmenu' ? e.clientX : box.right
+  const y = e.type === 'contextmenu' ? e.clientY : box.top
+  menuGroup.value = group
+  menuProject.value = path
+  moving.value = false
+  await nextTick()
+  position(x, y)
+}
+function position(x: number, y: number) {
+  const el = menu.value
+  if (!el) return
+  el.showPopover()
+  el.style.left = Math.min(innerWidth - el.offsetWidth - 8, x + 5) + 'px'
+  el.style.top = Math.max(8, Math.min(innerHeight - el.offsetHeight - 8, y - 4)) + 'px'
+  el.scrollTop = 0
+  el.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus({ preventScroll: true })
+}
+async function moveMenu(value: boolean) {
+  const box = menu.value?.getBoundingClientRect()
+  if (!box) return
+  moving.value = value
+  await nextTick()
+  if (menu.value?.matches(':popover-open')) position(box.left - 5, box.top + 4)
+}
+async function openFolder() {
+  menu.value?.hidePopover()
+  try {
+    await call('Board.OpenProjectFolder', menuProject.value)
+  } catch (e) {
+    toast('无法打开项目文件夹 · ' + message(e))
+  }
+}
+function openTerminal() {
+  menu.value?.hidePopover()
+  emit('terminal', menuProject.value)
+}
+function keys(e: KeyboardEvent) {
+  if (moving.value && ['ArrowLeft', 'Escape'].includes(e.key)) {
+    e.preventDefault()
+    void moveMenu(false)
+    return
+  }
+  if (!menu.value || !['ArrowDown', 'ArrowUp'].includes(e.key)) return
+  e.preventDefault()
+  const choices = Array.from(menu.value.querySelectorAll<HTMLButtonElement>('button:not(:disabled)'))
+  const index = choices.indexOf(document.activeElement as HTMLButtonElement)
+  choices[(index + choices.length + (e.key === 'ArrowDown' ? 1 : -1)) % choices.length]?.focus()
+}
+defineExpose({ reveal, edit })
+</script>
+<template>
+  <div class="side-title row">
+    项目
+    <button class="plain create-group ml" title="新建项目分组" @click="edit()">
+      <Plus :size="13" />分组
+    </button>
+    <button class="icon" title="添加项目文件夹" @click="chooseFolder()"><FolderPlus /></button>
+  </div>
+  <div class="project-search row">
+    <Search :size="14" />
+    <input
+      v-model="query"
+      placeholder="筛选项目或分组"
+      aria-label="筛选项目或分组"
+      @keydown.esc.stop="query = ''"
+    />
+    <button v-if="query" class="icon" title="清空筛选" @click="query = ''"><X /></button>
+  </div>
+  <div class="projects scroll" :class="{ 'has-groups': grouped }" @scroll="menu?.hidePopover()">
+    <div v-if="!rows.length" class="no-projects">没有匹配的项目</div>
+    <section
+      class="bucket"
+      v-for="{ section, entries, active } in rows"
+      :key="section.id"
+      :class="{ 'drop-here': over === section.id }"
+      @dragover="hover($event, section.id)"
+      @drop="drop($event, section)"
+      @dragleave="
+        (e) => {
+          if (
+            !(e.currentTarget as HTMLElement).contains(e.relatedTarget as Node | null) &&
+            over === section.id
+          )
+            over = ''
+        }
+      "
+    >
+      <div
+        v-if="grouped"
+        class="bucket-head row"
+        :class="{ chosen: groupFilter === section.id }"
+        @contextmenu.prevent="section.id !== ungrouped && actions($event, section)"
+      >
+        <button
+          class="icon disclosure"
+          :title="folded(section.id) ? '展开分组' : '折叠分组'"
+          :aria-expanded="!folded(section.id)"
+          :disabled="!!filter"
+          @click="fold(section.id, !folded(section.id))"
+        >
+          <ChevronRight v-if="folded(section.id)" /><ChevronDown v-else />
+        </button>
+        <button
+          class="bucket-label"
+          :title="section.name + ' · ' + entries.length + ' 个项目，' + active + ' 个运行中的会话'"
+          :aria-pressed="groupFilter === section.id"
+          @click="selectGroup(section.id)"
+        >
+          <Layers3 :size="15" :style="{ color: section.color }" />
+          <span class="truncate">{{ section.name }}</span>
+          <span class="total">{{ entries.length }}</span>
+          <span v-if="active" class="active row ml" :title="active + ' 个任务运行中'"
+            ><i class="dot running" />{{ active }}</span
+          >
+        </button>
+        <button
+          v-if="section.id !== ungrouped"
+          class="icon more"
+          title="分组选项"
+          @click="actions($event, section)"
+        >
+          <Ellipsis />
+        </button>
+      </div>
+      <div v-if="!grouped || !folded(section.id)" class="branch">
+        <div v-if="!entries.length && !grouped" class="no-projects">
+          选择本地文件夹，或从历史会话中打开项目。
+        </div>
+        <button
+          v-else-if="!entries.length && section.id !== ungrouped"
+          class="empty-group"
+          @click="edit(section)"
+        >
+          <Plus :size="13" />添加或拖入项目
+        </button>
+        <div v-for="p of entries" :key="p" class="project">
+          <div
+            :class="['project-row row', { picked: same(p, projectFilter), moving: dragging === p }]"
+            :draggable="grouped"
+            @dragstart="start($event, p)"
+            @dragend="end"
+            @contextmenu.prevent="actions($event, undefined, p)"
+          >
+            <button
+              class="project-label"
+              :title="p"
+              :aria-pressed="same(p, projectFilter)"
+              @click="selectProject(p)"
+            >
+              <Folder :size="16" :style="{ color: color(p) }" fill="currentColor" fill-opacity=".13" />
+              <span class="truncate">{{ nameOf(p) }}</span>
+              <span
+                v-if="view === 'todos' && incomplete.byProject.has(normalize(p))"
+                class="count ml"
+                title="未完成待办"
+                >{{ incomplete.byProject.get(normalize(p)) }}</span
+              >
+            </button>
+            <button class="icon add" title="在此项目中新建会话" @click="emit('create', p)"><Plus /></button>
+            <button
+              class="icon project-actions"
+              title="项目操作"
+              aria-haspopup="true"
+              @click="actions($event, undefined, p)"
+            >
+              <Ellipsis />
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+  <div ref="menu" class="project-menu scroll" popover="auto" @keydown.stop="keys">
+    <template v-if="menuGroup">
+      <button @click="edit(menuGroup)"><Pencil />编辑分组</button>
+      <button :disabled="menuGroup.id === projectGroups[0]?.id" @click="shift(menuGroup, -1)">
+        <ArrowUp />上移分组
+      </button>
+      <button :disabled="menuGroup.id === projectGroups.at(-1)?.id" @click="shift(menuGroup, 1)">
+        <ArrowDown />下移分组
+      </button>
+      <hr />
+      <button class="red" @click="edit(menuGroup, undefined, true)"><Trash2 />删除分组</button>
+    </template>
+    <template v-else-if="!moving">
+      <div class="move-title truncate" :title="menuProject">{{ nameOf(menuProject) }}</div>
+      <button @click="openFolder"><FolderOpen />在文件夹中打开</button>
+      <button @click="openTerminal"><SquareTerminal />在终端中打开</button>
+      <hr />
+      <button @click="moveMenu(true)" @keydown.right.prevent="moveMenu(true)">
+        <Layers3 />移动到分组<ChevronRight class="ml" />
+      </button>
+    </template>
+    <template v-else>
+      <button class="move-title" @click="moveMenu(false)"><ArrowLeft />移动到分组</button>
+      <hr />
+      <button v-for="g in sections" :key="g.id" @click="assign(menuProject, g)">
+        <Layers3 :style="{ color: g.color }" /><span class="truncate">{{ g.name }}</span>
+        <Check v-if="(owners.get(normalize(menuProject))?.id || ungrouped) === g.id" class="accent ml" />
+      </button>
+      <hr />
+      <button @click="edit(undefined, menuProject)"><Plus />新建分组</button>
+    </template>
+  </div>
+  <GroupEditor ref="editor" />
+</template>
+<style scoped>
+.side-title {
+  gap: 5px;
+  padding-bottom: 6px;
+}
+.project-search {
+  flex: none;
+  margin: 0 3px 9px;
+  height: 31px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  border-radius: 8px;
+  color: var(--muted);
+}
+.project-search:focus-within {
+  border-color: var(--accent);
+}
+.project-search input {
+  min-width: 0;
+  flex: 1;
+  color: var(--text);
+  font-size: 12.5px;
+}
+.project-search input::placeholder {
+  color: var(--dim);
+}
+.project-search .icon {
+  width: 19px;
+  height: 19px;
+}
+.project-search .icon svg {
+  width: 13px;
+}
+.create-group {
+  font-size: 12px;
+  gap: 3px;
+  padding: 4px 6px;
+}
+.has-groups .bucket + .bucket {
+  margin-top: 7px;
+}
+.bucket {
+  border-radius: 9px;
+}
+.bucket-head {
+  gap: 0;
+  min-height: 34px;
+  border-radius: 7px;
+  padding: 0 3px;
+  color: var(--normal);
+}
+.bucket-head:hover {
+  background: var(--hover);
+}
+.bucket-head.chosen {
+  background: var(--selected);
+  color: var(--text);
+}
+.bucket-head button:hover {
+  background: transparent;
+}
+.bucket-head .icon {
+  width: 21px;
+  height: 23px;
+}
+.bucket-head .icon:hover {
+  background: var(--edge);
+}
+.bucket-head .icon svg {
+  width: 14px;
+  height: 14px;
+}
+.bucket-head .more svg {
+  width: 16px;
+  height: 16px;
+}
+.bucket-label {
+  flex: 1;
+  min-width: 0;
+  gap: 7px;
+  justify-content: start;
+  padding: 6px 4px;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+.total {
+  font-size: 11.5px;
+  font-weight: 400;
+  color: var(--dim);
+}
+.active {
+  font-size: 11px;
+  gap: 5px;
+  font-weight: 500;
+  color: var(--green);
+}
+.active .dot {
+  height: 5px;
+  width: 5px;
+}
+.has-groups .branch {
+  margin: 2px 0 3px 13px;
+  border-left: 1px solid var(--border);
+  padding-left: 5px;
+}
+.has-groups .project-label {
+  padding: 6px 3px 6px 9px;
+  font-size: 13px;
+  gap: 8px;
+}
+.has-groups .project-label svg {
+  width: 14px;
+  height: 14px;
+}
+.project-row[draggable='true']:active {
+  cursor: grabbing;
+}
+.project-row.moving {
+  opacity: 0.5;
+}
+.drop-here {
+  outline: 1px dashed var(--accent);
+  outline-offset: -1px;
+  background: var(--highlight);
+}
+.empty-group {
+  gap: 6px;
+  font-size: 12px;
+  color: var(--dim);
+  padding: 7px 10px;
+}
+.project-menu {
+  inset: auto;
+  position: fixed;
+  margin: 0;
+  width: 196px;
+  max-height: min(350px, 80vh);
+  padding: 5px;
+  border-radius: 12px;
+  border: 1px solid var(--edge);
+  background: var(--surface);
+  color: var(--normal);
+  box-shadow: 0 12px 35px #0004;
+  font-size: 13px;
+}
+.project-menu button {
+  width: 100%;
+  padding: 8px 10px;
+  justify-content: start;
+  gap: 10px;
+  outline-offset: -2px;
+}
+.project-menu svg {
+  width: 15px;
+  height: 15px;
+}
+.project-menu hr {
+  border: 0;
+  border-top: 1px solid var(--border);
+  margin: 4px;
+}
+.move-title {
+  font-size: 12px;
+  color: var(--muted);
+  padding: 6px 10px 9px;
+}
+</style>

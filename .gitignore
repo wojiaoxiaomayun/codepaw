@@ -1,0 +1,10 @@
+node_modules/
+dist/
+build/
+*.exe
+*.test
+.playwright-cli/
+.mygo/
+*.log
+*.tsbuildinfo
+*.syso

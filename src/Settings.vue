@@ -1,0 +1,495 @@
+<script setup lang="ts">
+import { nextTick, onMounted, ref, watch } from 'vue'
+import {
+  Bell,
+  Check,
+  Cpu,
+  Globe,
+  Monitor,
+  Palette,
+  RotateCcw,
+  ShieldAlert,
+  SlidersHorizontal,
+  X,
+} from 'lucide-vue-next'
+import { defaultsWarning, message, proxyBusy, toast } from './board'
+import {
+  accents,
+  factoryDefaults,
+  ProxyAddressError,
+  savedDefaults,
+  savedSettings,
+  saveSettings,
+  type Preferences,
+} from './defaults'
+import { desktop, syncDesktop } from './icons'
+import SessionOptions from './SessionOptions.vue'
+import ProxySettings from './ProxySettings.vue'
+
+const emit = defineEmits<{ close: [] }>()
+const dialog = ref<HTMLDialogElement>()
+defineProps<{ light: boolean }>()
+const draft = defineModel<Preferences>({ required: true })
+const tabs = [
+  { id: 'session', label: '模型与权限', icon: Cpu },
+  { id: 'appearance', label: '外观', icon: Palette },
+  { id: 'proxy', label: '网络代理', icon: Globe },
+  { id: 'window', label: '窗口与通知', icon: Bell },
+] as const
+const windowOptions = [
+  {
+    key: 'closeToTray',
+    label: '关闭窗口时收起到系统托盘',
+    hint: '任务和待办队列会继续执行。点击托盘图标返回，右键可退出应用。',
+  },
+  {
+    key: 'restoreSessions',
+    label: '启动时恢复会话、布局和草稿',
+    hint: '草稿和附件保存在本机，恢复后队列暂停。关闭并保存会清除恢复记录。',
+  },
+  {
+    key: 'notifications',
+    label: 'Windows 通知',
+    hint: '任务完成、失败或等待处理时发送通知。',
+  },
+] as const
+const active = ref<(typeof tabs)[number]['id']>('session')
+const proxy = ref<InstanceType<typeof ProxySettings>>()
+const error = ref('')
+onMounted(() => dialog.value?.showModal())
+watch(
+  () => [draft.value.proxyMode, draft.value.proxyAddress],
+  () => (error.value = ''),
+)
+
+function navigateTabs(event: KeyboardEvent) {
+  const index = tabs.findIndex((tab) => tab.id === active.value)
+  let target: number
+  switch (event.key) {
+    case 'ArrowUp':
+      target = (index + tabs.length - 1) % tabs.length
+      break
+    case 'ArrowDown':
+      target = (index + 1) % tabs.length
+      break
+    case 'Home':
+      target = 0
+      break
+    case 'End':
+      target = tabs.length - 1
+      break
+    default:
+      return
+  }
+  event.preventDefault()
+  active.value = tabs[target].id
+  dialog.value?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[target].focus()
+}
+
+function save() {
+  try {
+    const previous = [savedSettings.proxyMode, savedSettings.proxyAddress]
+    saveSettings(draft.value)
+    const changed = previous[0] !== savedSettings.proxyMode || previous[1] !== savedSettings.proxyAddress
+    dialog.value?.close()
+    toast(
+      !changed
+        ? '设置已保存'
+        : proxyBusy.value
+          ? '已保存，任务和审批结束后自动切换代理'
+          : '已保存，正在重新连接 Codex',
+    )
+  } catch (e) {
+    if (e instanceof ProxyAddressError) {
+      active.value = 'proxy'
+      nextTick(() => proxy.value?.focusAddress())
+    }
+    error.value = '设置保存失败 · ' + message(e)
+  }
+}
+</script>
+
+<template>
+  <dialog
+    ref="dialog"
+    class="settings"
+    aria-labelledby="settings-title"
+    @click.self="dialog?.close()"
+    @close="emit('close')"
+  >
+    <div class="settings-layout">
+      <div class="categories scroll">
+        <h3 id="settings-title" class="row"><SlidersHorizontal class="accent" :size="18" />设置</h3>
+        <div role="tablist" aria-label="设置分类" aria-orientation="vertical" @keydown="navigateTabs">
+          <button
+            v-for="tab in tabs"
+            :key="tab.id"
+            :id="'tab-' + tab.id"
+            role="tab"
+            :aria-controls="'settings-' + tab.id"
+            :aria-selected="active === tab.id"
+            :tabindex="active === tab.id ? 0 : -1"
+            @click="active = tab.id"
+          >
+            <component :is="tab.icon" :size="16" />
+            {{ tab.label }}
+          </button>
+        </div>
+      </div>
+
+      <div
+        v-show="active === 'session'"
+        id="settings-session"
+        class="panel scroll"
+        role="tabpanel"
+        aria-labelledby="tab-session"
+      >
+        <h4>会话默认设置</h4>
+        <p class="scope">用于新建和从历史打开的会话。已打开的会话保持原设置。</p>
+        <SessionOptions
+          form
+          preferences
+          v-model:model="draft.model"
+          v-model:effort="draft.effort"
+          v-model:access="draft.access"
+        />
+        <p
+          v-if="
+            defaultsWarning && draft.model === savedDefaults.model && draft.effort === savedDefaults.effort
+          "
+          class="warning"
+        >
+          {{ defaultsWarning }}
+        </p>
+        <p v-if="draft.access === 'full'" class="warning row">
+          <ShieldAlert :size="16" />
+          <span
+            >默认启用完全访问后，Codex
+            可读写项目外的文件、联网和执行命令，无需逐次审批。请仅在可信项目中使用。</span
+          >
+        </p>
+      </div>
+
+      <div
+        v-show="active === 'appearance'"
+        id="settings-appearance"
+        class="panel scroll"
+        role="tabpanel"
+        aria-labelledby="tab-appearance"
+      >
+        <h4 id="settings-accent">主题色</h4>
+        <p class="scope">选择颜色即可预览界面、窗口和任务栏图标的效果。</p>
+        <div class="swatches" role="radiogroup" aria-labelledby="settings-accent">
+          <label
+            v-for="(color, id) in accents"
+            :key="id"
+            :style="{ '--tint': light ? color.light : color.dark }"
+          >
+            <input type="radio" name="accent" :value="id" v-model="draft.accent" />
+            <span class="sample"><Check v-if="draft.accent === id" :size="15" /></span>
+            {{ color.label }}
+          </label>
+        </div>
+        <div v-if="desktop.supported" class="row shortcut" aria-live="polite">
+          <Monitor :size="16" />桌面快捷方式
+          <span v-if="desktop.exists && !desktop.error" class="ml">
+            {{
+              desktop.busy
+                ? '正在同步桌面图标'
+                : draft.accent === savedSettings.accent
+                  ? '桌面图标已同步'
+                  : '保存后同步桌面图标'
+            }}
+          </span>
+          <button
+            v-else
+            class="plain ml accent"
+            :disabled="desktop.busy"
+            title="使用已保存的主题色创建 Codex Board 快捷方式"
+            @click="syncDesktop(light, true)"
+          >
+            {{ desktop.busy ? '正在同步桌面图标' : '创建桌面快捷方式' }}
+          </button>
+        </div>
+        <p v-if="desktop.error" class="red" role="alert">{{ desktop.error }}</p>
+      </div>
+
+      <div
+        v-show="active === 'proxy'"
+        id="settings-proxy"
+        class="panel scroll"
+        role="tabpanel"
+        aria-labelledby="tab-proxy"
+      >
+        <h4>网络代理</h4>
+        <p class="scope">仅影响面板启动的 Codex。测试连接会使用当前填写的配置。</p>
+        <ProxySettings ref="proxy" v-model:mode="draft.proxyMode" v-model:address="draft.proxyAddress" />
+      </div>
+
+      <div
+        v-show="active === 'window'"
+        id="settings-window"
+        class="panel scroll"
+        role="tabpanel"
+        aria-labelledby="tab-window"
+      >
+        <h4>窗口与通知</h4>
+        <label v-for="option in windowOptions" :key="option.key" class="preference">
+          {{ option.label }}
+          <input
+            type="checkbox"
+            role="switch"
+            v-model="draft[option.key]"
+            :aria-label="option.label"
+            :aria-describedby="option.key + '-hint'"
+          />
+          <span :id="option.key + '-hint'">{{ option.hint }}</span>
+        </label>
+      </div>
+
+      <p v-if="error" role="alert" class="red save-error">{{ error }}</p>
+      <div class="row dialog-actions">
+        <button class="plain" @click="draft = factoryDefaults()"><RotateCcw :size="14" />全部恢复默认</button>
+        <button class="secondary ml" @click="dialog?.close()">取消</button>
+        <button class="primary" @click="save">保存设置</button>
+      </div>
+      <button class="icon close" title="关闭" aria-label="关闭设置" @click="dialog?.close()"><X /></button>
+    </div>
+  </dialog>
+</template>
+
+<style scoped>
+.settings {
+  width: min(708px, 100vw - 24px);
+  max-height: calc(100dvh - 24px);
+  overflow: hidden;
+}
+.settings::backdrop {
+  background: #05070970;
+  backdrop-filter: blur(2px);
+}
+.settings-layout {
+  display: grid;
+  grid-template-columns: 162px minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  height: min(434px, 100dvh - 28px);
+}
+.categories {
+  background: var(--side);
+  border-right: 1px solid var(--border);
+  padding: 22px 12px;
+}
+h3 {
+  padding-left: 12px;
+  margin-bottom: 22px;
+}
+[role='tab'] {
+  justify-content: flex-start;
+  gap: 10px;
+  color: var(--normal);
+  font-size: 13px;
+  width: 100%;
+  padding: 10px 12px;
+  margin-bottom: 4px;
+}
+[role='tab'] svg,
+.shortcut svg {
+  color: var(--muted);
+}
+button[role='tab'][aria-selected='true'] {
+  background: var(--highlight);
+  color: var(--text);
+  font-weight: 600;
+}
+[role='tab'][aria-selected='true'] svg {
+  color: var(--accent);
+}
+.close {
+  position: absolute;
+  right: 15px;
+  top: 18px;
+  background: var(--surface);
+}
+.panel {
+  padding: 22px 26px;
+}
+h4 {
+  margin: 0 24px 6px 0;
+  font-size: 16px;
+  font-weight: 600;
+}
+.scope,
+.warning,
+.red,
+.preference span,
+.shortcut span {
+  font-size: 12.5px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+.scope,
+.preference span,
+.shortcut span {
+  color: var(--muted);
+}
+.scope {
+  margin-bottom: 19px;
+}
+:deep(.form-row) {
+  padding: 10px 0;
+}
+.warning {
+  margin-top: 8px;
+  padding: 10px 12px;
+  align-items: flex-start;
+  color: var(--amber);
+  background: color-mix(in srgb, var(--amber) 8%, transparent);
+  border-radius: 9px;
+}
+.warning svg {
+  margin-top: 2px;
+}
+.swatches {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 10px;
+}
+.swatches label {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 15px 0;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  color: var(--normal);
+  font-size: 13px;
+  cursor: pointer;
+}
+.swatches label:hover {
+  background: var(--hover);
+}
+.swatches label:has(:checked) {
+  border-color: var(--tint);
+  background: var(--highlight);
+  color: var(--text);
+  font-weight: 600;
+}
+.swatches input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  cursor: pointer;
+  opacity: 0;
+}
+.swatches label:has(:focus-visible),
+.preference input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.sample {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--tint);
+  color: var(--ink);
+}
+.sample svg {
+  stroke-width: 3;
+}
+.shortcut {
+  border-top: 1px solid var(--border);
+  margin-top: 22px;
+  padding: 14px 0;
+  flex-wrap: wrap;
+  font-size: 13px;
+}
+.preference {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 4px 16px;
+  font-size: 13px;
+  padding: 16px 0;
+  cursor: pointer;
+}
+.preference + .preference {
+  border-top: 1px solid var(--border);
+}
+.preference input {
+  appearance: none;
+  grid-area: 1 / 2 / 3;
+  align-self: center;
+  width: 34px;
+  height: 20px;
+  margin: 0;
+  padding: 3px;
+  background: var(--dim);
+  border-radius: 12px;
+  cursor: pointer;
+}
+.preference input::before {
+  content: '';
+  display: block;
+  width: 14px;
+  height: 14px;
+  background: white;
+  border-radius: 50%;
+}
+.preference input:checked {
+  background: var(--accent);
+}
+.preference input:checked::before {
+  background: var(--ink);
+  transform: translateX(14px);
+}
+.save-error,
+.dialog-actions {
+  grid-column: 1 / -1;
+}
+.save-error {
+  padding: 8px 20px;
+  border-top: 1px solid var(--border);
+}
+.dialog-actions {
+  padding: 14px 20px;
+}
+@media (max-width: 640px) {
+  .settings-layout {
+    grid-template-columns: 98px minmax(0, 1fr);
+  }
+  .categories {
+    padding-inline: 6px;
+  }
+  h3 {
+    padding-left: 8px;
+  }
+  [role='tab'] {
+    justify-content: center;
+    font-size: 12px;
+  }
+  [role='tab'] svg {
+    display: none;
+  }
+  .panel {
+    padding-inline: 15px;
+  }
+  .swatches {
+    grid-template-columns: repeat(2, 1fr);
+    gap: 6px;
+  }
+  .swatches label {
+    padding-block: 8px;
+  }
+  .dialog-actions {
+    padding: 10px;
+  }
+  .dialog-actions button {
+    padding-inline: 8px;
+  }
+}
+</style>

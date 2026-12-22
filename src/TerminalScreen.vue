@@ -1,0 +1,212 @@
+<script setup lang="ts">
+import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { call } from 'mygo-runtime'
+import { Terminal, type ITheme } from '@xterm/xterm'
+import { FitAddon } from '@xterm/addon-fit'
+import '@xterm/xterm/css/xterm.css'
+import { message, toast } from './board'
+
+const props = defineProps<{ cwd: string; active: boolean; light: boolean }>()
+const emit = defineEmits<{ exit: [] }>()
+const screen = ref<HTMLDivElement>()
+const starting = ref(true)
+const fit = new FitAddon()
+let term: Terminal | undefined
+let id = ''
+let disposed = false
+let frame = 0
+let writes = Promise.resolve()
+function theme(light: boolean): ITheme {
+  return light
+    ? {
+        background: '#ffffff',
+        foreground: '#20252b',
+        cursor: '#20252b',
+        selectionBackground: '#a5c9ee85',
+        black: '#1b1d20',
+        red: '#ae3030',
+        green: '#11743b',
+        yellow: '#935813',
+        blue: '#225ea8',
+        magenta: '#8a409c',
+        cyan: '#097379',
+        white: '#59606d',
+        brightBlack: '#6a717e',
+        brightRed: '#c23131',
+        brightGreen: '#22793a',
+        brightYellow: '#966117',
+        brightBlue: '#275fc0',
+        brightMagenta: '#9344b0',
+        brightCyan: '#0c7379',
+        brightWhite: '#444955',
+      }
+    : {
+        background: '#1b1d20',
+        foreground: '#e5e7eb',
+        cursor: '#e5e7eb',
+        selectionBackground: '#779dd060',
+        black: '#282c34',
+        blue: '#78acfe',
+        brightBlue: '#a1c4ff',
+        green: '#79ce96',
+        yellow: '#ebc582',
+        red: '#f49191',
+      }
+}
+function refit() {
+  cancelAnimationFrame(frame)
+  frame = requestAnimationFrame(() => {
+    if (!term || !props.active || !screen.value?.clientHeight) return
+    fit.fit()
+  })
+}
+const observer = new ResizeObserver(() => refit())
+function send(data: string) {
+  const current = id
+  if (!current) return
+  // IPC calls run concurrently on the Go side. Serialize keystrokes and pasted text.
+  writes = writes
+    .then(async () => {
+      if (current === id) await call('Board.TerminalWrite', current, data)
+    })
+    .catch((e) => {
+      if (id === current) toast('写入终端失败 · ' + message(e))
+    })
+}
+function close() {
+  const current = id
+  id = ''
+  if (current) void call('Board.TerminalClose', current).catch((e) => toast(message(e)))
+}
+async function run(x: Terminal) {
+  try {
+    const token = await call<string>('Board.TerminalStart', props.cwd, x.cols, x.rows)
+    if (!token) throw Error('请使用 Windows 桌面版打开终端')
+    id = token
+    if (disposed) return
+    starting.value = false
+    x.options.disableStdin = false
+    if (props.active) x.focus()
+    await call('Board.TerminalResize', id, x.cols, x.rows)
+    while (!disposed) {
+      const encoded = await call<string>('Board.TerminalRead', token)
+      if (disposed) return
+      if (!encoded) {
+        id = ''
+        x.writeln('\r\n\x1b[90m终端已退出\x1b[0m')
+        break
+      }
+      const bytes = Uint8Array.from(atob(encoded), (s) => s.charCodeAt(0))
+      await new Promise<void>((done) => x.write(bytes, done))
+    }
+  } catch (e) {
+    if (!disposed) x.writeln('\r\n\x1b[31m' + message(e).replace(/[\u0000-\u001f]/g, ' ') + '\x1b[0m')
+  } finally {
+    close()
+    if (!disposed) {
+      starting.value = false
+      x.options.disableStdin = true
+      emit('exit')
+    }
+  }
+}
+onMounted(() => {
+  const x = (term = new Terminal({
+    theme: theme(props.light),
+    cursorBlink: true,
+    fontFamily: '"Cascadia Mono", Consolas, "Microsoft YaHei UI", monospace',
+    fontSize: 13,
+    lineHeight: 1.18,
+    scrollback: 5000,
+    disableStdin: true,
+    // Links printed by a shell must not navigate the app's privileged WebView.
+    linkHandler: { activate: () => {} },
+  }))
+  x.loadAddon(fit)
+  x.open(screen.value!)
+  fit.fit()
+  x.onData(send)
+  x.attachCustomKeyEventHandler((event) => {
+    if (event.ctrlKey && event.code === 'Backquote') return false
+    if (event.ctrlKey && event.key.toLowerCase() === 'c' && x.hasSelection()) {
+      if (event.type === 'keydown') {
+        event.preventDefault()
+        void navigator.clipboard.writeText(x.getSelection()).catch(() => toast('无法访问剪贴板'))
+        x.clearSelection()
+      }
+      return false
+    }
+    return true
+  })
+  x.onResize(({ cols, rows }) => {
+    if (id)
+      void call('Board.TerminalResize', id, cols, rows).catch((e) => {
+        if (id) toast(message(e))
+      })
+  })
+  observer.observe(screen.value!)
+  void run(x)
+})
+watch(
+  () => props.active,
+  async (active) => {
+    if (!active) return
+    await nextTick()
+    refit()
+    term?.focus()
+  },
+)
+watch(
+  () => props.light,
+  (light) => {
+    if (term) term.options.theme = theme(light)
+  },
+)
+onBeforeUnmount(() => {
+  disposed = true
+  cancelAnimationFrame(frame)
+  observer.disconnect()
+  close()
+  term?.dispose()
+  term = undefined
+})
+defineExpose({
+  focus: () => term?.focus(),
+  clear: () => {
+    term?.clear()
+    term?.focus()
+  },
+})
+</script>
+<template>
+  <div class="terminal-screen" :aria-label="'PowerShell · ' + cwd" @mousedown.self="term?.focus()">
+    <div ref="screen" class="console-host"></div>
+    <span v-if="starting" class="subtle">正在启动 PowerShell…</span>
+  </div>
+</template>
+<style scoped>
+.terminal-screen {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  margin: 4px 5px 7px 15px;
+  overflow: hidden;
+}
+.console-host {
+  height: 100%;
+  width: 100%;
+}
+.terminal-screen > span {
+  position: absolute;
+  left: 0;
+  top: 1px;
+  font-size: 12px;
+  pointer-events: none;
+}
+.console-host :deep(.xterm-helper-textarea) {
+  width: 0;
+  height: 0;
+  resize: none;
+}
+</style>

@@ -1,0 +1,42 @@
+{
+  "lime": {
+    "label": "青柠",
+    "dark": "#c0f18a",
+    "light": "#3b7916"
+  },
+  "mint": {
+    "label": "薄荷",
+    "dark": "#66e2c1",
+    "light": "#007666"
+  },
+  "sky": {
+    "label": "晴空",
+    "dark": "#7ecaff",
+    "light": "#0969ad"
+  },
+  "indigo": {
+    "label": "靛蓝",
+    "dark": "#9caefe",
+    "light": "#4455c4"
+  },
+  "violet": {
+    "label": "鸢紫",
+    "dark": "#c6a3ff",
+    "light": "#7942b4"
+  },
+  "rose": {
+    "label": "蔷薇",
+    "dark": "#ff9dcb",
+    "light": "#b43575"
+  },
+  "coral": {
+    "label": "珊瑚",
+    "dark": "#ff9a8e",
+    "light": "#b63f36"
+  },
+  "amber": {
+    "label": "琥珀",
+    "dark": "#ffca75",
+    "light": "#995b00"
+  }
+}

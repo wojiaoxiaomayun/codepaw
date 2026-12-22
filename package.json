@@ -1,0 +1,31 @@
+{
+  "name": "codex-board",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1",
+    "check": "vue-tsc --noEmit",
+    "build": "npm run check && vite build && node tools/icon/render.mjs --themes && go run ./tools/icon -themes",
+    "icon": "node tools/icon/render.mjs && go run ./tools/icon",
+    "desktop": "npm run icon && npm run build && go build -trimpath -ldflags \"-H windowsgui -s -w\" -o build/CodexBoard.exe ."
+  },
+  "dependencies": {
+    "@xterm/addon-fit": "^0.11.0",
+    "@xterm/xterm": "^6.0.0",
+    "lucide-vue-next": "^1.0.0",
+    "markdown-it": "^15.2.0",
+    "mygo-runtime": "^1.0.0-beta.14",
+    "vue": "^3.5.48"
+  },
+  "devDependencies": {
+    "@resvg/resvg-js": "2.6.2",
+    "@types/markdown-it": "^14.2.0",
+    "@types/node": "^24.19.5",
+    "@vitejs/plugin-vue": "^6.1.2",
+    "prettier": "^3.10.3",
+    "typescript": "^5.9.3",
+    "vite": "^7.3.8",
+    "vue-tsc": "^3.4.4"
+  }
+}

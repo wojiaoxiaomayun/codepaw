@@ -1,0 +1,87 @@
+import {
+  loadTurns,
+  make,
+  openTask,
+  request,
+  same,
+  toast,
+  type Item,
+  type Session,
+  type Thread,
+} from './board'
+import { emptyDraft, readImage, type Attachment } from './draft'
+import { userImages, userSections, userText } from './messageContent'
+
+// Reconstruct the editable parts of the original input without sharing the
+// composer or turning arbitrary paths from history into file reads.
+export async function messageDraft(item: Item, cwd: string) {
+  const draft = emptyDraft()
+  const parts = userSections(userText(item))
+  draft.text = parts
+    .filter((p) => !p.name)
+    .map((p) => p.text)
+    .join('\n')
+    .trimEnd()
+  for (const p of parts) {
+    if (!p.name) continue
+    if (p.threadId) draft.files.push({ kind: 'thread', name: p.name, threadId: p.threadId, size: 0 })
+    else
+      draft.files.push({
+        kind: 'text',
+        name: p.name,
+        data: p.text,
+        size: new TextEncoder().encode(p.text).length,
+      })
+  }
+  const content = item.content || []
+  for (const part of content) {
+    if (part.type !== 'skill' || !part.name || !part.path) continue
+    const token = '$' + part.name
+    if (draft.text === token || draft.text.startsWith(token + ' '))
+      draft.text = draft.text.slice(token.length).trimStart()
+    draft.files.push({ kind: 'skill', name: part.name, data: part.path, cwd, size: 0 })
+  }
+  const images = userImages(item)
+  let missing = content.filter((p) => p.type === 'image' || p.type === 'localImage').length - images.length
+  for (const image of images) {
+    try {
+      if (!image.src) throw new Error()
+      const name = image.name || '图片 ' + (draft.files.filter((f) => f.kind === 'image').length + 1)
+      let data = image.src
+      if (data.startsWith('/_attachments/')) {
+        const res = await fetch(data, { redirect: 'error' })
+        if (!res.ok) throw new Error()
+        const file = await res.blob()
+        if (file.size > 12 * 1024 * 1024 || !/^image\/(png|jpeg|gif|webp)$/i.test(file.type))
+          throw new Error()
+        data = await readImage(file, file.type)
+      }
+      const attachment: Attachment = {
+        kind: 'image',
+        name,
+        data,
+        size: Math.floor((data.length - data.indexOf(',') - 1) * 0.75),
+      }
+      draft.files.push(attachment)
+    } catch {
+      missing++
+    }
+  }
+  return { draft, warning: missing ? missing + ' 张图片已不可用，请重新添加' : '' }
+}
+
+export async function forkReply(s: Session, lastTurnId: string) {
+  if (!lastTurnId || !s.threadId) throw new Error('这条回复缺少轮次信息，请重新打开历史会话')
+  const { thread } = await request<{ thread: Thread }>('thread/fork', {
+    threadId: s.threadId,
+    lastTurnId,
+    cwd: s.cwd,
+    access: s.access,
+  })
+  if (!thread?.id || thread.id === s.threadId || !same(thread.cwd, s.cwd))
+    throw new Error('新会话与所选项目不匹配')
+  const next = make(s.cwd, s, { ...thread, name: '分支 · ' + s.title }, false)
+  openTask(next)
+  await loadTurns(next)
+  toast('已从这条回复新建分支')
+}

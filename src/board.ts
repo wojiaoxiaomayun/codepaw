@@ -1,0 +1,1102 @@
+import { computed, markRaw, nextTick, reactive, ref, watch } from 'vue'
+import { summarizeChanges, type EditSummary, type FileChange } from './turnChanges'
+import { isExecution, recordStep, settleStep } from './execution'
+import { emptyDraft, hasDraft, inputs, reading, type Draft, type Content } from './draft'
+import { savedDefaults, savedSettings, type Access, type SessionConfig } from './defaults'
+import { createQuota } from './quota'
+import { todoProjects } from './todos'
+import { answerText, asyncPrompt, type AsyncQuestion } from './asyncQuestions'
+import { call, isMyGo, on } from 'mygo-runtime'
+import { libraryPaths, normalize, owners, projectGroups, ungrouped, type ProjectGroup } from './groups'
+export { normalize } from './groups'
+
+export type Model = {
+  model: string
+  displayName: string
+  inputModalities?: string[]
+  defaultReasoningEffort: string
+  supportedReasoningEfforts: { reasoningEffort: string }[]
+  hidden: boolean
+  isDefault: boolean
+}
+export type Thread = {
+  id: string
+  match?: { snippet: string; itemId: string }
+  cwd: string
+  name?: string
+  preview?: string
+  updatedAt: number
+  status?: { type: string }
+}
+export type Item = {
+  id: string
+  turnId?: string
+  type: string
+  text?: string
+  summary?: string[]
+  content?: Content[]
+  phase?: string
+  delivery?: 'async' | null
+  questions?: AsyncQuestion[] | null
+  status?: string
+  command?: string
+  commandActions?: { type: string; path?: string; name?: string; query?: string }[]
+  cwd?: string
+  path?: string
+  startedAtMs?: number
+  completedAtMs?: number
+  durationMs?: number
+  live?: boolean
+  aggregatedOutput?: string
+  truncated?: boolean
+  exitCode?: number
+  changes?: FileChange[]
+  edits?: EditSummary
+  undo?: { id: string; paths: string[]; done: string[]; busy: boolean }
+  tool?: string
+  server?: string
+  query?: string
+  result?: unknown
+  contentItems?: { type: string; text?: string }[]
+  success?: boolean
+  error?: unknown
+  arguments?: unknown
+}
+type Turn = { id: string; items: Item[]; status: string; diff?: string; error?: { message: string } }
+type Page<T> = { data: T[]; nextCursor?: string }
+type Start = {
+  thread: Thread
+  model: string
+  reasoningEffort?: string
+  sandbox: { type: string }
+  approvalPolicy: unknown
+}
+type Step = { step: string; status: string }
+export type Question = {
+  id: string
+  question: string
+  isSecret?: boolean
+  options?: { label: string; description: string }[]
+}
+export type Prompt = {
+  id: string | number
+  method: string
+  asyncTurnId?: string
+  params: {
+    command?: string
+    cwd?: string
+    reason?: string
+    itemId?: string
+    permissions?: unknown
+    questions?: Question[]
+    availableDecisions?: unknown[]
+  }
+}
+export type QueuedMessage = { id: string; draft: Draft }
+export type Session = SessionConfig & {
+  key: string
+  threadId: string
+  cwd: string
+  title: string
+  loaded: boolean
+  items: Item[]
+  cursor?: string
+  loading: boolean
+  active: boolean
+  turnId: string
+  visibility: 'open' | 'background' | 'closed'
+  status: 'idle' | 'done' | 'failed' | 'interrupted'
+  problem: string
+  draft: Draft
+  queue: QueuedMessage[]
+  queuePaused: boolean
+  starting: boolean
+  sending?: string
+  prompts: Prompt[]
+  interruptedQuestion?: Prompt
+  tokens: number
+  diff?: string
+  editTurn?: string
+  applied: Map<string, FileChange[]>
+  editCard?: Item
+  plan: Step[]
+  started: number
+  elapsed: number
+  pending?: Item
+  locateItem?: string
+}
+
+export const connected = ref(false),
+  connecting = ref(false),
+  offline = ref('')
+export const history = ref<Thread[]>([]),
+  models = ref<Model[]>([]),
+  sessions = ref<Session[]>([])
+type View = 'all' | 'todos' | 'git' | 'history'
+export const view = ref<View>('all'),
+  focus = ref('')
+export const notice = ref(''),
+  search = ref(''),
+  next = ref(''),
+  listing = ref(false)
+export const groupFilter = ref('')
+export const projectFilter = ref('')
+export const sections = computed<ProjectGroup[]>(() => [
+  ...projectGroups.value,
+  {
+    id: ungrouped,
+    name: '未分组',
+    color: 'var(--muted)',
+    paths: projects.value.filter((p) => !owners.value.has(normalize(p))),
+  },
+])
+export const selectedGroup = computed(() => sections.value.find((g) => g.id === groupFilter.value))
+const belongs = (path: string) =>
+  !groupFilter.value || (owners.value.get(normalize(path))?.id || ungrouped) === groupFilter.value
+export const scopedSessions = computed(() => sessions.value.filter((s) => belongs(s.cwd)))
+// The preview rail follows the windows, independent of project filters and zoom.
+export const previewSessions = computed(() => sessions.value.filter((s) => s.visibility !== 'closed'))
+export const current = computed(() =>
+  scopedSessions.value.filter(
+    (s) => s.visibility === 'open' && (!projectFilter.value || same(s.cwd, projectFilter.value)),
+  ),
+)
+export const visible = computed(() => current.value.filter((s) => !focus.value || s.key === focus.value))
+export const defaultModel = computed(() => models.value.find((m) => m.isDefault)?.model || '')
+// Keep the saved choice intact if the user temporarily switches providers.
+export const sessionDefaults = computed<SessionConfig>(() => {
+  const saved = savedDefaults.value
+  if (!models.value.length) return saved
+  const selected = models.value.find((m) => m.model === (saved.model || defaultModel.value))
+  if (saved.model && !selected) return { ...saved, model: '', effort: '' }
+  if (saved.effort && !selected?.supportedReasoningEfforts?.some((e) => e.reasoningEffort === saved.effort))
+    return { ...saved, effort: '' }
+  return saved
+})
+export const defaultsWarning = computed(() => {
+  if (savedDefaults.value.model !== sessionDefaults.value.model)
+    return '已保存的模型 ' + savedDefaults.value.model + ' 暂不可用，将跟随 Codex 设置。'
+  if (savedDefaults.value.effort !== sessionDefaults.value.effort)
+    return '当前模型不支持已保存的推理强度，将跟随模型设置。'
+  return ''
+})
+export const now = ref(Date.now())
+export const quota = createQuota(() => request('account/rateLimits/read', {}))
+setInterval(() => {
+  now.value = Date.now()
+  if (connected.value && !document.hidden) quota.refreshIfDue()
+}, 1000)
+let timer: ReturnType<typeof setTimeout>
+export function toast(t: string) {
+  notice.value = t
+  clearTimeout(timer)
+  timer = setTimeout(() => (notice.value = ''), 5200)
+}
+export function message(e: unknown) {
+  return (e as Error)?.message || String(e)
+}
+export function same(a: string, b: string) {
+  return normalize(a) === normalize(b)
+}
+export function nameOf(path: string) {
+  return (
+    path
+      ?.replace(/[\\/]+$/, '')
+      .split(/[\\/]/)
+      .pop() ||
+    path ||
+    '未指定项目'
+  )
+}
+export function titleOf(t: Thread) {
+  return (t.name || t.preview || '未命名会话').replace(/\s+/g, ' ').trim().slice(0, 90)
+}
+export function shortTime(t: number) {
+  const d = new Date(t * 1000)
+  const mins = Math.floor((now.value - t * 1000) / 60000)
+  if (mins < 1) return '刚刚'
+  if (mins < 60) return mins + ' 分钟前'
+  if (mins < 1440) return Math.floor(mins / 60) + ' 小时前'
+  return d.toLocaleDateString('zh-CN', { month: 'short', day: 'numeric' })
+}
+export function duration(s: Session) {
+  const seconds = Math.floor((s.active ? now.value - s.started : s.elapsed) / 1000)
+  return Math.floor(Math.max(0, seconds) / 60) + ':' + String(Math.max(0, seconds) % 60).padStart(2, '0')
+}
+export function state(s: Session) {
+  if (s.prompts.length) return 'waiting'
+  if (s.active) return 'running'
+  if (s.loading) return 'loading'
+  if (s.status !== 'idle') return s.status
+  if (s.problem) return 'failed'
+  return s.threadId && s.items.length ? 'stored' : 'idle'
+}
+export function stateLabel(s: Session) {
+  return s.prompts[0]?.params.questions ? '待回复' : states[state(s)]
+}
+function notifySession(s: Session, status: string) {
+  if (!savedSettings.notifications || window.mygo?.platform !== 'win32') return
+  void call('Board.Notify', s.key, status, nameOf(s.cwd) + ' · ' + s.title.slice(0, 64)).catch(() =>
+    toast('未能发送桌面通知 · ' + status),
+  )
+}
+export const states = {
+  waiting: '等待确认',
+  running: '运行中',
+  loading: '读取中',
+  done: '已完成',
+  failed: '失败',
+  interrupted: '已停止',
+  idle: '待输入',
+  stored: '待继续',
+}
+export function color(path: string) {
+  const hue = ['#8e9efb', '#56c3aa', '#e9ad69', '#b997f6', '#73bbec', '#e88d99']
+  return hue[Array.from(normalize(path)).reduce((a, x) => (a * 31 + x.charCodeAt(0)) >>> 0, 0) % hue.length]
+}
+function cached(): string[] {
+  try {
+    return JSON.parse(localStorage.getItem('projects') || '[]')
+  } catch {
+    return []
+  }
+}
+const saved = ref<string[]>(cached()),
+  local = ref<string[]>([]),
+  discovered = ref<string[]>([])
+export const projects = computed(() => {
+  const unique = new Map<string, string>()
+  for (const p of [
+    ...saved.value,
+    ...local.value,
+    ...sessions.value.map((s) => s.cwd),
+    ...discovered.value,
+    ...libraryPaths.value,
+    ...todoProjects.value,
+  ]) {
+    if (p && !unique.has(normalize(p))) unique.set(normalize(p), p)
+  }
+  return [...unique.values()]
+})
+function remember(path: string) {
+  saved.value = [path, ...saved.value.filter((p) => !same(p, path))].slice(0, 60)
+  localStorage.setItem('projects', JSON.stringify(saved.value))
+}
+export async function chooseFolder() {
+  try {
+    const path = await call<string>('Board.ChooseFolder')
+    if (path) remember(path)
+    return path
+  } catch (e) {
+    toast(message(e))
+    return ''
+  }
+}
+export async function request<T>(method: string, params: object): Promise<T> {
+  const raw = await call<string>('Board.Request', method, JSON.stringify(params))
+  return JSON.parse(raw)
+}
+
+// Mentions and todo destinations must not change the sidebar's filters or cursor.
+export function listThreads(query: string, cwd?: string | string[], cursor?: string, options: object = {}) {
+  return request<Page<Thread>>('thread/list', {
+    limit: 60,
+    sortKey: 'updated_at',
+    useStateDbOnly: true,
+    modelProviders: [],
+    sourceKinds: ['cli', 'vscode', 'appServer'],
+    cursor,
+    cwd,
+    searchTerm: query.trim() || undefined,
+    ...options,
+  })
+}
+
+export const shelf = ref<'all' | 'favorites' | 'archive'>('all')
+export const fullText = ref(false)
+export const searchStatus = ref('')
+const marksKey = 'board.threadMarks.v1'
+function savedMarks() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(marksKey) || '{}')
+    return { pins: new Set<string>(raw.pins), stars: new Set<string>(raw.stars) }
+  } catch {
+    return { pins: new Set<string>(), stars: new Set<string>() }
+  }
+}
+export const marks = reactive(savedMarks())
+export function markThread(t: Thread, kind: 'pins' | 'stars') {
+  const set = marks[kind]
+  if (set.has(t.id)) set.delete(t.id)
+  else set.add(t.id)
+  try {
+    localStorage.setItem(marksKey, JSON.stringify({ pins: [...marks.pins], stars: [...marks.stars] }))
+  } catch {
+    toast('会话标记未能保存到本机')
+  }
+}
+export const displayedHistory = computed(() =>
+  history.value
+    .filter((t) => shelf.value !== 'favorites' || marks.stars.has(t.id))
+    .sort((a, b) => Number(marks.pins.has(b.id)) - Number(marks.pins.has(a.id))),
+)
+
+export async function manageThread(t: Thread, action: 'rename' | 'archive' | 'unarchive', name = '') {
+  const s = sessions.value.find((s) => s.threadId === t.id)
+  if (action === 'rename') {
+    await request('thread/name/set', { threadId: t.id, name: name.trim() })
+    if (s) s.title = name.trim()
+    t.name = name.trim()
+    return
+  }
+  if (
+    s &&
+    (s.active ||
+      s.starting ||
+      s.sending ||
+      s.loading ||
+      s.queue.length ||
+      s.prompts.length ||
+      hasDraft(s.draft))
+  )
+    throw Error('会话中仍有任务、待处理消息或草稿，请先处理后再归档')
+  if (t.status?.type === 'active') throw Error('会话仍在运行，请完成后刷新')
+  await request('thread/' + action, { threadId: t.id })
+  if (s) sessions.value = sessions.value.filter((x) => x !== s)
+  history.value = history.value.filter((x) => x.id !== t.id)
+  toast(action === 'archive' ? '会话已归档' : '会话已恢复')
+}
+
+let generation = 0
+async function findMessage(t: Thread, query: string, seq: number) {
+  let cursor: string | undefined
+  do {
+    const page: Page<Turn> = await request('thread/turns/list', {
+      threadId: t.id,
+      itemsView: 'full',
+      limit: 16,
+      sortDirection: 'desc',
+      cursor,
+    })
+    if (seq !== generation) return
+    for (const turn of page.data)
+      for (const i of turn.items || []) {
+        const text =
+          i.type === 'userMessage'
+            ? i.content?.map((p) => p.text).join(' ')
+            : i.type === 'agentMessage'
+              ? i.text
+              : ''
+        if (!text) continue
+        const at = text.toLowerCase().indexOf(query)
+        if (at >= 0)
+          return {
+            itemId: i.id,
+            snippet:
+              (at > 32 ? '…' : '') +
+              text.slice(Math.max(0, at - 32), at + query.length + 70).replace(/\s+/g, ' '),
+          }
+      }
+    if (cursor === page.nextCursor) break
+    cursor = page.nextCursor
+  } while (cursor)
+}
+
+export async function refresh(more = false) {
+  if (!connected.value) return
+  const seq = ++generation
+  listing.value = true
+  searchStatus.value = ''
+  try {
+    const paths = selectedGroup.value?.paths
+    if (paths && !paths.length) {
+      history.value = []
+      next.value = ''
+      return
+    }
+    const cwd = projectFilter.value || paths
+    const query = search.value.trim().toLowerCase()
+    const scan = fullText.value && query
+    const archive = shelf.value === 'archive' ? { archived: true } : {}
+    const favorites = shelf.value === 'favorites'
+    const ids = [...(favorites ? marks.stars : marks.pins)]
+    const marked: Thread[] = []
+    if (!more)
+      for (let start = 0; start < ids.length; start += 100) {
+        const part = ids.slice(start, start + 100)
+        const result = await listThreads(scan ? '' : search.value, cwd, undefined, {
+          ...archive,
+          includedThreadIds: part,
+          limit: 100,
+        })
+        if (seq !== generation) return
+        marked.push(...result.data.filter((t) => part.includes(t.id)))
+      }
+    if (scan) {
+      history.value = []
+      next.value = ''
+      const seen = new Set<string>()
+      let cursor: string | undefined
+      let failed = 0
+      do {
+        const page: Page<Thread> = favorites ? { data: marked } : await listThreads('', cwd, cursor, archive)
+        if (seq !== generation) return
+        const batch = [...marked.splice(0), ...page.data].filter((t) => !seen.has(t.id) && seen.add(t.id))
+        for (let offset = 0; offset < batch.length; offset += 2) {
+          const hits = await Promise.all(
+            batch.slice(offset, offset + 2).map(async (t) => {
+              if (titleOf(t).toLowerCase().includes(query)) return t
+              try {
+                const match = await findMessage(t, query, seq)
+                if (match) return { ...t, match }
+              } catch {
+                failed++
+              }
+            }),
+          )
+          if (seq !== generation) return
+          history.value.push(...hits.filter((t) => !!t))
+          searchStatus.value =
+            '正在搜索 · ' + (seen.size - batch.length + Math.min(offset + 2, batch.length)) + ' 个会话'
+        }
+        if (cursor === page.nextCursor) break
+        cursor = page.nextCursor
+      } while (cursor)
+      searchStatus.value = '已搜索 ' + seen.size + ' 个会话' + (failed ? ' · ' + failed + ' 个读取失败' : '')
+      return
+    }
+    const page: Page<Thread> = favorites
+      ? { data: [] }
+      : await listThreads(search.value, cwd, more ? next.value : undefined, archive)
+    if (seq !== generation) return
+    history.value = [
+      ...new Map([...(more ? history.value : marked), ...page.data].map((x) => [x.id, x])).values(),
+    ]
+    discovered.value = Array.from(
+      new Set([...discovered.value, ...page.data.map((t) => t.cwd).filter(Boolean)]),
+    )
+    next.value = page.nextCursor || ''
+  } catch (e) {
+    if (seq === generation) toast('读取历史失败 · ' + message(e))
+  } finally {
+    if (seq === generation) listing.value = false
+  }
+}
+
+let debounce: ReturnType<typeof setTimeout>
+const groupScope = computed(() => JSON.stringify(selectedGroup.value?.paths || null))
+watch([search, projectFilter, groupFilter, groupScope, shelf, fullText], () => {
+  clearTimeout(debounce)
+  history.value = []
+  searchStatus.value = ''
+  listing.value = false
+  next.value = ''
+  generation++
+  if (view.value === 'all' || view.value === 'history')
+    debounce = setTimeout(() => refresh(), search.value ? 250 : 0)
+})
+watch(current, (list) => {
+  if (!list.some((s) => s.key === focus.value)) focus.value = ''
+})
+watch([selectedGroup, projectGroups], () => {
+  if (groupFilter.value && (!selectedGroup.value || !projectGroups.value.length)) groupFilter.value = ''
+})
+export function navigate(to: View, scope: { project?: string; group?: string } = {}) {
+  if (to !== 'history') shelf.value = 'all'
+  const project = scope.project || ''
+  const group = project ? '' : (scope.group ?? groupFilter.value)
+  const changeScope = project !== projectFilter.value || group !== groupFilter.value
+  focus.value = ''
+  projectFilter.value = project
+  groupFilter.value = group
+  view.value = to
+  if (search.value) search.value = ''
+  else if (!changeScope && (to === 'history' || (to === 'all' && !current.value.length))) void refresh()
+}
+export function show(s: Session, solo = false) {
+  shelf.value = 'all'
+  s.visibility = 'open'
+  if (!belongs(s.cwd)) groupFilter.value = ''
+  if (projectFilter.value && !same(s.cwd, projectFilter.value)) projectFilter.value = ''
+  search.value = ''
+  view.value = 'all'
+  focus.value = solo ? s.key : ''
+}
+export function openTask(s: Session) {
+  show(s, true)
+  nextTick(() => {
+    const pane = document.getElementById(s.key)
+    const target =
+      pane?.querySelector<HTMLElement>('.question-card:not(.folded)') ?? pane?.querySelector('textarea')
+    target?.focus({ preventScroll: true })
+  })
+}
+export function closePane(s: Session) {
+  focus.value = ''
+  // An unsent new draft has no history entry. Keep it reachable in the
+  // preview rail just like work that continues in the background.
+  if (s.active || s.prompts.length || s.queue.length || s.sending || (!s.threadId && hasDraft(s.draft)))
+    s.visibility = 'background'
+  else if (hasDraft(s.draft) || s.loaded) s.visibility = 'closed'
+  else sessions.value = sessions.value.filter((x) => x.key !== s.key)
+  if (!current.value.length) void refresh()
+}
+export function swap(a: string, b: string) {
+  const list = [...sessions.value],
+    i = list.findIndex((s) => s.key === a),
+    j = list.findIndex((s) => s.key === b)
+  if (i < 0 || j < 0) return
+  ;[list[i], list[j]] = [list[j], list[i]]
+  sessions.value = list
+}
+export function make(cwd: string, { model, effort, access }: SessionConfig, t?: Thread, activate = true) {
+  const s = reactive<Session>({
+    key: crypto.randomUUID(),
+    threadId: t?.id || '',
+    title: t ? titleOf(t) : '新会话',
+    cwd,
+    model,
+    effort,
+    access,
+    loaded: false,
+    items: [],
+    loading: false,
+    active: false,
+    turnId: '',
+    visibility: 'open',
+    status: 'idle',
+    problem: '',
+    draft: emptyDraft(),
+    queue: [],
+    queuePaused: false,
+    starting: false,
+    prompts: [],
+    tokens: 0,
+    applied: new Map(),
+    plan: [],
+    started: 0,
+    elapsed: 0,
+  })
+  remember(cwd)
+  sessions.value.push(s)
+  if (activate) show(s)
+  return s
+}
+export async function openThread(t: Thread) {
+  const existing = sessions.value.find((s) => s.threadId === t.id)
+  const s = existing ?? make(t.cwd, sessionDefaults.value, t)
+  if (existing) show(s)
+  else await loadTurns(s)
+  const id = t.match?.itemId
+  if (id) {
+    while (
+      !s.items.some((i) => i.id === id) &&
+      s.cursor &&
+      !s.active &&
+      !s.loading &&
+      s.visibility === 'open'
+    ) {
+      const cursor = s.cursor
+      await loadTurns(s)
+      if (s.cursor === cursor) break
+    }
+    s.locateItem = id
+  }
+}
+export async function loadTurns(s: Session) {
+  if (s.loading) return
+  s.loading = true
+  s.problem = ''
+  try {
+    const page = await request<Page<Turn>>('thread/turns/list', {
+      threadId: s.threadId,
+      itemsView: 'full',
+      limit: 5,
+      sortDirection: 'desc',
+      cursor: s.cursor,
+    })
+    // Only offer a manual reply to the last unanswered question of an
+    // interrupted conversation. Paging backward must never revive prompts.
+    const latest = page.data[0]
+    if (!s.cursor && !s.items.length && !s.active && latest?.status === 'interrupted') {
+      const last = latest.items?.findLast((i) => i.type === 'userMessage' || i.type === 'agentMessage')
+      if (last) s.interruptedQuestion = asyncPrompt(last, latest.id)
+    }
+    const data = page.data.reverse().flatMap((turn) => {
+      const items = (turn.items || []).filter(displayable)
+      const applied = new Map<string, FileChange[]>()
+      for (const item of items) {
+        item.turnId = turn.id
+        if (isExecution(item) && item.status === 'inProgress' && turn.status !== 'inProgress')
+          item.status = 'interrupted'
+        collectEdit(applied, item)
+      }
+      const card = editCard(s.cwd, applied, turn.diff)
+      if (card) items.push(card)
+      return items
+    })
+    s.items = [...data, ...s.items]
+    s.cursor = page.nextCursor || undefined
+    return latest?.status
+  } catch (e) {
+    s.problem = '历史加载失败 · ' + message(e)
+  } finally {
+    s.loading = false
+  }
+}
+
+function collectEdit(applied: Map<string, FileChange[]>, item: Item) {
+  if (item.type !== 'fileChange' || !item.changes?.length || (item.status && item.status !== 'completed'))
+    return false
+  applied.set(item.id, item.changes)
+  return true
+}
+
+function editCard(cwd: string, applied: Map<string, FileChange[]>, diff?: string, card?: Item) {
+  if (!applied.size && !diff) return
+  const edits = summarizeChanges(cwd, applied.values(), diff)
+  if (!edits) return
+  card ??= { id: 'edits-' + crypto.randomUUID(), type: 'turnEdits' }
+  card.edits = markRaw(edits)
+  return card
+}
+
+// Keep the current card after the streaming answer. Freeze its position in
+// history on the next turn, even if the preceding turn was interrupted.
+function nextEdits(s: Session) {
+  if (s.editCard) s.items.push(s.editCard)
+  s.editCard = undefined
+  s.editTurn = undefined
+  s.diff = undefined
+  s.applied.clear()
+}
+function updateEdits(s: Session, turnId: string, items: Item[], diff?: string) {
+  if (s.editTurn && turnId && turnId !== s.editTurn) return
+  let changed = false
+  for (const item of items) if (collectEdit(s.applied, item)) changed = true
+  if (!changed && diff === undefined) return
+  if (turnId) s.editTurn = turnId
+  if (diff !== undefined) s.diff = diff
+  s.editCard = editCard(s.cwd, s.applied, s.diff, s.editCard)
+}
+
+function displayable(i: Item) {
+  return isExecution(i) || ['agentMessage', 'userMessage', 'reasoning', 'plan'].includes(i.type)
+}
+function upsert(s: Session, item: Item, turnId: string, started = false) {
+  if (!displayable(item)) return
+  if (turnId) item.turnId = turnId
+  const old = s.items.findLast((x) => x.id === item.id)
+  // Only live messages can prompt. Both started and completed can carry the
+  // same questions, even if a reply arrived between those notifications.
+  if (
+    s.active &&
+    (!s.turnId || s.turnId === turnId) &&
+    !(old?.delivery === 'async' && old.questions?.length)
+  ) {
+    const prompt = asyncPrompt(item, turnId)
+    if (prompt) {
+      s.turnId = turnId
+      s.prompts.push(prompt)
+      notifySession(s, '待回复')
+      toast(nameOf(s.cwd) + ' · ' + s.title.slice(0, 23) + ' 等待回复')
+    }
+  }
+  if (item.type === 'userMessage') s.pending = undefined
+  if (isExecution(item)) recordStep(item, old, started)
+  if (!old) s.items.push(item)
+  else {
+    const output = old.aggregatedOutput
+    Object.assign(old, item)
+    if (output && !item.aggregatedOutput) old.aggregatedOutput = output
+  }
+}
+function finish(s: Session, status: Session['status'], err = '', keepQuestions = false) {
+  for (const item of s.items) if (item.live) settleStep(item, status)
+  if (status !== 'done' && s.queue.length) s.queuePaused = true
+  s.elapsed = Date.now() - s.started
+  s.active = false
+  s.turnId = ''
+  s.status = status
+  // An async question does not block Codex from finishing before the user answers.
+  if (status === 'interrupted') s.interruptedQuestion = s.prompts.find((p) => p.asyncTurnId)
+  s.prompts = status === 'done' || keepQuestions ? s.prompts.filter((p) => p.asyncTurnId) : []
+  s.problem = err
+  s.pending = undefined
+  if (status === 'failed' || (status === 'done' && !s.prompts.length)) notifySession(s, states[status])
+  if (!current.value.length) void refresh()
+}
+// A question reply, queued message or todo can start a turn without consuming the composer's draft.
+export async function send(s: Session, source?: string | Draft) {
+  const answer = typeof source === 'string'
+  if (!answer && s.prompts.length) return
+  const draft = answer ? { text: source, files: [] } : (source ?? s.draft)
+  if (!connected.value || s.active || s.starting || s.loading || !hasDraft(draft) || reading(draft)) return
+  if (draft.files.some((f) => f.kind === 'skill' && f.cwd && !same(f.cwd, s.cwd))) {
+    toast('请移除其他项目的技能后重新选择')
+    return
+  }
+  const input = inputs(draft)
+  const boardReferenceIds = draft.files.flatMap((f) =>
+    f.kind === 'thread' && f.threadId ? [f.threadId] : [],
+  )
+  const restore = () => {
+    if (source !== undefined) return
+    s.draft.text = [draft.text, s.draft.text].filter(Boolean).join('\n')
+    s.draft.files.unshift(...draft.files)
+  }
+  s.active = true
+  s.starting = true
+  s.interruptedQuestion = undefined
+  s.problem = ''
+  if (source === undefined) s.draft = emptyDraft()
+  s.pending = { type: 'userMessage', id: 'pending', content: input }
+  s.plan = []
+  nextEdits(s)
+  s.started = Date.now()
+  s.status = 'idle'
+  if (!s.threadId) s.title = (draft.text.trim() || draft.files[0].name).replace(/\s+/g, ' ').slice(0, 64)
+  try {
+    if (!s.loaded) {
+      const res = await request<Start>(s.threadId ? 'thread/resume' : 'thread/start', {
+        threadId: s.threadId || undefined,
+        excludeTurns: s.threadId ? true : undefined,
+        cwd: s.cwd,
+        access: s.access,
+        model: s.model || undefined,
+      })
+      if (s.threadId && (res.thread.id !== s.threadId || (res.thread.cwd && !same(res.thread.cwd, s.cwd))))
+        throw new Error('恢复的会话或项目与选择不一致，消息未发送')
+      s.threadId = res.thread.id
+      s.loaded = true
+      s.model = res.model || s.model
+      if (!s.effort) s.effort = res.reasoningEffort || ''
+      const modes: Record<string, Access> = {
+        readOnly: 'read-only',
+        workspaceWrite: 'workspace',
+        dangerFullAccess: 'full',
+      }
+      const effective = modes[res.sandbox?.type]
+      const approval = s.access === 'full' ? 'never' : 'on-request'
+      if (effective !== s.access || res.approvalPolicy !== approval) {
+        if (effective === 'read-only' || (s.access === 'full' && effective === 'workspace'))
+          s.access = effective
+        restore()
+        const reason =
+          effective === 'read-only'
+            ? 'Codex 仅允许只读，已切换到只读模式。'
+            : 'Codex 返回的权限与选择不一致。'
+        finish(s, 'failed', reason + '消息未发送，请确认权限后重试。', answer)
+        return
+      }
+    }
+    if (unsupportedImage(s, draft)) {
+      restore()
+      finish(s, 'failed', '此模型不支持图片，请切换模型或移除图片。')
+      return
+    }
+    const result = await request<{ turn: Turn }>('turn/start', {
+      threadId: s.threadId,
+      boardReferenceIds: boardReferenceIds.length ? boardReferenceIds : undefined,
+      access: s.access,
+      input,
+      model: s.model || undefined,
+      effort: s.effort || undefined,
+    })
+    if (s.active) s.turnId = result.turn.id
+    return true
+  } catch (e) {
+    restore()
+    finish(s, 'failed', message(e), answer)
+    s.loaded = false
+  } finally {
+    s.starting = false
+  }
+}
+
+function unsupportedImage(s: Session, draft: Draft) {
+  const modalities = models.value.find((m) => m.model === s.model)?.inputModalities
+  return modalities && !modalities.includes('image') && draft.files.some((f) => f.kind === 'image')
+}
+
+export function enqueue(s: Session, draft = s.draft) {
+  if (!hasDraft(draft) || reading(draft)) return
+  if (!s.queue.length) s.queuePaused = false
+  s.queue.push({ id: crypto.randomUUID(), draft })
+  if (draft === s.draft) s.draft = emptyDraft()
+}
+
+export function removeQueued(s: Session, item: QueuedMessage) {
+  const index = s.queue.indexOf(item)
+  if (index < 0 || s.sending === item.id) return
+  s.queue.splice(index, 1)
+  if (!s.queue.length) s.queuePaused = false
+}
+
+export function steerBlock(s: Session, draft: Draft) {
+  if (!connected.value || !s.active || !s.threadId || !s.turnId) return '请等待本轮启动'
+  if (s.prompts.length) return '请先处理会话中的问题或审批'
+  if (s.sending) return '消息正在发送'
+  if (draft.files.some((f) => f.kind === 'thread')) return '引用其他会话需要新一轮对话，请排队发送'
+  if (draft.files.some((f) => f.kind === 'skill' && f.cwd && !same(f.cwd, s.cwd)))
+    return '请移除其他项目的技能后重新选择'
+  if (unsupportedImage(s, draft)) return '此模型不支持图片'
+  return ''
+}
+
+export async function steer(s: Session, item?: QueuedMessage) {
+  const draft = item?.draft ?? s.draft
+  if (!hasDraft(draft) || reading(draft) || (item && !s.queue.includes(item))) return
+  const reason = steerBlock(s, draft)
+  if (reason) return toast(reason)
+  const expectedTurnId = s.turnId
+  s.sending = item?.id ?? 'steer'
+  if (!item) s.draft = emptyDraft()
+  try {
+    await request('turn/steer', { threadId: s.threadId, expectedTurnId, input: inputs(draft) })
+    if (item) s.queue = s.queue.filter((q) => q.id !== item.id)
+    toast('已发送引导')
+  } catch (e) {
+    // A stale steer must never silently become an instruction for the next turn.
+    if (!item && !hasDraft(s.draft)) s.draft = draft
+    else {
+      if (!item) s.queue.unshift({ id: crypto.randomUUID(), draft })
+      s.queuePaused = true
+    }
+    toast('引导未发送 · ' + message(e))
+  } finally {
+    s.sending = undefined
+  }
+}
+
+function readyForNext(s: Session) {
+  return (
+    s.queue.length > 0 &&
+    !s.queuePaused &&
+    connected.value &&
+    !s.active &&
+    !s.starting &&
+    !s.sending &&
+    !s.loading &&
+    !s.prompts.length
+  )
+}
+async function sendNext(s: Session) {
+  if (!readyForNext(s)) return
+  const next = s.queue[0]
+  s.sending = next.id
+  try {
+    if (await send(s, next.draft)) s.queue.shift()
+    else s.queuePaused = true
+  } finally {
+    s.sending = undefined
+  }
+}
+// Keep dispatch independent of mounted panes. Let the previous turn's
+// watchers (including Todo settings restoration) finish before starting one.
+watch(
+  () => sessions.value.filter(readyForNext),
+  (ready) => {
+    for (const s of ready) setTimeout(() => void sendNext(s), 0)
+  },
+)
+
+export async function interrupt(s: Session) {
+  if (s.queue.length) s.queuePaused = true
+  try {
+    await request('turn/interrupt', { threadId: s.threadId, turnId: s.turnId })
+  } catch (e) {
+    toast('停止失败 · ' + message(e))
+  }
+}
+export async function respond(s: Session, p: Prompt, result: object) {
+  try {
+    await call('Board.Reply', JSON.stringify(p.id), JSON.stringify(result))
+    s.prompts = s.prompts.filter((q) => q.id !== p.id)
+  } catch (e) {
+    toast(message(e))
+  }
+}
+
+export async function respondAsync(s: Session, p: Prompt, answers?: Record<string, string>) {
+  if (!p.asyncTurnId || !s.prompts.includes(p)) return
+  const text = answerText(p, answers)
+  try {
+    if (s.active) {
+      if (p.asyncTurnId !== s.turnId) throw new Error('这轮对话已切换，请在当前会话中回复')
+      await request('turn/steer', {
+        threadId: s.threadId,
+        expectedTurnId: p.asyncTurnId,
+        input: [{ type: 'text', text }],
+      })
+    } else if (answers) {
+      // The turn ended while the question was open. A submitted answer can
+      // continue the same conversation without consuming the user's draft.
+      if (!connected.value) throw new Error('请先连接 Codex')
+      if (!(await send(s, text))) return
+      // Other questions from that same batch can now follow the continuation.
+      if (s.active && s.turnId) {
+        for (const q of s.prompts) if (q !== p && q.asyncTurnId === p.asyncTurnId) q.asyncTurnId = s.turnId
+      }
+    }
+    s.prompts = s.prompts.filter((q) => q.id !== p.id)
+  } catch (e) {
+    toast('回复未发送 · ' + message(e))
+  }
+}
+
+function disconnect(reason: string) {
+  connected.value = false
+  quota.clear()
+  offline.value = reason
+  for (const s of sessions.value) {
+    s.loaded = false
+    if (s.queue.length) s.queuePaused = true
+    if (s.active) finish(s, 'failed', reason)
+  }
+}
+function update(raw: string) {
+  const { id, method, params: p, boardUndo } = JSON.parse(raw)
+  if (method === 'board/todos') {
+    navigate('todos', { group: '' })
+    return
+  }
+  if (method === 'board/notification') {
+    const target = sessions.value.find((s) => s.key === p?.key)
+    if (target) openTask(target)
+    return
+  }
+  if (method === 'board/offline') {
+    disconnect('Codex 已断开，请重新连接')
+    return
+  }
+  if (method === 'account/updated' && connected.value) {
+    quota.clear()
+    void quota.refresh()
+    return
+  }
+  if (method === 'account/rateLimits/updated' && connected.value) {
+    quota.update(p?.rateLimits)
+    return
+  }
+  if (!p?.threadId) return
+  const s = sessions.value.find((x) => x.threadId === p.threadId)
+  if (!s) return
+  if (id !== undefined) {
+    s.prompts.push({ id, method, params: p })
+    notifySession(s, p.questions ? '待回复' : '等待确认')
+    toast(nameOf(s.cwd) + ' · ' + s.title.slice(0, 23) + (p.questions ? ' 等待回复' : ' 等待确认'))
+    return
+  }
+  switch (method) {
+    case 'turn/started':
+      if (s.editTurn && s.editTurn !== p.turn.id) nextEdits(s)
+      s.editTurn = p.turn.id
+      s.turnId = p.turn.id
+      s.active = true
+      break
+    case 'turn/completed':
+      if (!s.active || (p.turn.id && s.turnId && p.turn.id !== s.turnId)) break
+      for (const item of p.turn.items || []) {
+        if (isExecution(item)) upsert(s, item, p.turn.id || s.turnId)
+      }
+      updateEdits(s, p.turn.id || s.turnId, p.turn.items || [], p.turn.diff)
+      if (boardUndo?.id && s.editCard) s.editCard.undo = { ...boardUndo, done: [], busy: false }
+      finish(
+        s,
+        p.turn.status === 'completed' ? 'done' : p.turn.status === 'interrupted' ? 'interrupted' : 'failed',
+        p.turn.error?.message || (p.turn.status === 'failed' ? s.problem || '本轮任务失败' : ''),
+      )
+      break
+    case 'thread/name/updated':
+      if (p.threadName) s.title = p.threadName
+      break
+    case 'thread/tokenUsage/updated':
+      s.tokens = p.tokenUsage?.total?.totalTokens || 0
+      break
+    case 'turn/diff/updated':
+      updateEdits(s, p.turnId || s.turnId, [], p.diff || '')
+      break
+    case 'turn/plan/updated':
+      s.plan = p.plan || []
+      break
+    case 'serverRequest/resolved':
+      s.prompts = s.prompts.filter((q) => q.id !== p.requestId)
+      break
+    case 'item/started':
+    case 'item/completed':
+      upsert(s, p.item, p.turnId || s.turnId, method === 'item/started')
+      if (method === 'item/completed' && p.item.type === 'fileChange')
+        updateEdits(s, p.turnId || s.turnId, [p.item])
+      break
+    case 'error':
+      s.problem = p.error?.message || '运行异常'
+      break
+    case 'item/agentMessage/delta':
+    case 'item/plan/delta':
+    case 'item/reasoning/summaryTextDelta':
+    case 'item/commandExecution/outputDelta': {
+      const i = s.items.findLast((x) => x.id === p.itemId)
+      if (!i) break
+      if (i.type === 'commandExecution') {
+        const output = (i.aggregatedOutput || '') + p.delta
+        if (output.length > 100000) i.truncated = true
+        i.aggregatedOutput = output.slice(-100000)
+      } else if (i.type === 'reasoning') {
+        const a = i.summary ?? (i.summary = [])
+        a[p.summaryIndex] = (a[p.summaryIndex] || '') + p.delta
+      } else i.text = (i.text || '') + p.delta
+    }
+  }
+}
+if (isMyGo()) on<string>('codex', update)
+export const proxyBusy = computed(() =>
+  sessions.value.some(
+    (s) =>
+      s.active ||
+      s.starting ||
+      s.sending ||
+      s.loading ||
+      s.prompts.length ||
+      (s.queue.length && !s.queuePaused),
+  ),
+)
+const desiredProxy = computed(() => JSON.stringify([savedSettings.proxyMode, savedSettings.proxyAddress]))
+let requestedProxy = desiredProxy.value
+// One app-server serves every pane, including background Todos. Wait until
+// the last turn and any pending approvals finish before replacing it.
+watch([desiredProxy, proxyBusy, connecting], ([desired, busy, starting]) => {
+  if (desired !== requestedProxy && !busy && !starting) void connect()
+})
+
+export async function connect() {
+  if (connecting.value) return
+  const { proxyMode, proxyAddress } = savedSettings
+  requestedProxy = desiredProxy.value
+  connecting.value = true
+  if (connected.value) {
+    connected.value = false
+    quota.clear()
+    for (const session of sessions.value) session.loaded = false
+  }
+  offline.value = ''
+  try {
+    if (!isMyGo()) throw new Error('请在 Codex Board 桌面应用中连接本机 Codex')
+    // Git and Todos can use local folders while the model service is offline.
+    local.value = (await call<string[]>('Board.Projects').catch(() => [])) || []
+    await call('Board.Connect', proxyMode, proxyAddress)
+    connected.value = true
+    void quota.refresh()
+    void refresh()
+    request<Page<Model>>('model/list', { limit: 100 })
+      .then((r) => {
+        models.value = r.data.filter((x) => !x.hidden)
+        if (defaultsWarning.value) toast(defaultsWarning.value)
+      })
+      .catch(() => toast('暂时无法获取模型列表，已保留当前设置'))
+  } catch (e) {
+    disconnect(message(e))
+  } finally {
+    connecting.value = false
+  }
+}
