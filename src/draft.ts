@@ -1,22 +1,33 @@
 import { reactive, ref } from 'vue'
+import { pasteElements, validPastes, type PasteRange, type TextElement } from './pastes'
 
 export type Attachment = {
-  kind: 'image' | 'text' | 'skill' | 'thread'
+  kind: 'image' | 'text' | 'path' | 'skill' | 'thread'
   name: string
   size: number
   data?: string
   cwd?: string
   threadId?: string
 }
-export type Draft = { text: string; files: Attachment[] }
-export type Content = { type: string; text?: string; url?: string; path?: string; name?: string }
+export type Draft = { text: string; files: Attachment[]; pendingFiles?: number; pastes?: PasteRange[] }
+export type Content = {
+  type: string
+  text?: string
+  url?: string
+  path?: string
+  name?: string
+  text_elements?: TextElement[]
+}
 export const emptyDraft = (): Draft => ({ text: '', files: [] })
 export const hasDraft = (d: Draft) => !!(d.text.trim() || d.files.length)
-export const reading = (d: Draft) => d.files.some((f) => f.kind !== 'thread' && f.data === undefined)
+export const reading = (d: Draft) =>
+  !!d.pendingFiles || d.files.some((f) => f.kind !== 'thread' && f.data === undefined)
 export const preview = ref('')
 export const imageURL = (s?: string) => /^data:image\/(png|jpeg|gif|webp);base64,/i.test(s || '')
-export const fileTypes =
-  'image/png,image/jpeg,image/webp,image/gif,text/*,.md,.json,.log,.csv,.yaml,.yml,.toml,.xml,.ts,.tsx,.js,.jsx,.vue,.py,.go,.rs,.java,.c,.cpp,.h,.css,.html,.sql,.sh,.ps1,.ini,.diff,.patch'
+export const textExtensions = (
+  'txt md mdx json jsonl log csv tsv yaml yml toml xml ts tsx js jsx mjs cjs mts cts vue py go rs java c cpp h ' +
+  'css html htm sql sh ps1 ini diff patch conf properties svelte php rb cs bat gradle kt tex'
+).split(' ')
 const MiB = 1024 * 1024
 
 export function readImage(file: Blob, type: string) {
@@ -45,62 +56,82 @@ async function readText(file: File) {
 
 // Reserve space before starting async reads so rapid paste/drop and the send
 // button see the same pending attachments, even across layout changes.
-export function attach(draft: Draft, files: FileList, report: (s: string) => void) {
-  for (const file of files) {
-    const ext = file.name.split('.').pop()?.toLowerCase()
-    const type = file.type || 'image/' + (ext === 'jpg' ? 'jpeg' : ext)
-    const image = /^image\/(png|jpeg|webp|gif)$/i.test(type)
-    const fail = (msg: string) => report(file.name + ' · ' + msg)
-    if (!file.size) {
-      fail('文件为空')
-      continue
-    }
-    const existing = draft.files.filter((f) => f.kind === 'image' || f.kind === 'text')
+export type FileSource = { file?: File; path?: string }
+export function attach(draft: Draft, files: FileSource[], report: (s: string) => void) {
+  for (const { file, path } of files) {
+    const name = file?.name || path?.split(/[\\/]/).pop()
+    if (!name) continue
+    const fail = (msg: string) => report(name + ' · ' + msg)
+    const existing = draft.files.filter((f) => f.kind === 'image' || f.kind === 'text' || f.kind === 'path')
     if (existing.length >= 8) {
       fail('每条消息最多添加 8 个文件')
-      continue
+      break
     }
-    if (!image && file.type.startsWith('image/')) {
-      fail('请选择 PNG、JPEG、WebP 或 GIF 图片')
-      continue
-    }
+    const ext = name.slice(name.lastIndexOf('.') + 1).toLowerCase()
+    const type = file?.type || 'image/' + (ext === 'jpg' ? 'jpeg' : ext)
+    const image = /^image\/(png|jpeg|webp|gif)$/i.test(type)
+    const text = file?.type.startsWith('text/') || textExtensions.includes(ext)
     const total = existing.reduce((n, f) => n + f.size, 0)
-    if (total + file.size > 12 * MiB) {
-      fail('每条消息的附件合计不能超过 12 MB')
+    const textSize = existing.filter((f) => f.kind === 'text').reduce((n, f) => n + f.size, 0)
+    const tooLarge =
+      file && (total + file.size > 12 * MiB || (!image && text && textSize + file.size > 128 * 1024))
+    if (!file?.size || tooLarge || (!image && !text)) {
+      if (path) draft.files.push({ kind: 'path', name, data: path, size: 0 })
+      else if (!file?.size) fail('文件为空或不可用')
+      else if (tooLarge) fail('超过附件大小限制，请用回形针选择本地文件以引用路径')
+      else fail('无法取得本地路径，请用回形针选择文件或粘贴完整路径')
       continue
     }
-    if (
-      !image &&
-      existing.filter((f) => f.kind === 'text').reduce((n, f) => n + f.size, 0) + file.size > 128 * 1024
-    ) {
-      fail('仅支持图片和合计 128 KB 以内的 UTF-8 文本或代码')
-      continue
-    }
-    const part = reactive<Attachment>({ kind: image ? 'image' : 'text', name: file.name, size: file.size })
+    const part = reactive<Attachment>({ kind: image ? 'image' : 'text', name, size: file.size })
     draft.files.push(part)
     void (image ? readImage(file, type) : readText(file))
       .then((data) => (part.data = data))
       .catch(() => {
         const index = draft.files.indexOf(part)
         if (index < 0) return
+        if (path) {
+          draft.files[index] = { kind: 'path', name, data: path, size: 0 }
+          return
+        }
         draft.files.splice(index, 1)
         fail(image ? '图片损坏或无法读取' : '请使用 UTF-8 文本或代码文件')
       })
   }
 }
 
+export function restoreDraft(draft: Draft, current: Draft) {
+  const shift = draft.text.length + (draft.text && current.text ? 1 : 0)
+  const ranges = [
+    ...validPastes(draft.text, draft.pastes),
+    ...validPastes(current.text, current.pastes).map(({ from, to }) => ({
+      from: from + shift,
+      to: to + shift,
+    })),
+  ]
+  current.text = [draft.text, current.text].filter(Boolean).join('\n')
+  current.pastes = ranges.length ? ranges : undefined
+  current.files.unshift(...draft.files)
+}
+
 export function inputs(draft: Draft): Content[] {
   const parts: Content[] = []
   const skills = draft.files.filter((f) => f.kind === 'skill')
-  const prompt = [...skills.map((s) => '$' + s.name), draft.text.trim()].filter(Boolean).join(' ')
+  const ranges = validPastes(draft.text, draft.pastes)
+  const body = ranges.length ? draft.text : draft.text.trim()
+  const prompt = [...skills.map((s) => '$' + s.name), body].filter(Boolean).join(' ')
   const snippets = draft.files.flatMap((f) => {
+    if (f.kind === 'path') return ['[本地文件 ' + JSON.stringify(f.name) + ']\n' + f.data + '\n[/本地文件]']
     if (f.kind === 'text') return ['[文本附件 ' + JSON.stringify(f.name) + ']\n' + f.data + '\n[/文本附件]']
     if (f.kind === 'thread' && f.threadId)
       return ['[引用会话 ' + JSON.stringify(f.name) + ']\n会话 ID：' + f.threadId + '\n[/引用会话]']
     return []
   })
   const text = [prompt, ...snippets].filter(Boolean).join('\n\n')
-  if (text) parts.push({ type: 'text', text })
+  if (text) {
+    const part: Content = { type: 'text', text }
+    if (ranges.length) part.text_elements = pasteElements(body, ranges, prompt.slice(0, -body.length))
+    parts.push(part)
+  }
   for (const file of draft.files) {
     if (file.kind === 'image') parts.push({ type: 'image', url: file.data })
     if (file.kind === 'skill') parts.push({ type: 'skill', name: file.name, path: file.data })

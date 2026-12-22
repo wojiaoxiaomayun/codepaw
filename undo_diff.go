@@ -94,7 +94,7 @@ func (t *turnUndo) verifyDiff() {
 		if to == "/dev/null" {
 			to = from
 		}
-		path := undoPath(t.cwd, to)
+		path := projectRelativePath(t.cwd, to)
 		f := t.files[path]
 		if f == nil || t.blocked[path] {
 			continue

@@ -3,6 +3,8 @@ import { computed, ref } from 'vue'
 import { ListOrdered, Pause, Play, ListStart, ShieldAlert } from 'lucide-vue-next'
 import { connected, nameOf, sessionDefaults } from './board'
 import { isRunning, queuedTodos, type Todo } from './todos'
+import { shortLabel } from './textPreview'
+import { pastePreview } from './pastes'
 import ChoiceMenu from './ChoiceMenu.vue'
 import {
   concurrency,
@@ -87,8 +89,16 @@ function start() {
       {{ concurrency }} 条。未关联项目的待办已跳过。
     </p>
     <div class="scroll">
-      <div class="row batch-item" v-for="(t, i) in batch" :key="t.id" :title="t.cwd + '\n' + t.title">
-        {{ i + 1 }}<span class="truncate">{{ t.title || t.files?.names.join('、') }}</span>
+      <div
+        class="row batch-item"
+        v-for="(t, i) in batch"
+        :key="t.id"
+        :title="t.cwd + '\n' + shortLabel(pastePreview(t.title, t.pastes))"
+      >
+        {{ i + 1
+        }}<span class="truncate">{{
+          shortLabel(pastePreview(t.title, t.pastes)) || t.files?.names.join('、')
+        }}</span>
         <span class="ml truncate">{{ nameOf(t.cwd) }}</span>
       </div>
     </div>

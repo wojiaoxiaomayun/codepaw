@@ -2,14 +2,15 @@
 import { computed, onMounted, ref, watch, nextTick } from 'vue'
 import { FileDiff, X } from 'lucide-vue-next'
 import { changeNames } from './git'
-import type { EditSummary } from './turnChanges'
+import { isDocument, type EditSummary } from './turnChanges'
 import PatchView from './PatchView.vue'
 
 const props = defineProps<{ edits: EditSummary; path: string }>()
 defineEmits<{ close: [] }>()
 const dialog = ref<HTMLDialogElement>()
 const path = ref(props.path)
-const file = computed(() => props.edits.files.find((f) => f.path === path.value) || props.edits.files[0])
+const files = computed(() => props.edits.files.filter((f) => !isDocument(f.path)))
+const file = computed(() => files.value.find((f) => f.path === path.value) || files.value[0])
 function reveal() {
   dialog.value
     ?.querySelector('[aria-current="true"]')
@@ -36,7 +37,7 @@ watch(
     <header class="row">
       <FileDiff :size="18" class="subtle" />
       <h2>本轮变更</h2>
-      <span class="summary">{{ edits.files.length }} 个文件{{ edits.cumulative ? ' · 累计' : '' }}</span>
+      <span class="summary">{{ files.length }} 个文件{{ edits.cumulative ? ' · 累计' : '' }}</span>
       <span class="plus">+{{ edits.additions }}</span>
       <span class="minus">-{{ edits.deletions }}</span>
       <button class="icon ml" title="关闭变更" autofocus @click="dialog?.close()"><X /></button>
@@ -44,7 +45,7 @@ watch(
     <div class="review-content">
       <div class="file-nav scroll" aria-label="已编辑的文件">
         <button
-          v-for="f in edits.files"
+          v-for="f in files"
           :key="f.path"
           :aria-current="file.path === f.path"
           :title="f.from ? f.from + ' → ' + f.path : f.path"

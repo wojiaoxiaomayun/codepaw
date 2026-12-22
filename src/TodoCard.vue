@@ -21,6 +21,8 @@ import { isRunning, removeTodo, setTodoTarget, toggleTodo, type Todo, type TodoT
 import { changeQueue, hasConversation, openTodo, paused, heldProjects, startingTodos } from './todoRuns'
 import { normalize } from './groups'
 import { openReference } from './threadReferences'
+import { shortLabel } from './textPreview'
+import { pastePreview } from './pastes'
 import TodoThreadMenu from './TodoThreadMenu.vue'
 
 const props = defineProps<{ item: Todo; duplicate: boolean; position?: number }>()
@@ -30,7 +32,11 @@ const starting = computed(() => startingTodos.has(props.item.id))
 const held = computed(() => heldProjects.has(normalize(props.item.cwd)))
 const waiting = computed(() => props.item.run?.status === 'waiting')
 const linked = computed(() => hasConversation(props.item))
-const label = computed(() => props.item.title || props.item.files?.names.join('、') || '待办')
+const label = computed(() =>
+  shortLabel(
+    pastePreview(props.item.title, props.item.pastes) || props.item.files?.names.join('、') || '待办',
+  ),
+)
 const options = computed(() => props.item.options || sessionDefaults.value)
 const confirm = ref(false)
 function chooseSession(target?: TodoTarget) {

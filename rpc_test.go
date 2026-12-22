@@ -176,6 +176,27 @@ func TestSteerParams(t *testing.T) {
 	}
 }
 
+func TestSteerPastes(t *testing.T) {
+	span := func(start, end float64) object {
+		return object{"placeholder": "[已粘贴文本 · 1 字符]", "extra": true,
+			"byteRange": object{"start": start, "end": end, "extra": true}}
+	}
+	input := object{"type": "text", "text": "看🚀字", "text_elements": []any{
+		span(-1, 3), span(2, 7), span(3, 4), span(3, 7.5), span(3, 7), span(3, 10), span(7, 11), span(7, 10),
+	}}
+	got, err := steerParams(object{"threadId": "one", "expectedTurnId": "turn", "input": []any{input}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	part := got["input"].([]object)[0]
+	elements, _ := part["text_elements"].([]object)
+	if part["text"] != input["text"] || len(elements) != 2 || len(elements[0]) != 2 ||
+		len(elements[0]["byteRange"].(object)) != 2 || elements[0]["byteRange"].(object)["start"] != 3 ||
+		elements[1]["byteRange"].(object)["end"] != 10 {
+		t.Fatalf("unexpected paste metadata: %v", part)
+	}
+}
+
 func TestLocalStream(t *testing.T) {
 	if os.Getenv("BOARD_CHECK_STREAM") != "1" {
 		t.Skip("requires local Codex CLI")
@@ -192,6 +213,7 @@ func TestLocalStream(t *testing.T) {
 	imageURL := "data:image/png;base64," + base64.StdEncoding.EncodeToString(icon)
 	var gotImage, gotSkill atomic.Bool
 	var gotSteer atomic.Bool
+	paste := strings.Repeat("中文🚀", 400)
 	var patched atomic.Bool
 	steerReady, release := make(chan struct{}, 1), make(chan struct{})
 	var n atomic.Int32
@@ -228,7 +250,7 @@ func TestLocalStream(t *testing.T) {
 			event("response.completed", object{"response": object{"id": fmt.Sprintf("resp_%d", id), "status": "completed", "output": []any{patch}}})
 			return
 		}
-		if strings.Contains(string(payload), "board-follow-up") {
+		if strings.Contains(string(payload), "board-follow-up "+paste+" done") {
 			gotSteer.Store(true)
 		} else if strings.Contains(string(payload), "board-steer-fixture") {
 			select {
@@ -343,10 +365,15 @@ func TestLocalStream(t *testing.T) {
 		}
 		ids = append(ids, res.Thread.ID)
 	}
+	pastedInput := func(prefix string) object {
+		return object{"type": "text", "text": prefix + paste + " done", "text_elements": []object{{
+			"placeholder": "[已粘贴文本 · 1,200 字符]", "byteRange": object{"start": len(prefix), "end": len(prefix + paste)},
+		}}}
+	}
 	run := func(selected []string, modes ...string) {
 		outputs := map[string]string{}
 		for i, id := range selected {
-			input := []object{{"type": "text", "text": "local test"}}
+			input := []object{pastedInput("local test ")}
 			if len(selected) == 2 {
 				if i == 0 {
 					input = []object{{"type": "image", "url": imageURL}}
@@ -440,6 +467,10 @@ func TestLocalStream(t *testing.T) {
 	if len(turns.Data) != 3 {
 		t.Fatalf("expected 3 turns, got %d", len(turns.Data))
 	}
+	if !strings.Contains(string(turns.Data[1]), "local test "+paste+" done") ||
+		!strings.Contains(string(turns.Data[1]), "[已粘贴文本 · 1,200 字符]") {
+		t.Errorf("paste text or range missing after restart: %.260s", turns.Data[1])
+	}
 
 	// Hold a local model response open so the actual app-server must accept
 	// the follow-up on that same turn before the first response completes.
@@ -454,7 +485,7 @@ func TestLocalStream(t *testing.T) {
 	case <-time.After(20 * time.Second):
 		t.Fatal("no model request to steer")
 	}
-	body, _ := json.Marshal(object{"threadId": ids[0], "expectedTurnId": running.Turn.ID, "input": []object{{"type": "text", "text": "board-follow-up"}}})
+	body, _ := json.Marshal(object{"threadId": ids[0], "expectedTurnId": running.Turn.ID, "input": []object{pastedInput("board-follow-up ")}})
 	result, err := board.Request(context.Background(), "turn/steer", string(body))
 	close(release)
 	if err != nil || !strings.Contains(result, running.Turn.ID) {

@@ -291,6 +291,40 @@
   border-radius: 13px 13px 3px 13px;
   line-height: 1.75;
 }
+.long-message {
+  white-space: normal;
+}
+.long-excerpt,
+.long-body {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.long-excerpt {
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.long-body {
+  max-height: min(360px, 45cqh);
+  padding-right: 5px;
+  overscroll-behavior: contain;
+}
+.long-toggle {
+  margin-top: 6px;
+  width: 100%;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.long-toggle .ml {
+  padding-left: 8px;
+  color: var(--normal);
+}
+.long-toggle[aria-expanded='true'] svg {
+  transform: rotate(180deg);
+}
 .answer {
   position: relative;
   margin: 0 0 14px;

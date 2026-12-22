@@ -1,8 +1,9 @@
 import { computed, markRaw, nextTick, reactive, ref, watch } from 'vue'
-import { summarizeChanges, type EditSummary, type FileChange } from './turnChanges'
+import { isDocument, summarizeChanges, type EditSummary, type FileChange } from './turnChanges'
 import { isExecution, recordStep, settleStep } from './execution'
 import { makeTurnTime, type TurnTimes } from './turnTiming'
-import { emptyDraft, hasDraft, inputs, reading, type Draft, type Content } from './draft'
+import { emptyDraft, hasDraft, inputs, reading, restoreDraft, type Draft, type Content } from './draft'
+import { pastePreview } from './pastes'
 import { savedDefaults, savedSettings, type Access, type SessionConfig } from './defaults'
 import { createQuota } from './quota'
 import { todoProjects } from './todos'
@@ -546,7 +547,7 @@ export function openTask(s: Session) {
   nextTick(() => {
     const pane = document.getElementById(s.key)
     const target =
-      pane?.querySelector<HTMLElement>('.question-card:not(.folded)') ?? pane?.querySelector('textarea')
+      pane?.querySelector<HTMLElement>('.question-card:not(.folded)') ?? pane?.querySelector<HTMLElement>('textarea, .ProseMirror')
     target?.focus({ preventScroll: true })
   })
 }
@@ -660,7 +661,10 @@ export async function loadTurns(s: Session) {
         collectEdit(applied, item)
       }
       const card = turn.status === 'inProgress' ? undefined : editCard(s.cwd, applied, turn.diff)
-      if (card) items.push(card)
+      if (card) {
+        card.turnId = turn.id
+        items.push(card)
+      }
       const time = makeTurnTime(turn.id, turn.status, turn)
       if (time) items.push(time)
       return items
@@ -710,6 +714,12 @@ function updateEdits(s: Session, turnId: string, items: Item[], diff?: string) {
   if (turnId) s.editTurn = turnId
   if (diff !== undefined) s.diff = diff
   s.editCard = editCard(s.cwd, s.applied, s.diff, s.editCard)
+  if (s.editCard) s.editCard.turnId = s.editTurn
+}
+
+export function turnTextDiff(s?: Session) {
+  if (!s?.diff || s.editCard?.edits?.files.every((file) => isDocument(file.path))) return ''
+  return s.diff
 }
 
 function displayable(i: Item) {
@@ -734,7 +744,16 @@ function upsert(s: Session, item: Item, turnId: string, started = false) {
       toast(nameOf(s.cwd) + ' · ' + s.title.slice(0, 23) + ' 等待回复')
     }
   }
-  if (item.type === 'userMessage') s.pending = undefined
+  if (item.type === 'userMessage') {
+    // Some app-server versions echo only the plain text in live events.
+    const original = old?.content ?? s.pending?.content
+    for (const part of item.content || []) {
+      if (part.type !== 'text' || part.text_elements?.length) continue
+      const match = original?.find(p => p.type === 'text' && p.text === part.text)
+      if (match?.text_elements?.length) part.text_elements = match.text_elements
+    }
+    s.pending = undefined
+  }
   if (isExecution(item)) recordStep(item, old, started)
   if (!old) s.items.push(item)
   else {
@@ -779,8 +798,7 @@ export async function send(s: Session, source?: string | Draft) {
   )
   const restore = () => {
     if (source !== undefined) return
-    s.draft.text = [draft.text, s.draft.text].filter(Boolean).join('\n')
-    s.draft.files.unshift(...draft.files)
+    restoreDraft(draft, s.draft)
   }
   s.active = true
   s.starting = true
@@ -792,7 +810,8 @@ export async function send(s: Session, source?: string | Draft) {
   freezeTurn(s)
   s.started = Date.now()
   s.status = 'idle'
-  if (!s.threadId) s.title = (draft.text.trim() || draft.files[0].name).replace(/\s+/g, ' ').slice(0, 64)
+  if (!s.threadId)
+    s.title = (pastePreview(draft.text, draft.pastes).trim() || draft.files[0].name).replace(/\s+/g, ' ').slice(0, 64)
   try {
     if (!s.loaded) {
       const res = await request<Start>(s.threadId ? 'thread/resume' : 'thread/start', {

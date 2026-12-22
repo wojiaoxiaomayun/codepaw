@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, provide, ref, watch } from 'vue'
 import { call } from 'mygo-runtime'
 import {
   ArrowUp,
@@ -104,6 +104,7 @@ if (customButtons) {
 
 const light = ref(localStorage.getItem('theme') === 'light'),
   collapsed = ref(false)
+provide('light', light)
 const grouped = ref(false),
   columns = ref(false),
   compact = ref(false)
@@ -164,7 +165,7 @@ function selectProject(path: string) {
   nextTick(() => composer.value?.focus())
 }
 function focusDraft(s: Session) {
-  nextTick(() => document.getElementById(s.key)?.querySelector('textarea')?.focus())
+  nextTick(() => document.getElementById(s.key)?.querySelector<HTMLElement>('textarea, .ProseMirror')?.focus())
 }
 function chooseProject(s: Session, path: string) {
   if (!setSessionProject(s, path)) return
@@ -285,7 +286,7 @@ onUnmounted(() => window.removeEventListener('keydown', key))
       <Projects
         ref="sidebar"
         @create="newSession"
-        @terminal="terminalPanel?.open($event)"
+        @terminal="(path, session) => terminalPanel?.open(path, session)"
         @editors="openSettings('editors')"
       />
       <footer class="row">
@@ -415,7 +416,7 @@ onUnmounted(() => window.removeEventListener('keydown', key))
               :s="s"
               @new="newSession(s.cwd)"
               @project="chooseProject(s, $event)"
-              @actions="sidebar?.openSessionMenu($event, s.cwd)"
+              @actions="sidebar?.openSessionMenu($event, s.cwd, s.key)"
               :solo="!!focus"
               :compact="compact"
               :can-zoom="current.length > 1 || !!focus"
@@ -509,7 +510,7 @@ onUnmounted(() => window.removeEventListener('keydown', key))
       @close="settings = undefined"
     />
     <dialog ref="lightbox" class="lightbox" @click="lightbox?.close()" @close="preview = ''">
-      <img v-if="preview" :src="preview" alt="附件预览" />
+      <img v-if="preview" :src="preview" alt="图片预览" />
       <button class="icon" title="关闭预览"><X /></button>
     </dialog>
     <div v-if="notice" role="status" class="toast">{{ notice }}</div>

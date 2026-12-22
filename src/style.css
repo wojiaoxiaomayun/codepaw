@@ -122,6 +122,9 @@ button:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
+.menu-list > button + button {
+  margin-block-start: 4px;
+}
 svg {
   flex-shrink: 0;
   stroke-width: 1.7;
@@ -870,6 +873,11 @@ dialog::backdrop {
   background: var(--code);
   border-radius: 7px;
   padding: 8px 10px;
+}
+.sent-paste pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  overscroll-behavior: contain;
 }
 .sent-thread pre {
   white-space: pre-wrap;

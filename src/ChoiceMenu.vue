@@ -231,7 +231,7 @@ defineExpose({ open })
         :id="id"
         role="listbox"
         :aria-label="label"
-        class="choices scroll"
+        class="choices menu-list scroll"
         :aria-activedescendant="choices.length ? id + '-' + cursor : undefined"
       >
         <template v-for="(opt, i) in choices" :key="opt.value">
@@ -257,7 +257,7 @@ defineExpose({ open })
                   ? opt.label
                   : undefined
             "
-            :class="['choice-row', { pointed: cursor === i, caution: opt.caution, automatic: !opt.value }]"
+            :class="['choice-row', { pointed: cursor === i, caution: opt.caution }]"
             @pointermove="cursor = i"
             @mousedown.prevent
             @click="pick(opt)"
@@ -334,7 +334,7 @@ button.choice-trigger:disabled {
   color: var(--muted);
   transition: transform 0.15s;
 }
-.expanded .arrow {
+.choice-trigger.expanded .arrow {
   transform: rotate(180deg);
 }
 .choice-panel {
@@ -494,9 +494,6 @@ button.choice-row[aria-selected='true'].pointed {
   font-size: 12px;
   line-height: 1.55;
   margin-top: 3px;
-}
-.choice-row.automatic {
-  margin-bottom: 5px;
 }
 .choice-check {
   margin-left: auto;

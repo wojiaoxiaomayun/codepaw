@@ -1,5 +1,6 @@
 import { nameOf, normalize, type Item } from './board'
 import { imageURL } from './draft'
+import { pasteLabel, readPastes } from './pastes'
 import { displayAnswer } from './asyncQuestions'
 
 export function messageText(item: Item) {
@@ -52,10 +53,26 @@ export function userText(item: Item) {
 }
 
 // The same blocks are used for optimistic messages and persisted Codex history.
-export function userSections(source: string) {
-  const parts: { name?: string; thread?: boolean; threadId?: string; text: string }[] = []
-  const pattern = /^\[(文本附件|引用会话) "((?:[^"\\\n]|\\.)*)"\]\n([\s\S]*?)\n\[\/\1\]$/gm
+export function userSections(item: Item, source = userText(item)) {
+  const parts: {
+    name?: string
+    thread?: boolean
+    threadId?: string
+    path?: boolean
+    paste?: boolean
+    text: string
+  }[] = []
+  const pattern = /^\[(文本附件|本地文件|引用会话) "((?:[^"\\\n]|\\.)*)"\]\n([\s\S]*?)\n\[\/\1\]$/gm
   let pos = 0
+  // Pasted text is literal, even if it contains a copy of an attachment block.
+  const input = item.content?.find((p) => p.type === 'text' && p.text === source)
+  const pastes = readPastes(source, input?.text_elements)
+  for (const { from, to } of pastes) {
+    if (pos < from) parts.push({ text: source.slice(pos, from) })
+    parts.push({ text: source.slice(from, to), paste: true })
+    pos = to
+  }
+  pattern.lastIndex = pos
   for (const match of source.matchAll(pattern)) {
     let name: string
     try {
@@ -63,11 +80,15 @@ export function userSections(source: string) {
     } catch {
       continue
     }
-    if (match.index > pos) parts.push({ text: source.slice(pos, match.index).trimEnd() })
+    if (match.index > pos) {
+      const before = source.slice(pos, match.index)
+      const text = pastes.length ? before.replace(/\n\n$/, '') : before.trimEnd()
+      if (text) parts.push({ text })
+    }
     const thread = match[1] === '引用会话'
     const sourceId = thread ? /^会话 ID：([\w-]{1,128})(?:\n|$)/.exec(match[3]) : null
     const text = thread ? match[3].slice(sourceId?.[0].length ?? 0).replace(/^> /gm, '') : match[3]
-    parts.push({ name, thread, threadId: sourceId?.[1], text })
+    parts.push({ name, thread, threadId: sourceId?.[1], path: match[1] === '本地文件', text })
     pos = match.index + match[0].length
   }
   if (pos < source.length) parts.push({ text: source.slice(pos) })
@@ -75,9 +96,13 @@ export function userSections(source: string) {
 }
 
 export function promptOnly(item: Item) {
-  return userSections(userText(item))
-    .filter((part) => !part.name)
-    .map((part) => part.text)
-    .join('\n')
-    .trim()
+  const parts = userSections(item)
+  const paste = parts.find((p) => p.paste)
+  return (
+    parts
+      .filter((part) => !part.name && !part.paste)
+      .map((part) => part.text)
+      .join('\n')
+      .trim() || (paste ? pasteLabel(paste.text) : '')
+  )
 }

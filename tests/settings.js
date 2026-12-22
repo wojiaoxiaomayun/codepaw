@@ -158,6 +158,11 @@ async (page) => {
   await tray.uncheck()
   await tab('模型与权限').click()
   await settings.locator('button.model').click()
+  const gaps = await menu.getByRole('listbox').evaluate((list) => {
+    const rows = [...list.querySelectorAll('[role="option"]')].map((row) => row.getBoundingClientRect())
+    return rows.slice(1).map((row, i) => row.top - rows[i].bottom)
+  })
+  assert(gaps.length > 1 && gaps.every((gap) => gap > 0 && gap === gaps[0]), 'uneven dropdown spacing')
   await menu.locator('input').fill('Pro')
   await page.keyboard.press('Enter')
   await pick(settings, 'effort', '高')

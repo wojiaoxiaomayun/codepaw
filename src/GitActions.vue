@@ -246,7 +246,7 @@ defineExpose({ activate, checkRemote })
   >
     <CloudOff :size="14" />{{ checking ? '正在重试…' : '远程检查失败 · 重试' }}
   </button>
-  <div ref="menu" popover="auto" class="git-options">
+  <div ref="menu" popover="auto" class="git-options menu-list">
     <div class="truncate" :title="detail">{{ merging ? '正在合并' : repo.upstream }}</div>
     <button v-for="opt in options" :key="opt.value" :disabled="busy || opt.disabled" @click="ask(opt.value)">
       <component :is="opt.icon" :size="15" />{{ opt.label }}

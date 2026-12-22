@@ -17,6 +17,7 @@ export type TodoTarget = { id: string; title: string }
 export type Todo = {
   id: string
   title: string
+  pastes?: Draft['pastes']
   cwd: string
   done: boolean
   created: number
@@ -141,7 +142,7 @@ function persist(todo: Todo, previous?: Todo) {
 
 export async function todoDraft(todo: Todo): Promise<Draft> {
   const files = todo.files ? await readFiles(todo.files.id) : []
-  const draft = { text: todo.title, files }
+  const draft = { text: todo.title, files, pastes: todo.pastes }
   if (reading(draft) || !hasDraft(draft)) throw new Error('待办内容不完整，请重新编辑')
   return draft
 }
@@ -158,7 +159,7 @@ export async function saveTodo(
   if (target && !cwd) throw new Error('请先选择执行项目')
   if (draft.files.some((f) => f.kind === 'skill' && f.cwd && normalize(f.cwd) !== normalize(cwd)))
     throw new Error('请移除其他项目的技能后重新选择')
-  const title = draft.text.trim()
+  const title = draft.pastes?.length ? draft.text : draft.text.trim()
   const files = draft.files.length ? await writeFiles(draft.files) : undefined
   let next: Todo
   try {
@@ -167,6 +168,7 @@ export async function saveTodo(
         id: item?.id || crypto.randomUUID(),
         created: item?.created ?? Date.now(),
         title,
+        pastes: draft.pastes?.length ? draft.pastes : undefined,
         cwd,
         options: { ...options },
         target,

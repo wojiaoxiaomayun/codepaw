@@ -10,7 +10,7 @@ import {
   type Thread,
 } from './board'
 import { emptyDraft, readImage, type Attachment } from './draft'
-import { userImages, userSections, userText } from './messageContent'
+import { userImages, userSections } from './messageContent'
 
 export async function copy(value: string, kind: string) {
   try {
@@ -25,15 +25,21 @@ export async function copy(value: string, kind: string) {
 // composer or turning arbitrary paths from history into file reads.
 export async function messageDraft(item: Item, cwd: string) {
   const draft = emptyDraft()
-  const parts = userSections(userText(item))
-  draft.text = parts
-    .filter((p) => !p.name)
-    .map((p) => p.text)
-    .join('\n')
-    .trimEnd()
+  const parts = userSections(item)
+  const pasted = parts.some((p) => p.paste)
   for (const p of parts) {
-    if (!p.name) continue
+    if (!p.name) {
+      if (p.paste) {
+        const from = draft.text.length
+        draft.pastes ??= []
+        draft.pastes.push({ from, to: from + p.text.length })
+      }
+      if (!pasted && draft.text) draft.text += '\n'
+      draft.text += p.text
+      continue
+    }
     if (p.threadId) draft.files.push({ kind: 'thread', name: p.name, threadId: p.threadId, size: 0 })
+    else if (p.path) draft.files.push({ kind: 'path', name: p.name, data: p.text, size: 0 })
     else
       draft.files.push({
         kind: 'text',
@@ -42,12 +48,18 @@ export async function messageDraft(item: Item, cwd: string) {
         size: new TextEncoder().encode(p.text).length,
       })
   }
+  if (!pasted) draft.text = draft.text.trimEnd()
   const content = item.content || []
   for (const part of content) {
     if (part.type !== 'skill' || !part.name || !part.path) continue
     const token = '$' + part.name
-    if (draft.text === token || draft.text.startsWith(token + ' '))
-      draft.text = draft.text.slice(token.length).trimStart()
+    if (draft.text === token || draft.text.startsWith(token + ' ')) {
+      const offset = token.length + 1
+      draft.text = draft.text.slice(offset)
+      if (draft.pastes)
+        draft.pastes = draft.pastes.map(({ from, to }) => ({ from: from - offset, to: to - offset }))
+      else draft.text = draft.text.trimStart()
+    }
     draft.files.push({ kind: 'skill', name: part.name, data: part.path, cwd, size: 0 })
   }
   const images = userImages(item)

@@ -30,7 +30,7 @@ func (v fileVersion) same(other fileVersion) bool {
 	return v.exists == other.exists && v.mode == other.mode && bytes.Equal(v.data, other.data)
 }
 
-func undoPath(cwd, name string) string {
+func projectRelativePath(cwd, name string) string {
 	if filepath.IsAbs(name) {
 		var err error
 		name, err = filepath.Rel(cwd, name)
@@ -125,14 +125,14 @@ type patchEvent struct {
 }
 
 func (t *turnUndo) capture(root *os.Root, ch patchEvent, started bool) {
-	path := undoPath(t.cwd, ch.Path)
+	path := projectRelativePath(t.cwd, ch.Path)
 	dest := ch.Kind.Move
 	if dest == "" {
 		dest = ch.Kind.MovePath
 	}
 	paths := []string{path}
 	if dest != "" {
-		dest = undoPath(t.cwd, dest)
+		dest = projectRelativePath(t.cwd, dest)
 		if dest == "" || path == "" || strings.EqualFold(path, dest) {
 			t.blocked[path] = true
 			t.blocked[dest] = true

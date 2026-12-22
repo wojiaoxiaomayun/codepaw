@@ -3,15 +3,17 @@ import { computed, ref } from 'vue'
 import { ChevronDown, FileDiff, Undo2 } from 'lucide-vue-next'
 import { call } from 'mygo-runtime'
 import { message, toast, type Item } from './board'
-import type { EditSummary, EditedFile } from './turnChanges'
+import { isDocument, type EditSummary, type EditedFile } from './turnChanges'
+import DocumentFile from './DocumentFile.vue'
 
-const props = defineProps<{ edits: EditSummary; expanded: boolean; undo?: Item['undo'] }>()
+const props = defineProps<{ edits: EditSummary; cwd: string; expanded: boolean; undo?: Item['undo'] }>()
 defineEmits<{ toggle: []; review: [path: string] }>()
 const limit = 3
 const confirm = ref<HTMLDialogElement>()
 const chosen = ref<EditedFile[]>([])
 const error = ref('')
 const remaining = computed(() => props.edits.files.filter((f) => !props.undo?.done.includes(f.path)))
+const firstDiff = computed(() => props.edits.files.find((f) => !isDocument(f.path)))
 function paths(file: EditedFile) {
   return file.from ? [file.from, file.path] : [file.path]
 }
@@ -46,7 +48,7 @@ async function restore() {
       <div class="symbol"><FileDiff :size="19" /></div>
       <div>
         <strong>已编辑 {{ edits.files.length }} 个文件</strong>
-        <div class="totals row">
+        <div v-if="firstDiff" class="totals row">
           <span class="plus">+{{ edits.additions }}</span>
           <span class="minus">-{{ edits.deletions }}</span>
           <span v-if="edits.cumulative" title="同一文件的多次编辑按记录累计">累计</span>
@@ -63,7 +65,7 @@ async function restore() {
         <Undo2 :size="14" />撤销
       </button>
       <span v-else-if="undo" class="subtle">已撤销</span>
-      <button class="secondary" @click="$emit('review', edits.files[0].path)">查看变更</button>
+      <button v-if="firstDiff" class="secondary" @click="$emit('review', firstDiff.path)">查看变更</button>
     </div>
     <div class="edit-list scroll">
       <div
@@ -71,7 +73,15 @@ async function restore() {
         v-for="file in expanded ? edits.files : edits.files.slice(0, limit)"
         :key="file.path"
       >
+        <DocumentFile
+          v-if="isDocument(file.path)"
+          :cwd="cwd"
+          :path="file.path"
+          :deleted="file.kind === 'D'"
+          :undone="undo?.done.includes(file.path)"
+        />
         <button
+          v-else
           class="edit-file"
           :title="file.from ? file.from + ' → ' + file.path : file.path"
           @click="$emit('review', file.path)"

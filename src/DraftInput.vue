@@ -8,14 +8,16 @@ import {
   FileCode2,
   FileDiff,
   FileSearch,
+  FileSymlink,
   FileText,
   Folder,
   FolderPlus,
   History,
-  ImagePlus,
   ListChecks,
   LoaderCircle,
+  Maximize2,
   MessageSquare,
+  Minimize2,
   Paperclip,
   Plus,
   Shield,
@@ -35,10 +37,15 @@ import {
   shortTime,
   titleOf,
   toast,
+  turnTextDiff,
   type Session,
   type Thread,
 } from './board'
-import { attach, fileTypes, preview, reading, type Draft } from './draft'
+import { attach, preview, reading, type Draft, type FileSource } from './draft'
+import { chooseFiles, droppedFiles, pastedFiles } from './localFiles'
+import { longText } from './textPreview'
+import PasteEditor from './PasteEditor.vue'
+import { foldPaste, outsidePastes } from './pastes'
 import { attachThread, threadChoices } from './threadReferences'
 
 const props = defineProps<{
@@ -51,6 +58,7 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ submit: []; steer: []; new: []; project: [path: string]; diff: [] }>()
 const area = ref<HTMLTextAreaElement>(),
+  rich = ref<InstanceType<typeof PasteEditor>>(),
   picker = ref<HTMLInputElement>(),
   menu = ref<HTMLDivElement>(),
   root = ref<HTMLDivElement>()
@@ -59,6 +67,35 @@ const dragging = ref(false),
   busy = ref(false),
   problem = ref('')
 const id = useId()
+const textInfo = computed(() => longText(outsidePastes(props.draft.text, props.draft.pastes)))
+function focusInput() {
+  if (rich.value) rich.value.focus()
+  else area.value?.focus({ preventScroll: true })
+}
+function focused() {
+  return rich.value?.focused() ?? area.value === document.activeElement
+}
+function selection() {
+  if (rich.value) return rich.value.selection()
+  const el = area.value
+  if (!el) return
+  const start = el.selectionStart
+  return { start, end: el.selectionEnd, left: el.value.slice(Math.max(0, start - 513), start) }
+}
+watch(
+  () => props.draft,
+  () => {
+    if (focused()) nextTick(focusInput)
+  },
+)
+const enlarged = ref(false)
+watch([() => props.draft, () => !!textInfo.value], () => {
+  enlarged.value = false
+})
+function toggleEditor() {
+  enlarged.value = !enlarged.value
+  focusInput()
+}
 const placeholder = computed(
   () =>
     props.hint ||
@@ -67,32 +104,92 @@ const placeholder = computed(
       : (props.session ? (props.session.threadId ? '继续对话' : '输入任务') : '描述你想让 Codex 完成的任务') +
         '，@ 引用文件或会话，/ 查看命令'),
 )
-function addFiles(files?: FileList | null) {
-  if (!files?.length) return
+async function addFiles(source: Promise<FileSource[]>) {
+  const draft = props.draft
+  draft.pendingFiles = (draft.pendingFiles || 0) + 1
   close()
-  attach(props.draft, files, toast)
-  area.value?.focus()
+  try {
+    const files = await source
+    if (!files.length || draft !== props.draft) return
+    attach(draft, files, toast)
+    focusInput()
+  } catch (e) {
+    toast(message(e))
+  } finally {
+    draft.pendingFiles--
+  }
 }
-defineExpose({ addFiles, focus: () => area.value?.focus({ preventScroll: true }) })
+function addDrop(event: DragEvent) {
+  if (event.dataTransfer?.files.length) void addFiles(droppedFiles(event))
+}
+defineExpose({ addDrop, focus: focusInput })
+function pick() {
+  if (window.mygo?.platform) void addFiles(chooseFiles())
+  else picker.value?.click()
+}
 function picked() {
   if (!picker.value) return
-  addFiles(picker.value.files)
+  attach(
+    props.draft,
+    Array.from(picker.value.files || [], (file) => ({ file })),
+    toast,
+  )
   picker.value.value = ''
+  focusInput()
 }
 function remove(i: number) {
   props.draft.files.splice(i, 1)
-  area.value?.focus()
+  focusInput()
+}
+let cancelPasteFallback: (() => void) | undefined
+onBeforeUnmount(() => cancelPasteFallback?.())
+// WebView2 may skip the paste event for Explorer file lists. Keep the draft
+// pending until the normal paste wins or native file paths are available.
+function waitForPaste() {
+  cancelPasteFallback?.()
+  const draft = props.draft
+  void addFiles(
+    new Promise<FileSource[]>((resolve) => {
+      const timer = setTimeout(() => {
+        cancelPasteFallback = undefined
+        resolve(draft === props.draft && focused() ? pastedFiles() : [])
+      }, 80)
+      cancelPasteFallback = () => {
+        clearTimeout(timer)
+        cancelPasteFallback = undefined
+        resolve([])
+      }
+    }),
+  )
 }
 function paste(e: ClipboardEvent) {
+  cancelPasteFallback?.()
   if (e.clipboardData?.files.length) {
     e.preventDefault()
-    addFiles(e.clipboardData.files)
+    void addFiles(pastedFiles(e.clipboardData.files))
+  } else if (e.clipboardData?.types.includes('text/plain')) {
+    const text = e.clipboardData.getData('text/plain')
+    const range = selection()
+    if (!range || !foldPaste(text)) return
+    e.preventDefault()
+    close()
+    const draft = props.draft
+    const insertBlock = () => {
+      if (props.draft === draft) rich.value?.replace(range.start, range.end, text, true)
+    }
+    if (rich.value) insertBlock()
+    else {
+      draft.pastes = []
+      nextTick(insertBlock)
+    }
+  } else if (window.mygo?.platform) {
+    void addFiles(pastedFiles())
   }
 }
 function drop(e: DragEvent) {
   dragging.value = false
   // A session's pane already handles drops over its entire surface.
-  if (!props.session || props.editing) addFiles(e.dataTransfer?.files)
+  if (!props.session || props.editing) addDrop(e)
 }
 
 type Match = { kind: 'file' | 'command' | 'skill'; start: number; end: number; query: string }
@@ -117,17 +214,16 @@ const heading = computed(() =>
 )
 
 function inspect() {
-  const el = area.value
-  if (!el || document.activeElement !== el || el.selectionStart !== el.selectionEnd) return close()
-  const end = el.selectionStart,
-    left = el.value.slice(0, end)
+  const range = selection()
+  if (!range || !focused() || range.start !== range.end) return close()
+  const { end, left } = range
   const file =
     filter.value === '会话'
       ? left.match(/(?:^|[^a-zA-Z0-9_.+@-])(@[^\n@"]*)$/u)
       : left.match(/(?:^|[^a-zA-Z0-9_.+@-])(@[^\s@"]*)$/u)
   const command = left.match(/(?:^|\s)(\/skills[ \t][^\s]*|\/[\w\p{L}-]*|\$[\w.-]*)$/u)
   const token = file?.[1] || command?.[1]
-  if (!token) return close()
+  if (!token || token.length > 512) return close()
   const skill = token[0] === '$' || /^\/skills\s/.test(token)
   match.value = {
     kind: file ? 'file' : skill ? 'skill' : 'command',
@@ -141,25 +237,23 @@ function close() {
   filter.value = '全部'
 }
 function replace(text: string, again = false) {
-  const el = area.value
-  if (!el) return
-  const m = match.value
-  const start = m?.start ?? el.selectionStart,
-    end = m?.end ?? el.selectionEnd
-  const before = el.value.slice(0, start)
-  const value = before + text + el.value.slice(end)
-  const caret = start + text.length
+  const range = match.value ?? selection()
+  if (!range) return
+  const { start, end } = range
+  if (rich.value) rich.value.replace(start, end, text)
+  else if (area.value) {
+    const el = area.value
+    el.setRangeText(text, start, end, 'end')
+    props.draft.text = el.value
+    focusInput()
+  }
   close()
-  props.draft.text = value
-  el.value = value
-  el.focus({ preventScroll: true })
-  el.setSelectionRange(caret, caret)
   if (again) inspect()
 }
 function insert(token: string) {
-  const el = area.value
-  if (!el) return
-  const prefix = el.value.slice(0, match.value?.start ?? el.selectionStart)
+  const range = selection()
+  if (!range) return
+  const prefix = match.value ? range.left.slice(0, match.value.start - range.start) : range.left
   replace((prefix && !/\s$/.test(prefix) ? ' ' : '') + token, true)
 }
 function option(kind: string) {
@@ -178,11 +272,11 @@ function commands() {
   }
   command('skills', '搜索并添加 Codex 技能', Sparkles, () => insert('/skills '))
   command('mention', '引用文件、目录或会话', AtSign, () => insert('@'))
-  command('attach', '添加图片或文本文件', ImagePlus, () => {
+  command('attach', '添加文件或图片', Paperclip, () => {
     replace('')
-    picker.value?.click()
+    pick()
   })
-  if (!props.editing && props.session?.diff)
+  if (!props.editing && turnTextDiff(props.session))
     command('diff', '查看本轮变更', FileDiff, () => {
       replace('')
       emit('diff')
@@ -225,7 +319,7 @@ const fileRows = computed<Row[]>(() => {
           const path = await chooseFolder()
           if (path) {
             emit('project', path)
-            area.value?.focus()
+            focusInput()
             inspect()
           }
         },
@@ -410,6 +504,8 @@ watch(
 onBeforeUnmount(cleanup)
 function keys(e: KeyboardEvent) {
   if (e.isComposing || e.keyCode === 229) return
+  if (window.mygo?.platform === 'win32' && e.ctrlKey && !e.altKey && e.key.toLowerCase() === 'v')
+    waitForPaste()
   if (match.value && !e.shiftKey && ['Escape', 'ArrowDown', 'ArrowUp', 'Enter', 'Tab'].includes(e.key)) {
     e.stopPropagation()
     e.preventDefault()
@@ -438,7 +534,7 @@ function keys(e: KeyboardEvent) {
     @dragleave="dragging = false"
     @drop.prevent="drop"
   >
-    <input type="file" ref="picker" hidden multiple :accept="fileTypes" @change="picked" />
+    <input type="file" ref="picker" hidden multiple @change="picked" />
     <slot name="before" />
     <div v-if="draft.files.length" class="attachments row scroll">
       <div
@@ -446,7 +542,7 @@ function keys(e: KeyboardEvent) {
         :key="i"
         class="attachment row"
         :class="file.kind"
-        :title="file.name"
+        :title="file.kind === 'path' ? '发送本地路径 · ' + file.data : file.name"
       >
         <LoaderCircle v-if="file.kind !== 'thread' && file.data === undefined" class="spin" :size="15" />
         <button
@@ -479,6 +575,10 @@ function keys(e: KeyboardEvent) {
             <p>只发送标题和 ID。Codex 可在本轮按需读取、搜索原会话的文字。</p>
           </div>
         </template>
+        <template v-else-if="file.kind === 'path'">
+          <FileSymlink :size="15" /><span class="truncate">{{ file.name }}</span
+          ><small>路径</small>
+        </template>
         <template v-else>
           <Sparkles v-if="file.kind === 'skill'" :size="15" class="accent" /><FileText v-else :size="15" />
           <span class="truncate">{{ file.name }}</span>
@@ -488,9 +588,30 @@ function keys(e: KeyboardEvent) {
         </button>
       </div>
     </div>
+    <div v-if="textInfo" class="row text-info">
+      <span class="truncate">{{ textInfo.label }}</span>
+      <button v-if="!editing" class="ml" :aria-expanded="enlarged" @click="toggleEditor">
+        <Minimize2 v-if="enlarged" :size="13" /><Maximize2 v-else :size="13" />
+        {{ enlarged ? '收起' : '展开编辑' }}
+      </button>
+    </div>
+    <PasteEditor
+      v-if="draft.pastes"
+      ref="rich"
+      :draft="draft"
+      :label="label"
+      :placeholder="placeholder"
+      :enlarged="enlarged"
+      @paste="paste"
+      @inspect="inspect"
+      @blur="close"
+      @key-action="keys"
+    />
     <textarea
+      v-else
       ref="area"
       v-model="draft.text"
+      :class="{ enlarged }"
       :rows="session ? 1 : 2"
       :aria-label="label"
       :placeholder="placeholder"
@@ -511,9 +632,9 @@ function keys(e: KeyboardEvent) {
     <div :class="['row', session ? 'tools' : 'entry-tools']">
       <button
         class="icon add-file"
-        title="添加图片或文本文件，也可以拖放或粘贴"
+        title="添加文件或图片，也可以拖放或粘贴。文档等文件将引用本地路径"
         aria-label="添加附件"
-        @click="picker?.click()"
+        @click="pick"
       >
         <Paperclip />
       </button>
@@ -549,7 +670,7 @@ function keys(e: KeyboardEvent) {
       </div>
       <div
         :id="id"
-        class="scroll"
+        class="menu-list scroll"
         role="listbox"
         :aria-label="match?.kind === 'file' ? '引用' + filter : heading"
       >
@@ -605,6 +726,21 @@ function keys(e: KeyboardEvent) {
   border-color: var(--accent);
   background: var(--highlight);
 }
+.text-info {
+  margin: 0 2px 6px;
+  font-size: 12px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.text-info button {
+  gap: 5px;
+  padding: 2px 5px;
+}
+.entry textarea.enlarged,
+.composer textarea.enlarged {
+  height: min(340px, 40vh, 44cqh);
+  max-height: none;
+}
 .attachments {
   padding: 3px 3px 8px;
   gap: 9px;
@@ -630,6 +766,14 @@ function keys(e: KeyboardEvent) {
   justify-content: center;
   position: relative;
   overflow: hidden;
+}
+.attachment.path {
+  max-width: min(240px, 90%);
+}
+.attachment.path small {
+  flex: none;
+  color: var(--muted);
+  font-size: 11px;
 }
 .attachment.thread {
   max-width: min(245px, 90%);

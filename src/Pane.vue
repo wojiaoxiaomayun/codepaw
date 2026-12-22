@@ -35,6 +35,7 @@ import {
   steer,
   steerBlock,
   swap,
+  turnTextDiff,
   type Session,
 } from './board'
 import MessageStream from './MessageStream.vue'
@@ -53,10 +54,11 @@ const props = defineProps<{ s: Session; solo: boolean; canZoom: boolean; compact
 const stream = ref<InstanceType<typeof MessageStream>>(),
   diffOpen = ref(false),
   dragging = ref(false)
+const textDiff = computed(() => turnTextDiff(props.s))
 const stats = computed(() => {
   const edits = props.s.editCard?.edits
   if (edits) return [edits.additions, edits.deletions]
-  const lines = (props.s.diff || '').split('\n')
+  const lines = textDiff.value.split('\n')
   return [
     lines.filter((x) => x.startsWith('+') && !x.startsWith('+++')).length,
     lines.filter((x) => x.startsWith('-') && !x.startsWith('---')).length,
@@ -99,7 +101,7 @@ function drop(event: DragEvent) {
   dragging.value = false
   const id = event.dataTransfer?.getData('application/x-board')
   if (id) swap(id, props.s.key)
-  else composer.value?.addFiles(event.dataTransfer?.files)
+  else composer.value?.addDrop(event)
 }
 function lineClass(line: string) {
   return line.startsWith('+') ? 'plus' : line.startsWith('-') ? 'minus' : line.startsWith('@@') ? 'hunk' : ''
@@ -184,7 +186,7 @@ function lineClass(line: string) {
           </button>
         </div>
       </MessageStream>
-      <div class="diff" v-if="diffOpen && s.diff">
+      <div class="diff" v-if="diffOpen && textDiff">
         <div class="row">
           本轮变更 <span class="plus">+{{ stats[0] }}</span
           ><span class="minus">−{{ stats[1] }}</span
@@ -192,7 +194,7 @@ function lineClass(line: string) {
         </div>
         <pre
           class="scroll"
-        ><span v-for="(line,i) in s.diff.split('\n')" :key="i" :class="lineClass(line)">{{line+'\n'}}</span></pre>
+        ><span v-for="(line,i) in textDiff.split('\n')" :key="i" :class="lineClass(line)">{{line+'\n'}}</span></pre>
       </div>
     </div>
     <Approval v-if="s.prompts.length" :p="s.prompts[0]" :key="s.prompts[0].id" :s="s" />
@@ -230,7 +232,7 @@ function lineClass(line: string) {
         :history="!!s.threadId"
       />
       <span class="ml" />
-      <button class="plain changes" v-if="s.diff" title="查看本轮变更" @click="diffOpen = !diffOpen">
+      <button class="plain changes" v-if="textDiff" title="查看本轮变更" @click="diffOpen = !diffOpen">
         <FileDiff :size="14" /><span class="plus">+{{ stats[0] }}</span
         ><span class="minus">-{{ stats[1] }}</span>
       </button>

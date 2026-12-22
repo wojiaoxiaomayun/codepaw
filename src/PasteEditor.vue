@@ -1,0 +1,320 @@
+<script setup lang="ts">
+import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { Schema, type Node as DocNode } from 'prosemirror-model'
+import { EditorState, TextSelection } from 'prosemirror-state'
+import { EditorView } from 'prosemirror-view'
+import { closeHistory, history, redo, undo } from 'prosemirror-history'
+import 'prosemirror-view/style/prosemirror.css'
+import { X } from 'lucide-vue-next'
+import type { Draft } from './draft'
+import { pasteLabel, validPastes, type PasteRange } from './pastes'
+import { textStats } from './textPreview'
+
+const props = defineProps<{ draft: Draft; label?: string; placeholder: string; enlarged: boolean }>()
+const emit = defineEmits<{
+  keyAction: [event: KeyboardEvent]
+  paste: [event: ClipboardEvent]
+  inspect: []
+  blur: []
+}>()
+const mount = ref<HTMLElement>()
+const dialog = ref<HTMLDialogElement>()
+const editing = ref<string>()
+let view: EditorView
+let synced = ''
+let editPosition: (() => number | undefined) | undefined
+
+// A single plain-text field with atomic pasted spans. The visible labels never
+// participate in clipboard text, undo history or the message sent to Codex.
+const schema = new Schema({
+  nodes: {
+    doc: { content: 'inline*', whitespace: 'pre', marks: '' },
+    text: { group: 'inline' },
+    paste: {
+      inline: true,
+      group: 'inline',
+      atom: true,
+      selectable: false,
+      attrs: { text: {} },
+      leafText: (node) => node.attrs.text,
+      toDOM: (node) => ['span', node.attrs.text],
+    },
+  },
+})
+
+function state() {
+  const nodes: DocNode[] = []
+  synced = props.draft.text
+  let pos = 0
+  for (const { from, to } of validPastes(synced, props.draft.pastes)) {
+    if (pos < from) nodes.push(schema.text(synced.slice(pos, from)))
+    nodes.push(schema.node('paste', { text: synced.slice(from, to) }))
+    pos = to
+  }
+  if (pos < synced.length) nodes.push(schema.text(synced.slice(pos)))
+  return EditorState.create({ doc: schema.node('doc', null, nodes), plugins: [history()] })
+}
+
+function sync(doc: DocNode) {
+  const ranges: PasteRange[] = []
+  let text = ''
+  doc.forEach((node) => {
+    if (node.isText) text += node.text
+    else {
+      const from = text.length
+      text += node.attrs.text
+      ranges.push({ from, to: text.length })
+    }
+  })
+  synced = text
+  props.draft.text = text
+  props.draft.pastes = ranges
+}
+
+function selection() {
+  const { from: start, to: end } = view.state.selection
+  const left = view.state.doc.textBetween(Math.max(0, start - 513), start, '', ' ')
+  return { start, end, left }
+}
+function replace(start: number, end: number, text: string, fold = false) {
+  const tr = closeHistory(view.state.tr)
+  if (fold && text) tr.replaceWith(start, end, schema.node('paste', { text }))
+  else tr.insertText(text, start, end)
+  const caret = start + (fold && text ? 1 : text.length)
+  view.dispatch(tr.setSelection(TextSelection.create(tr.doc, caret)).scrollIntoView())
+  if (fold) view.dispatch(closeHistory(view.state.tr))
+  view.focus()
+}
+defineExpose({ focus: () => view.focus(), focused: () => view.hasFocus(), selection, replace })
+
+function chip(node: DocNode, _view: EditorView, getPos: () => number | undefined) {
+  const dom = document.createElement('span')
+  dom.className = 'paste-block'
+  dom.contentEditable = 'false'
+  const edit = document.createElement('button')
+  edit.type = 'button'
+  edit.textContent = pasteLabel(node.attrs.text)
+  edit.title = '查看和编辑粘贴文本'
+  edit.onclick = async () => {
+    editPosition = getPos
+    editing.value = node.attrs.text
+    await nextTick()
+    dialog.value?.showModal()
+    dialog.value?.querySelector('textarea')?.setSelectionRange(0, 0)
+  }
+  const remove = document.createElement('button')
+  remove.type = 'button'
+  remove.textContent = '×'
+  remove.title = '移除粘贴文本'
+  remove.setAttribute('aria-label', remove.title)
+  remove.onclick = () => {
+    const pos = getPos()
+    if (pos !== undefined) replace(pos, pos + 1, '')
+  }
+  dom.append(edit, remove)
+  return { dom, stopEvent: () => true }
+}
+function closeEditor() {
+  editing.value = undefined
+  editPosition = undefined
+}
+function save() {
+  const pos = editPosition?.()
+  dialog.value?.close()
+  if (pos !== undefined && editing.value !== undefined) replace(pos, pos + 1, editing.value, true)
+}
+
+function keyDown(editor: EditorView, event: KeyboardEvent) {
+  if (event.isComposing || event.keyCode === 229) return false
+  emit('keyAction', event)
+  if (event.defaultPrevented) return true
+  const { from, to, $from } = editor.state.selection
+  if (event.key === 'Enter' && event.shiftKey) {
+    replace(from, to, '\n')
+    return true
+  }
+  if (event.ctrlKey || event.metaKey) {
+    const key = event.key.toLowerCase()
+    if (key === 'z' || key === 'y') {
+      const run = event.shiftKey || key === 'y' ? redo : undo
+      run(editor.state, editor.dispatch)
+      return true
+    }
+  }
+  if (from === to && event.key === 'Backspace' && $from.nodeBefore?.type === schema.nodes.paste) {
+    replace(from - 1, from, '')
+    return true
+  }
+  if (from === to && event.key === 'Delete' && $from.nodeAfter?.type === schema.nodes.paste) {
+    replace(from, from + 1, '')
+    return true
+  }
+  return false
+}
+
+onMounted(() => {
+  view = new EditorView(mount.value!, {
+    state: state(),
+    nodeViews: { paste: chip },
+    attributes: () => ({
+      role: 'textbox',
+      'aria-multiline': 'true',
+      'aria-label': props.label || props.placeholder,
+    }),
+    dispatchTransaction(tr) {
+      view.updateState(view.state.apply(tr))
+      if (tr.docChanged) sync(view.state.doc)
+      if (tr.docChanged || tr.selectionSet) emit('inspect')
+    },
+    handleKeyDown: keyDown,
+    handleDOMEvents: {
+      blur() {
+        emit('blur')
+      },
+      drop(_, event) {
+        // File drops are handled by the surrounding composer.
+        return !!event.dataTransfer?.files.length
+      },
+      paste(_, event) {
+        emit('paste', event)
+        if (event.defaultPrevented) return true
+        const text = event.clipboardData?.getData('text/plain')
+        event.preventDefault()
+        if (!text) return true
+        const { start, end } = selection()
+        replace(start, end, text)
+        return true
+      },
+    },
+  })
+})
+watch([() => props.draft, () => props.draft.text], ([draft], [previous]) => {
+  if (draft !== previous || draft.text !== synced) {
+    dialog.value?.close()
+    view.updateState(state())
+  }
+})
+onBeforeUnmount(() => view.destroy())
+</script>
+
+<template>
+  <div
+    class="paste-editor"
+    :class="{ enlarged }"
+    ref="mount"
+    :data-placeholder="draft.text ? '' : placeholder"
+  />
+  <dialog
+    v-if="editing !== undefined"
+    class="paste-dialog modal"
+    aria-label="编辑粘贴文本"
+    ref="dialog"
+    @keydown.stop
+    @drop.stop.prevent
+    @close="closeEditor"
+  >
+    <header class="row">
+      <strong>编辑粘贴文本</strong>
+      <button class="icon ml" title="关闭" @click="dialog?.close()"><X /></button>
+    </header>
+    <textarea
+      v-model="editing"
+      aria-label="粘贴文本内容"
+      spellcheck="false"
+      autofocus
+      @keydown.ctrl.enter.prevent="save"
+    />
+    <footer class="row">
+      <span class="truncate">{{ textStats(editing).label }}</span>
+      <button class="secondary ml" @click="dialog?.close()">取消</button>
+      <button class="primary" @click="save">{{ editing ? '保存' : '移除' }}</button>
+    </footer>
+  </dialog>
+</template>
+
+<style>
+.paste-editor {
+  position: relative;
+  min-width: 0;
+  line-height: 1.65;
+}
+.paste-editor::before {
+  content: attr(data-placeholder);
+  position: absolute;
+  padding: 0 4px;
+  pointer-events: none;
+  color: var(--dim);
+}
+.paste-editor .ProseMirror {
+  outline: none;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  scrollbar-width: thin;
+  padding: 0 4px;
+  min-height: 26px;
+  max-height: 100px;
+  font-size: 13.5px;
+}
+.entry .paste-editor .ProseMirror {
+  font-size: 15px;
+  min-height: 65px;
+  max-height: 160px;
+}
+.edit-message .paste-editor .ProseMirror {
+  min-height: 105px;
+  max-height: 40vh;
+}
+.paste-editor.enlarged .ProseMirror {
+  height: min(340px, 40vh, 44cqh);
+  max-height: none;
+}
+.paste-block {
+  display: inline-flex;
+  max-width: calc(100% - 6px);
+  align-items: center;
+  vertical-align: middle;
+  background: var(--highlight);
+  color: var(--normal);
+  border: 1px solid color-mix(in srgb, var(--accent) 30%, var(--edge));
+  border-radius: 7px;
+  margin: 2px 3px;
+  white-space: nowrap;
+}
+.paste-block button:first-child {
+  padding: 2px 5px 2px 9px;
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.paste-block button:last-child {
+  width: 22px;
+  height: 22px;
+  margin-right: 2px;
+  color: var(--muted);
+  font-size: 17px;
+}
+.paste-dialog {
+  width: min(720px, 94vw);
+}
+.paste-dialog header {
+  margin-bottom: 12px;
+}
+.paste-dialog.modal textarea {
+  field-sizing: fixed;
+  font:
+    13px/1.65 Consolas,
+    'Microsoft YaHei UI',
+    monospace;
+  height: min(52vh, 510px);
+  max-height: 52vh;
+  padding: 12px;
+  border-radius: 9px;
+  background: var(--code);
+  border: 1px solid var(--edge);
+}
+.paste-dialog footer {
+  margin-top: 14px;
+  color: var(--muted);
+  font-size: 12px;
+}
+</style>

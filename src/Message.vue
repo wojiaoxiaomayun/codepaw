@@ -1,8 +1,11 @@
 <script lang="ts">
 import MarkdownIt from 'markdown-it'
+import { isDiagram } from './diagrams'
 const md = new MarkdownIt({ html: false, linkify: false, breaks: true })
 md.disable(['image', 'autolink'])
 // Keep conversation content from navigating the privileged desktop webview.
+const validateLink = md.validateLink
+md.validateLink = (url) => validateLink(url) || /^file:\/\/\/[a-z]:\//i.test(url)
 md.renderer.rules.link_open = (tokens, idx) =>
   '<span class="link" title="' + md.utils.escapeHtml(String(tokens[idx].attrGet('href') || '')) + '">'
 md.renderer.rules.link_close = () => '</span>'
@@ -11,6 +14,11 @@ md.renderer.rules.link_close = () => '</span>'
 for (const rule of ['fence', 'code_block'] as const) {
   const render = md.renderer.rules[rule]!
   md.renderer.rules[rule] = (tokens, idx, options, env, self) => {
+    const token = tokens[idx]
+    if (env?.reply && Array.isArray(env.diagrams) && isDiagram(token.info, token.content)) {
+      env.diagrams.push(token.content)
+      return '<div class="diagram-slot"></div>\n'
+    }
     const code = render(tokens, idx, options, env, self)
     if (!env?.reply) return code
     return (
@@ -24,21 +32,52 @@ for (const rule of ['fence', 'code_block'] as const) {
 const expanded = new WeakMap<Item, Set<number>>()
 </script>
 <script setup lang="ts">
-import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
-import { ArrowUpRight, ChevronRight, Copy, FileCode2, ImageOff, MessageSquare, Pencil } from 'lucide-vue-next'
+import { computed, onBeforeUnmount, reactive, ref, shallowRef, watch, watchPostEffect } from 'vue'
+import {
+  ArrowUpRight,
+  ChevronDown,
+  ChevronRight,
+  Copy,
+  FileCode2,
+  FileSymlink,
+  ImageOff,
+  MessageSquare,
+  Pencil,
+} from 'lucide-vue-next'
 import type { Item } from './board'
+import { call } from 'mygo-runtime'
+import type { EditSummary } from './turnChanges'
+import { documentCandidates } from './documents'
+import DocumentFile from './DocumentFile.vue'
 import { preview } from './draft'
 import { copy } from './messageActions'
 import { messageText, userImages, userSections, userText } from './messageContent'
+import { longText } from './textPreview'
+import { pasteLabel } from './pastes'
 import { openReference } from './threadReferences'
+import DiagramBlock from './DiagramBlock.vue'
 import ReplyActions from './ReplyActions.vue'
 import TurnEdits from './TurnEdits.vue'
-const props = defineProps<{ item: Item; forking?: boolean; reply: boolean; timed: boolean }>()
+const props = defineProps<{
+  item: Item
+  cwd: string
+  reported?: EditSummary
+  forking?: boolean
+  reply: boolean
+  timed: boolean
+}>()
 const emit = defineEmits<{ review: [path: string]; edit: []; fork: [turnId: string] }>()
 const it = computed(() => props.item)
 const failed = ref(new Set<string>())
 const images = computed(() => userImages(it.value))
-const sections = computed(() => userSections(userText(it.value)))
+const prompt = computed(() => userText(it.value))
+const sections = computed(() =>
+  userSections(it.value, prompt.value).map((part) => ({
+    ...part,
+    name: part.paste ? pasteLabel(part.text) : part.name,
+    summary: part.name || part.paste ? undefined : longText(part.text),
+  })),
+)
 const open = computed(() => {
   let set = expanded.get(it.value)
   if (!set) {
@@ -67,7 +106,41 @@ watch(text, (value) => {
   }
 })
 onBeforeUnmount(() => clearTimeout(pendingRender))
-const body = computed(() => md.render(markdownSource.value, { reply: props.reply }))
+const body = computed(() => {
+  const diagrams: string[] = []
+  const env = { reply: props.reply, diagrams }
+  const tokens = md.parse(markdownSource.value, env)
+  const html = md.renderer.render(tokens, md.options, env)
+  const documents = props.reply ? documentCandidates(tokens, props.cwd, props.reported) : []
+  return { html, diagrams, documents }
+})
+const documents = shallowRef<string[]>([])
+watch(
+  () => props.reply && body.value.documents,
+  async (paths, _, cleanup) => {
+    documents.value = []
+    if (!paths || !paths.length) return
+    let stale = false
+    cleanup(() => (stale = true))
+    const found = await call<string[]>('Board.ExistingDocuments', props.cwd, paths).catch(() => [])
+    if (!stale && Array.isArray(found)) documents.value = found
+  },
+  { immediate: true },
+)
+// Mount Vue controls in place, including inside Markdown lists and blockquotes.
+const article = ref<HTMLElement>()
+const diagrams = shallowRef<{ target: Element; source: string }[]>([])
+watchPostEffect(() => {
+  const root = article.value
+  if (!root || !body.value.diagrams.length) {
+    if (diagrams.value.length) diagrams.value = []
+    return
+  }
+  diagrams.value = Array.from(root.querySelectorAll('.diagram-slot'), (target, i) => ({
+    target,
+    source: body.value.diagrams[i],
+  }))
+})
 function copyCode(event: MouseEvent) {
   const button = (event.target as Element).closest('.copy-code')
   const block = button?.parentElement?.querySelector('pre code')
@@ -78,6 +151,7 @@ function copyCode(event: MouseEvent) {
   <TurnEdits
     v-if="it.edits"
     :edits="it.edits"
+    :cwd="cwd"
     :undo="it.undo"
     :expanded="open.has(-2)"
     @toggle="open.has(-2) ? open.delete(-2) : open.add(-2)"
@@ -99,13 +173,15 @@ function copyCode(event: MouseEvent) {
         <details
           v-if="section.name"
           class="sent-file"
-          :class="{ 'sent-thread': section.thread }"
+          :class="{ 'sent-thread': section.thread, 'sent-paste': section.paste }"
           :open="open.has(i)"
           @toggle="toggle($event, i)"
         >
           <summary class="row">
-            <MessageSquare v-if="section.thread" class="accent" :size="14" /><FileCode2 v-else :size="14" />
-            <span class="truncate" :title="section.name"
+            <MessageSquare v-if="section.thread" class="accent" :size="14" />
+            <FileSymlink v-else-if="section.path" :size="14" />
+            <FileCode2 v-else :size="14" />
+            <span class="truncate" :title="section.path ? section.text : section.name"
               >{{ section.thread ? '@' : '' }}{{ section.name }}</span
             ><ChevronRight :size="13" class="chev" />
             <button
@@ -118,14 +194,29 @@ function copyCode(event: MouseEvent) {
               <ArrowUpRight />
             </button>
           </summary>
-          <pre v-if="section.threadId && !section.text">会话 ID：{{ section.threadId }}</pre>
-          <pre v-else>{{ section.text }}</pre>
+          <template v-if="open.has(i) || section.text.length <= 400">
+            <pre v-if="section.threadId && !section.text">会话 ID：{{ section.threadId }}</pre>
+            <pre v-else>{{ section.text }}</pre>
+          </template>
         </details>
+        <div v-else-if="section.summary" class="long-message">
+          <div v-if="open.has(i)" class="long-body scroll" tabindex="0">{{ section.text }}</div>
+          <div v-else class="long-excerpt">{{ section.summary.excerpt }}</div>
+          <button
+            class="long-toggle"
+            :aria-expanded="open.has(i)"
+            @click="open.has(i) ? open.delete(i) : open.add(i)"
+          >
+            <span class="truncate">{{ section.summary.label }}</span>
+            <span class="ml">{{ open.has(i) ? '收起' : '展开全文' }}</span>
+            <ChevronDown :size="14" />
+          </button>
+        </div>
         <span v-else>{{ section.text }}</span>
       </template>
     </div>
     <div class="row message-actions">
-      <button v-if="userText(it)" title="复制消息" class="icon" @click="copy(userText(it), '消息')">
+      <button v-if="prompt" title="复制消息" class="icon" @click="copy(prompt, '消息')">
         <Copy />
       </button>
       <button v-if="it.id !== 'pending'" title="编辑并重发" class="icon" @click="emit('edit')">
@@ -138,7 +229,13 @@ function copyCode(event: MouseEvent) {
     class="answer"
     :class="{ comment: it.phase === 'commentary' }"
   >
-    <article v-if="text" v-html="body" class="markdown" @click="copyCode"></article>
+    <article v-if="text" ref="article" v-html="body.html" class="markdown" @click="copyCode"></article>
+    <Teleport v-for="({ target, source }, i) in diagrams" :key="i" :to="target">
+      <DiagramBlock :source="source" />
+    </Teleport>
+    <div v-if="documents.length" class="reply-documents scroll" aria-label="回复中的文档">
+      <DocumentFile v-for="path in documents" :key="path" :path="path" :cwd="cwd" />
+    </div>
     <ReplyActions v-if="reply && !timed" :item="it" :forking="forking" @fork="emit('fork', $event)" />
   </div>
   <template v-else-if="it.type === 'reasoning'">
@@ -146,7 +243,18 @@ function copyCode(event: MouseEvent) {
       <summary>
         <ChevronRight class="chev" /><span class="truncate">思考摘要 · {{ text }}</span>
       </summary>
-      <article v-if="open.has(-1)" v-html="body" class="markdown"></article>
+      <article v-if="open.has(-1)" v-html="body.html" class="markdown"></article>
     </details>
   </template>
 </template>
+
+<style scoped>
+.reply-documents {
+  margin: 10px 0;
+  padding-block: 3px;
+  max-height: min(44vh, 410px);
+  border: 1px solid var(--edge);
+  border-radius: 11px;
+  background: var(--surface);
+}
+</style>

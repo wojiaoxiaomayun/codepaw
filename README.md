@@ -30,6 +30,9 @@ Ctrl + N 新建，Ctrl + K 查历史，Ctrl + B 折叠侧栏。
 ## 消息操作
 
 - 可以复制自己发送的消息和模型的正式回复。正式回复中的代码块可单独复制。执行过程、计划、思考摘要和中间说明不显示复制按钮。
+- 单次粘贴超过 1,000 个字符或 15 行时，输入框会在光标处插入折叠的文本块。可以粘贴多段，点文本块查看或修改原文，点「×」单独移除。手动输入不会触发。发送时按原顺序传递完整文字，照常占用模型上下文。对话中可分别展开每一段，缺少位置标记的历史记录仍按整条长消息折叠。
+- 正文超过 400 个字符或 8 行时，输入框显示行数和字符数，可点「展开编辑」。聊天和历史会话里的长消息默认最多预览 4 行，点「展开全文」可在气泡内滚动阅读。折叠仅影响显示，发送、复制和编辑仍使用完整正文，实际可发送的长度受模型上下文限制。
+- 回复完成后，面板会在本地绘制 `mermaid` 代码块中的流程图、时序图、类图、甘特图等。未标语言的代码块也会识别 `flowchart TD` 等常用开头。点击图表可放大，切换到「源码」可查看原文。复制按钮始终复制源码，绘制失败时会自动显示源码。
 - 点自己的消息下方的「编辑并重发」，可调整文字和附件。发送后会在原会话追加一条消息，保留原消息和输入框草稿。会话忙碌时可排队发送。
 - 「复制回复」和「从此回复新建分支」在本轮用时右侧。没有用时记录时，按钮显示在正式回复下方。新分支会保留截至该轮结束的对话，沿用当前项目和会话设置，项目文件仍然共用。
 
@@ -102,7 +105,9 @@ Ctrl + N 新建，Ctrl + K 查历史，Ctrl + B 折叠侧栏。
 
 ## 附件和快捷输入
 
-- 点击输入框左侧的回形针选择文件，也可以拖入输入框或会话，或用 Ctrl + V 粘贴截图。点击缩略图预览，点击 × 移除。图片可以单独发送，支持 PNG、JPEG、WebP 和 GIF。每条消息最多 8 个文件，合计 12 MB。模型需要支持图片。
+- 在聊天和 Todos 输入框中，点击回形针选择文件，或把文件拖入输入框或会话。也可以在资源管理器中复制一个或多个文件，再用 Ctrl + V 粘贴。每条消息最多 8 个文件，点击 × 可移除。
+- PDF、Word、Excel、压缩包等文件会标注「路径」。悬停可核对完整路径，发送后可展开查看。消息里只会附上路径，Codex 会按会话权限和可用工具读取本机文件。待办执行前请保留原文件。拿不到路径时，可改用回形针或直接粘贴完整路径。
+- 支持粘贴截图。PNG、JPEG、WebP 和 GIF 图片可点击缩略图预览，也可单独发送，需要模型支持图片。直接发送的图片和文本合计最多 12 MB，有本地路径的超限文件会改用路径引用。
 - 历史会话中的图片按原比例显示，点击缩略图可查看原图。面板只读取 Codex 标记为图片附件的本机文件。原图被移动或清理后，会显示文件名和“图片不可用”。
 - UTF-8 文本和代码文件合计最多 128 KB，发送时会将文件名和完整内容附到消息中。图片和文本随消息交给当前 Codex 服务，可能保存在会话历史中。发送前请注意检查敏感信息。
 - 输入 `@` 同时搜索文件和会话，也可以切换到“文件”或“会话”。引用文件时先选项目，再输入文件名或相对路径。选择后插入相对路径，文件内容由 Codex 按会话权限读取。
@@ -111,6 +116,7 @@ Ctrl + N 新建，Ctrl + K 查历史，Ctrl + B 折叠侧栏。
 - 工具通过本机回环地址提供，只能读取本轮用 `@` 选中的会话，手动输入 ID 不会授权。下轮若需再次查询，请重新选择。面板不会修改 Codex 的全局配置，也不会在原会话中启动任务。
 - 输入 `/` 打开快捷命令。用 `/model`、`/effort`、`/permissions` 调整本会话设置，`/attach` 添加附件，`/mention` 引用文件或会话，`/new` 新建会话，`/resume` 进入历史列表。有本轮变更时可用 `/diff` 查看。可用选项随会话状态而变。
 - 每轮对话结束后，回复下方会显示「已编辑文件」卡片。运行中可以从输入框旁的增删行数查看本轮变更。停止或失败时，已应用的修改也会汇总。卡片默认展示前三个文件，点文件名跳到对应差异，或点「查看变更」浏览全部文件，支持并排和单列对比。
+- Word（.doc、.docx）、Excel（.xls、.xlsx）和 PDF 文件旁有「打开」按钮，点击后用系统默认应用打开当前项目里的文件。通过脚本生成、没有变更记录的文档，只要最终回复里有可识别的本地路径或链接，也会在回复下方列出。面板只检查这些路径，不扫描项目。历史会话打开的是文件的当前版本。
 - 本次运行中有可用快照时，可从变更卡片撤销单文件或整轮剩余变更。确认前请核对文件列表。撤销会移除本轮新增的文件，恢复本轮编辑之前的内容，保留原先未提交的修改。任何选中文件已被后续修改时，整次撤销会停止。操作仅影响工作区，不会改动 Git 暂存区或对话记录。
 - 撤销快照只保留在内存中，最多保留最近 32 轮、共 64 MB，限项目内单个不超过 4 MB 的普通文本文件。重启前的历史、链接、项目外文件和没有捕获到完整变更的操作无法撤销。
 - 卡片只展示 Codex 为这一轮返回的变更。优先统计整轮差异，如果只有逐次编辑记录，同一文件会合并显示，多次编辑的行数标为「累计」。未获批准或执行失败的编辑不计入统计。没有保存变更记录的历史轮次无法还原，查看时不会读取当前工作区或改写文件。
@@ -121,7 +127,7 @@ Ctrl + N 新建，Ctrl + K 查历史，Ctrl + B 折叠侧栏。
 
 - 点击左侧「Todos」查看待办。已有项目或分组筛选时会沿用当前范围。点击左侧其他项目或分组切换列表，点页面上的「全部待办」或再点一次「Todos」回到总览。
 - 看板分为「待办」「进行中」「已完成」「待回复」四列。宽屏下各列独立滚动，窄窗口会自动换行。左侧数字表示未完成数。可以按状态筛选，搜索内容、项目路径和附件名。
-- 输入框与聊天共用，支持拖入或粘贴图片、添加文本文件、用 `@` 引用文件和会话、用 `/` 查看命令或添加技能。Enter 保存，Shift + Enter 换行。
+- 输入框与聊天共用，支持选择、拖放或粘贴文件和图片、用 `@` 引用文件和会话、用 `/` 查看命令或添加技能。Enter 保存，Shift + Enter 换行。
 - 输入框上方的项目下拉菜单与首页一样按分组展示，支持搜索分组名、项目名或路径。同名项目会显示完整路径。在项目内新增时自动归入该项目，在分组内新增时只列出组内项目。总览还可选择「未关联项目」。
 - 点「添加」只保存到本机。选好项目后，点「新建会话」可搜索本项目的历史会话，或选择已经打开的会话。也可以点卡片「执行」旁的下拉箭头，切换到上次执行的会话或改回新建。选择会随待办保存，切换项目会清除选择。点卡片上的会话名可以查看对话。
 - 点「执行」加入队列，空闲时立即运行。未选择会话时默认新建，已选择时在原会话里开启新一轮，保留原输入框草稿。执行期间采用待办保存的模型、推理强度和权限，旧版待办沿用面板默认设置。未关联项目时先选择目录，再点「保存并执行」。
@@ -158,6 +164,8 @@ Ctrl + N 新建，Ctrl + K 查历史，Ctrl + B 折叠侧栏。
 - 在会话右上角或左侧项目菜单中，点击「打开 Git」可查看当前项目的变更，点击「打开 Todos」可查看该项目的待办。此时新增的待办会自动关联该项目。
 - 终端横跨左侧栏以外的整个主面板底部，在会话面板、Todos、Git 和历史会话中共用。点击「终端」或按 Ctrl + 反引号展开或收起。项目明确时直接打开该目录，否则可在下拉列表中选择项目。
 - 鼠标悬停在终端网址上可查看目标地址，按住 Ctrl 并单击鼠标左键可在系统默认浏览器中打开。支持 HTTP 和 HTTPS 网址，普通单击不会打开网页。
+- 在终端中选中报错，点「发送给 AI」可直接请求分析原因和解决步骤。右侧编辑按钮可预览、删改日志并选择本项目已打开的会话或新建会话。终端会记住来源会话或上次选择，目标不明确时先显示预览。请在发送前移除敏感信息。
+- 没有选中文字时，点「AI 分析」会先预览最近一条命令和输出。无法定位命令时使用最近的终端内容，自动截取最多 100 行、12,000 个字符。接收会话正在执行或等待回复时，消息会排队，输入框中的草稿和附件会保留。
 - 「＋」在当前终端的初始目录新建标签，旁边的下拉箭头可选其他项目。拖动面板上边缘调整高度，双击恢复默认高度。选中文本后按 Ctrl + C 复制，未选中文本时按 Ctrl + C 中断命令。收起面板和切换页面都会保留终端。点击垃圾桶可关闭当前终端，退出应用会关闭全部终端。
 - 新建终端会加载 PowerShell 的个人配置（`$PROFILE`），支持自定义提示符和 Git 分支。Windows Terminal 默认使用 Windows PowerShell 时，面板也使用系统自带的 Windows PowerShell。其他情况下优先使用 `pwsh.exe`，找不到时使用 Windows PowerShell。终端以当前 Windows 用户身份运行，独立于 Codex 会话的权限设置。
 - 面板会读取 Windows Terminal 默认配置中的字体、字号、配色和光标样式。读取不到的选项沿用面板样式。修改配置后新建终端标签即可生效。启动目录仍使用所选项目，面板不会执行 Windows Terminal 配置里的附加命令。
@@ -230,12 +238,27 @@ go vet ./...
 playwright-cli -s=cbtest open about:blank
 playwright-cli -s=cbtest run-code --filename=tests/panel.js
 playwright-cli -s=cbtest close
+playwright-cli -s=cbterminalai open about:blank
+playwright-cli -s=cbterminalai run-code --filename=tests/terminal-ai.js
+playwright-cli -s=cbterminalai close
+playwright-cli -s=cblocalfiles open about:blank
+playwright-cli -s=cblocalfiles run-code --filename=tests/local-files.js
+playwright-cli -s=cblocalfiles close
+playwright-cli -s=cblongtext open about:blank
+playwright-cli -s=cblongtext run-code --filename=tests/long-text.js
+playwright-cli -s=cblongtext close
+playwright-cli -s=cbpaste open about:blank
+playwright-cli -s=cbpaste run-code --filename=tests/paste-blocks.js
+playwright-cli -s=cbpaste close
 playwright-cli -s=cbproxy open about:blank
 playwright-cli -s=cbproxy run-code --filename=tests/proxy.js
 playwright-cli -s=cbproxy close
 playwright-cli -s=cbedits open about:blank
 playwright-cli -s=cbedits run-code --filename=tests/turn-edits.js
 playwright-cli -s=cbedits close
+playwright-cli -s=cbdocs open about:blank
+playwright-cli -s=cbdocs run-code --filename=tests/documents.js
+playwright-cli -s=cbdocs close
 playwright-cli -s=cbgroup open about:blank
 playwright-cli -s=cbgroup run-code --filename=tests/groups.js
 playwright-cli -s=cbgroup close

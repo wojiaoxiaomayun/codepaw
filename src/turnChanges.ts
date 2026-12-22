@@ -9,7 +9,11 @@ type Counts = { additions: number; deletions: number }
 export type EditedFile = GitFile & Counts & { patch: GitPatch }
 export type EditSummary = Counts & { files: EditedFile[]; cumulative: boolean }
 
-function relative(path: string, cwd: string) {
+export function isDocument(path: string) {
+  return /\.(?:docx?|xlsx?|pdf)$/i.test(path)
+}
+
+export function relative(path: string, cwd: string) {
   const clean = (s: string) =>
     s
       .replace(/^\\\\\?\\UNC\\/i, '//')
@@ -119,23 +123,32 @@ export function summarizeChanges(
   diff?: string,
 ): EditSummary | undefined {
   const snapshot = diff ? snapshotChanges(diff) : []
-  if (diff !== undefined && !diff.trim()) return
   const files = new Map<string, EditedFile>()
   const windows = /^(?:[A-Za-z]:|\\\\)/.test(cwd)
   const key = (path: string) => (windows ? path.toLowerCase() : path)
   let additions = 0,
     deletions = 0,
     cumulative = false
-  for (const changes of snapshot.length ? [snapshot] : events) {
+  // Text snapshots sometimes omit binary documents, even when the tool
+  // reported them. An empty snapshot still supersedes earlier text edits.
+  const useSnapshot = snapshot.length > 0 || (diff !== undefined && !diff.trim())
+  const batches = useSnapshot ? [snapshot, ...events] : events
+  const covered = new Set<string>()
+  for (const changes of batches) {
     for (const change of changes) {
       if (!change.path) continue
       const { type, movePath, move_path } = change.kind || {}
       const from = relative(change.path, cwd)
       const dest = movePath || move_path
       const path = dest ? relative(dest, cwd) : from
+      const document = isDocument(path)
+      if (changes === snapshot) {
+        covered.add(key(from))
+        covered.add(key(path))
+      } else if (useSnapshot && (!document || covered.has(key(path)) || covered.has(key(from)))) continue
       const kind = type === 'add' ? 'A' : type === 'delete' ? 'D' : dest ? 'R' : 'M'
       let file = files.get(key(from)) || files.get(key(path))
-      if (file && !snapshot.length) cumulative = true
+      if (file && !useSnapshot && !document) cumulative = true
       if (!file) {
         file = { path, kind, staged: false, additions: 0, deletions: 0, patch: { text: '', note: '' } }
       }
@@ -146,7 +159,11 @@ export function summarizeChanges(
       }
       if (kind !== 'M') file.kind = kind
       files.set(key(path), file)
-      const patch = patchFor(change, !!snapshot.length)
+      if (document) {
+        file.patch = { text: '', note: '此文档不提供文本差异' }
+        continue
+      }
+      const patch = patchFor(change, changes === snapshot)
       const plus = patch.text.match(/^\+/gm)?.length || 0
       const minus = patch.text.match(/^-/gm)?.length || 0
       additions += plus

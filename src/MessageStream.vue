@@ -7,6 +7,7 @@ import EditMessage from './EditMessage.vue'
 import { forkReply } from './messageActions'
 import ExecutionLog from './ExecutionLog.vue'
 import { isExecution } from './execution'
+import type { EditSummary } from './turnChanges'
 import TurnRail from './TurnRail.vue'
 import TurnReview from './TurnReview.vue'
 import TurnTime from './TurnTime.vue'
@@ -43,6 +44,7 @@ const records = computed(() => {
   const items: Item[] = []
   const groups = new Map<Item, Item[]>()
   const replies = new Set<Item>()
+  const editsByTurn = new Map<string, EditSummary>()
   const timedReplies = new Map<string, Item>()
   let lastReply: Item | undefined
   // An edit card may separate a reply and its time, even across the virtual window.
@@ -68,6 +70,7 @@ const records = computed(() => {
       }
     }
     if (item.type === 'turnTime') pairTime(item)
+    if (item.edits && item.turnId) editsByTurn.set(item.turnId, item.edits)
     if (isExecution(item)) {
       if (props.compact) continue
       if (!steps) {
@@ -84,9 +87,13 @@ const records = computed(() => {
     items.push(item)
   }
   if (props.s.pending) items.push(props.s.pending)
-  if (!props.s.active && props.s.editCard) items.push(props.s.editCard)
+  if (!props.s.active && props.s.editCard) {
+    const card = props.s.editCard
+    items.push(card)
+    if (card.edits && card.turnId) editsByTurn.set(card.turnId, card.edits)
+  }
   if (props.s.turnTime) pairTime(props.s.turnTime)
-  return { items, groups, replies, timedReplies }
+  return { items, groups, replies, timedReplies, editsByTurn }
 })
 function timedReply(item: Item) {
   return item.turnId ? records.value.timedReplies.get(item.turnId) : undefined
@@ -319,6 +326,8 @@ defineExpose({ toBottom })
           <Message
             v-else
             :item="row.item"
+            :cwd="s.cwd"
+            :reported="row.item.turnId ? records.editsByTurn.get(row.item.turnId) : undefined"
             :forking="forking || s.loading"
             :timed="timedReply(row.item) === row.item"
             :reply="

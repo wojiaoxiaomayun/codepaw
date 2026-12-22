@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 import type { Session } from './board'
 import { promptOnly, userImages } from './messageContent'
+import { pastePreview } from './pastes'
 
 const props = defineProps<{ s: Session }>()
 
@@ -12,7 +13,9 @@ const question = computed(() => {
   if (!item && props.s.visibility === 'background' && !props.s.threadId) {
     const draft = props.s.draft
     return {
-      text: '草稿 · ' + (draft.text.trim() || draft.files[0]?.name || '').slice(0, 120),
+      text:
+        '草稿 · ' +
+        (pastePreview(draft.text, draft.pastes).trim() || draft.files[0]?.name || '').slice(0, 120),
       image: undefined,
     }
   }

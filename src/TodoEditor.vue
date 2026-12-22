@@ -113,7 +113,7 @@ async function submit() {
     emit('saved')
     if (!props.item) {
       await nextTick()
-      root.value?.querySelector('textarea')?.focus()
+      root.value?.querySelector<HTMLElement>('textarea, .ProseMirror')?.focus()
     }
   } catch (e) {
     toast(message(e))
@@ -130,7 +130,7 @@ onMounted(async () => {
     await nextTick()
     root.value?.scrollIntoView({ block: 'nearest' })
     if (props.execute) chooseProject()
-    else root.value?.querySelector('textarea')?.focus()
+    else root.value?.querySelector<HTMLElement>('textarea, .ProseMirror')?.focus()
   } catch (e) {
     toast(message(e))
     emit('cancel')

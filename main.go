@@ -16,6 +16,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/egoist/mygo"
 )
@@ -178,6 +179,30 @@ func projectEntries(cwd string) (string, error) {
 	return string(data), err
 }
 
+// Keep only display metadata for pasted spans. Offsets from the JSON request
+// count UTF-8 bytes and must fall on character boundaries.
+func steerPastes(text string, raw any) []object {
+	elements, _ := raw.([]any)
+	var clean []object
+	last := 0
+	for _, value := range elements {
+		element, _ := value.(object)
+		label, _ := element["placeholder"].(string)
+		span, _ := element["byteRange"].(object)
+		start, hasStart := span["start"].(float64)
+		end, hasEnd := span["end"].(float64)
+		a, b := int(start), int(end)
+		if !strings.HasPrefix(label, "[已粘贴文本 · ") || !hasStart || !hasEnd ||
+			float64(a) != start || float64(b) != end || a < last || b <= a || b > len(text) ||
+			!utf8.RuneStart(text[a]) || (b < len(text) && !utf8.RuneStart(text[b])) {
+			continue
+		}
+		clean = append(clean, object{"placeholder": label, "byteRange": object{"start": a, "end": b}})
+		last = b
+	}
+	return clean
+}
+
 // Steering adds input to an existing turn. It cannot change permissions,
 // select a new model, grant thread references or load arbitrary image paths.
 func steerParams(params object) (object, error) {
@@ -196,7 +221,11 @@ func steerParams(params object) (object, error) {
 			if strings.TrimSpace(text) == "" {
 				return nil, errors.New("请输入回复内容")
 			}
-			parts = append(parts, object{"type": "text", "text": text})
+			clean := object{"type": "text", "text": text}
+			if elements := steerPastes(text, part["text_elements"]); len(elements) > 0 {
+				clean["text_elements"] = elements
+			}
+			parts = append(parts, clean)
 		case "image":
 			url, _ := part["url"].(string)
 			header, data, _ := strings.Cut(url, ",")

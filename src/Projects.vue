@@ -52,14 +52,14 @@ import EditorIcon from './EditorIcon.vue'
 import { incomplete } from './todos'
 import { openInEditor, savedEditors, type ProjectEditor } from './editors'
 
-const emit = defineEmits<{ create: [path: string]; terminal: [path: string]; editors: [] }>()
+const emit = defineEmits<{ create: [path: string]; terminal: [path: string, session?: string]; editors: [] }>()
 const editor = ref<InstanceType<typeof GroupEditor>>()
 const query = ref('')
 const filter = computed(() => normalize(query.value.trim()))
 const moveButton = ref<HTMLButtonElement>()
 const groupMenu = ref<HTMLDivElement>()
 const projectList = ref<HTMLDivElement>()
-const sessionMenu = ref(false)
+const sessionMenu = ref<string>()
 const dragging = ref(''),
   over = ref('')
 const menu = ref<HTMLDivElement>(),
@@ -154,8 +154,8 @@ function drop(e: DragEvent, section: ProjectGroup) {
   }
   end()
 }
-function openSessionMenu(e: MouseEvent, path: string) {
-  void actions(e, undefined, path, true)
+function openSessionMenu(e: MouseEvent, path: string, session: string) {
+  void actions(e, undefined, path, session)
 }
 let menuTrigger: HTMLElement | undefined
 // Scroll events from revealing the trigger can arrive after its menu opens.
@@ -167,7 +167,7 @@ function listScrolled() {
 function menuScrolled() {
   if (menu.value?.scrollTop !== menuScroll) closeGroups()
 }
-async function actions(e: MouseEvent, group?: ProjectGroup, path = '', session = false) {
+async function actions(e: MouseEvent, group?: ProjectGroup, path = '', session?: string) {
   if (!menu.value) return
   const trigger = e.currentTarget as HTMLElement
   if (e.type === 'click' && menuTrigger === trigger && menu.value.matches(':popover-open')) {
@@ -240,7 +240,7 @@ function openFolder() {
 }
 function openTerminal() {
   menu.value?.hidePopover()
-  emit('terminal', menuProject.value)
+  emit('terminal', menuProject.value, sessionMenu.value)
 }
 function openProjectView(target: 'git' | 'todos') {
   menu.value?.hidePopover()
@@ -400,7 +400,7 @@ defineExpose({ reveal, edit, openSessionMenu })
     <div
       id="project-menu"
       ref="menu"
-      class="project-menu scroll"
+      class="project-menu menu-list scroll"
       popover="auto"
       @keydown.stop="keys"
       @scroll="menuScrolled"
@@ -442,7 +442,7 @@ defineExpose({ reveal, edit, openSessionMenu })
           <div
             id="move-submenu"
             ref="groupMenu"
-            class="move-submenu scroll"
+            class="move-submenu menu-list scroll"
             popover="auto"
             role="menu"
             aria-label="目标分组"
