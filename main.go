@@ -23,6 +23,27 @@ import (
 
 const displayName = "CodePaw"
 
+// Keep the WebView2 profile and application preferences independent of the
+// installation directory. Only these two locations may be opened from Settings.
+func dataFolder(kind string) (string, error) {
+	switch kind {
+	case "workspace":
+		return mygo.App.Path(mygo.PathCache)
+	case "config":
+		return mygo.App.Path(mygo.PathUserData)
+	default:
+		return "", errors.New("未知的数据目录")
+	}
+}
+
+func (b *Board) OpenDataFolder(kind string) error {
+	dir, err := dataFolder(kind)
+	if err != nil {
+		return err
+	}
+	return mygo.Shell.OpenPath(dir)
+}
+
 //go:embed all:dist
 var web embed.FS
 var updates = mygo.NewEvent[string]("codex")
@@ -429,6 +450,7 @@ func main() {
 	}
 	board := &Board{images: imageFiles{FS: assets}}
 	board.updater.init()
+	syncInstallVersion(board.updater.exe)
 	mygo.SetFrontend(&board.images)
 	mygo.Bind(board)
 	mygo.App.WhenReady(func() {

@@ -31,23 +31,31 @@ jobs:
         with:
           go-version-file: go.mod
       - run: npm ci
-      - run: npm run desktop
+      - run: npm run installer
       - run: go test ./...
       - name: Check Windows version and update manifest
         shell: pwsh
         run: |
           $manifest = Get-Content -Raw build/CodePaw-windows-amd64.json | ConvertFrom-Json
+          $setup = Get-Item build/CodePaw-Setup.exe
+          if ($setup.VersionInfo.ProductVersion -ne $manifest.version) {
+            throw 'Installer version does not match the update manifest'
+          }
           $exe = Get-Item build/CodePaw.exe
           if ($exe.VersionInfo.ProductVersion -ne $manifest.version -or
               $exe.Length -ne $manifest.size -or
               (Get-FileHash $exe.FullName -Algorithm SHA256).Hash -ne $manifest.sha256) {
             throw 'Executable does not match the update manifest'
           }
+      - name: Check installation, update and uninstall
+        shell: pwsh
+        run: ./tools/test-installer.ps1
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: CodePaw-windows-amd64
           if-no-files-found: error
           path: |
+            build/CodePaw-Setup.exe
             build/CodePaw.exe
             build/CodePaw-windows-amd64.json
 
@@ -62,10 +70,11 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: CodePaw-windows-amd64
-      - name: Publish Windows portable release
+      - name: Publish Windows installer and update files
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" CodePaw.exe CodePaw-windows-amd64.json \
+          gh release create "$GITHUB_REF_NAME" CodePaw-Setup.exe CodePaw.exe CodePaw-windows-amd64.json \
             --repo "$GITHUB_REPOSITORY" --verify-tag \
-            --title "CodePaw $GITHUB_REF_NAME" --generate-notes
+            --title "CodePaw $GITHUB_REF_NAME" --generate-notes \
+            --notes "Windows x64 请下载 [CodePaw-Setup.exe](https://github.com/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME/CodePaw-Setup.exe)。另外两个文件用于应用内自动更新。卸载和重装会保留当前用户的数据。"

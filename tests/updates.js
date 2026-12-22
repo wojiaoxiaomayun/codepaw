@@ -7,6 +7,7 @@ async (page) => {
   await page.addInitScript(() => {
     window.checks = 0
     window.downloads = []
+    window.dataFolders = []
     window.mygo = {
       platform: 'win32',
       on: () => () => {},
@@ -22,6 +23,7 @@ async (page) => {
         }
         if (method === 'Board.RestartForUpdate') throw Error('请先关闭内置终端')
         if (method === 'Board.OpenReleases') window.opened = true
+        if (method === 'Board.OpenDataFolder') window.dataFolders.push(arg)
         if (method === 'Board.Projects') return []
         if (arg === 'account/rateLimits/read') return '{"rateLimits":{}}'
         if (method === 'Board.Request') return '{"data":[]}'
@@ -42,7 +44,10 @@ async (page) => {
   await dialog.getByText('已是最新版本').waitFor()
   check(await dialog.locator('.version-info strong').innerText() === 'CodePaw', 'wrong product name')
   check(await auto.isChecked() && await page.evaluate(() => window.checks === 1), 'startup check')
-  check(await dialog.getByText(/Windows x64 便携版/).innerText().then(async s => s.includes(await version.innerText())), 'versions disagree')
+  check(await dialog.getByText(/Windows x64/).innerText().then(async s => s.includes(await version.innerText())), 'versions disagree')
+  await button('工作区目录').click()
+  await button('配置目录').click()
+  check(await page.evaluate(() => window.dataFolders.join(',') === 'workspace,config'), 'wrong data folders')
   await button('GitHub 发布页').click()
   check(await page.evaluate(() => window.opened), 'open GitHub')
   await auto.uncheck()

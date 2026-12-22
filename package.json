@@ -1,13 +1,14 @@
 {
   "name": "codepaw",
   "private": true,
-  "version": "0.2.0",
+  "version": "0.2.1",
   "type": "module",
   "scripts": {
     "dev": "vite --host 127.0.0.1",
     "check": "vue-tsc --noEmit",
     "build": "npm run check && vite build && node tools/icon/render.mjs && go run ./tools/icon -themes",
     "icon": "go run ./tools/icon",
+    "installer": "npm run desktop && node tools/installer.mjs",
     "desktop": "npm run icon && npm run build && go build -trimpath -ldflags \"-H windowsgui -s -w\" -o build/CodePaw.exe . && node tools/release.mjs"
   },
   "dependencies": {

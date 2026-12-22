@@ -4,9 +4,24 @@ Windows 多会话桌面面板。MyGo 承载 Vue 3 界面，Go 后端通过标准
 
 ## 开始使用
 
-从 [GitHub Releases 下载 Windows x64 便携版](https://github.com/wojiaoxiaomayun/codepaw/releases/latest/download/CodePaw.exe)，将 `CodePaw.exe` 保存到有写入权限的文件夹后双击运行，无需安装。需要 WebView2 以及已安装和登录的 Codex。左下角的“已连接”代表本地服务连接正常，模型调用仍取决于本机账号和配置。
+从 [GitHub Releases](https://github.com/wojiaoxiaomayun/codepaw/releases/latest) 下载 Windows x64 安装包 `CodePaw-Setup.exe`。默认安装到 `%LOCALAPPDATA%\Programs\CodePaw`，也可选择其他可写目录。安装完成后可从开始菜单打开，或在安装向导中勾选「创建桌面快捷方式」。需要 WebView2 以及已安装和登录的 Codex。左下角的“已连接”代表本地服务连接正常，模型调用仍取决于本机账号和配置。
+
+从 v0.2.0 单文件版切换时，先从托盘退出旧程序，再运行安装包。同一个 Windows 用户会继续使用原有数据。旧快捷方式如果仍指向旧程序，可在安装后重新创建。应用内更新只替换程序文件，首次注册到 Windows 的「已安装的应用」需要运行一次安装包。
 
 从 v0.2.0 起，CodePaw 使用独立的数据目录和更新地址。v0.1.x 用户请先结束任务、关闭终端并从托盘退出旧版，再手动下载并运行新版。新版不会导入或删除旧版的设置、项目分组、待办和草稿。需要查看旧数据时，请保留原程序和数据目录。
+
+### 数据与卸载
+
+程序与用户数据分开保存。可在「设置 → 关于与更新」打开以下两个目录。
+
+| 目录 | 内容 |
+| --- | --- |
+| 工作区目录 `%LOCALAPPDATA%\CodePaw` | WebView2 的项目列表、分组、主题、设置、待办、工作区、草稿和附件数据，以及图标缓存 |
+| 配置目录 `%APPDATA%\CodePaw` | 外部编辑器配置、窗口状态等 |
+
+在 Windows「设置 → 应用 → 已安装的应用」中卸载 CodePaw 会保留这两个目录。同一用户重新安装到其他位置后可以继续使用。需要备份时先从托盘退出再复制两个目录。项目源文件和通过路径引用的文件仍在原位置，Codex 登录与会话历史由本机 Codex 管理。
+
+### 会话面板
 
 窗口操作与面板共用一条顶栏。拖动顶部空白处或左上角的 CodePaw 标志可以移动窗口，双击可以最大化或还原。最小化、最大化和关闭按钮在右上角。
 
@@ -74,7 +89,7 @@ Ctrl + N 新建，Ctrl + K 查历史，Ctrl + B 折叠侧栏。
 ### 关于与更新
 
 - 点击左上角的版本号即可查看当前版本。默认启动时和每隔 6 小时检查 [GitHub 正式版](https://github.com/wojiaoxiaomayun/codepaw/releases)。关闭「自动更新」并保存后，仍可手动点击「检查更新」和「下载更新」。
-- 自动更新会下载新版便携 EXE，核对文件大小、SHA-256 和 Windows x64 格式，备份旧程序后原位替换。不会自动退出或打断会话。设置齿轮出现提示点后，可点「立即重启」或下次启动时使用新版。运行中的任务、待处理队列和终端会阻止立即重启。
+- 自动更新会下载新版程序，核对文件大小、SHA-256 和 Windows x64 格式，备份旧程序后原位替换。不会自动退出或打断会话。设置齿轮出现提示点后，可点「立即重启」或下次启动时使用新版。运行中的任务、待处理队列和终端会阻止立即重启。
 - 关闭窗口默认收起到托盘。需要手动重启时，先结束任务并关闭终端，从托盘退出应用后再打开。要回退时，退出应用，将同目录的 `CodePaw.exe.codepaw.bak` 恢复为原文件名，并关闭自动更新。重命名过 EXE 时备份名也会相应变化。
 - 更新通过系统网络环境访问 GitHub，不使用面板中仅供 Codex 的代理。网络或目录权限有问题时，可从发布页手动下载。旧版没有更新入口时需要先手动换成支持更新的版本。
 
@@ -203,16 +218,16 @@ Ctrl + N 新建，Ctrl + K 查历史，Ctrl + B 折叠侧栏。
 
 ```powershell
 npm ci
-npm run desktop
+npm run installer
 ```
 
-`npm run desktop` 会生成图标、检查 TypeScript、构建界面，在 `build` 中生成 `CodePaw.exe` 和更新清单 `CodePaw-windows-amd64.json`。MyGo 依赖见 `go.mod`。`npm run dev` 只提供浏览器界面预览，没有桌面 IPC。
+`npm run installer` 会先执行 `npm run desktop`，生成图标、检查 TypeScript、构建界面和主程序，再用 NSIS 打包。首次打包会下载并校验固定版本的 NSIS，构建机需有 Windows 自带的 `curl.exe` 和 `tar.exe`。安装包为 `build/CodePaw-Setup.exe`，同目录的 `CodePaw.exe` 和 `CodePaw-windows-amd64.json` 供自动更新使用。`npm run dev` 只提供浏览器界面预览，没有桌面 IPC。
 
 抱云猫原图位于 `tools/icon/kitten.png`。替换原图后先运行 `npm run icon`，生成 `public/codepaw.png`、含 10 种尺寸的 `build/CodePaw.ico` 和 Windows 嵌入资源。侧栏与桌面图标共用 `src/codepaw.svg` 的光晕和 `src/accents.json` 的色板。`npm run build` 在 `dist/icons` 中生成各主题的深浅两套 PNG 和多尺寸 ICO。面板会将快捷方式使用的图标缓存在 `%LOCALAPPDATA%\CodePaw\Icons`。
 
 ## GitHub 构建和发布
 
-[Windows 工作流](https://github.com/wojiaoxiaomayun/codepaw/actions/workflows/windows.yml) 在向 `main` 推送、提交合并请求或手动触发时构建并运行 Go 测试。通过后可下载构建产物。只有推送与 `package.json` 完全匹配的 `v主版本.次版本.修订号` 标签才会发布正式版。程序从最新 Release 获取清单，再按清单版本下载对应标签下的 EXE。
+[Windows 工作流](https://github.com/wojiaoxiaomayun/codepaw/actions/workflows/windows.yml) 在向 `main` 推送、提交合并请求或手动触发时构建并运行 Go 测试，再验证安装、覆盖升级、卸载和换目录重装时的数据保留。通过后可下载构建产物。只有推送与 `package.json` 完全匹配的 `v主版本.次版本.修订号` 标签才会发布正式版。程序从最新 Release 获取清单，再按清单版本下载对应标签下的 EXE。
 
 发布下一版时，在干净的 `main` 分支上运行以下命令。按版本变化选择 `patch`、`minor` 或 `major`。第一条命令会更新版本和锁文件、创建提交及本地标签。确认主分支构建成功后推送标签。
 

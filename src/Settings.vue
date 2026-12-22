@@ -8,6 +8,7 @@ import {
   Cpu,
   Download,
   ExternalLink,
+  FolderOpen,
   Globe,
   Info,
   LoaderCircle,
@@ -95,6 +96,14 @@ async function openReleases() {
     await call('Board.OpenReleases')
   } catch (e) {
     update.error = message(e)
+  }
+}
+
+async function openDataFolder(kind: 'workspace' | 'config') {
+  try {
+    await call('Board.OpenDataFolder', kind)
+  } catch (e) {
+    toast(message(e))
   }
 }
 
@@ -328,7 +337,7 @@ async function save() {
           <img src="/codepaw.png" width="44" height="44" alt="" />
           <div>
             <strong>{{ appName }}</strong>
-            <p class="subtle">v{{ appVersion }} · Windows x64 便携版</p>
+            <p class="subtle">v{{ appVersion }} · Windows x64</p>
           </div>
           <button v-if="canUpdate" class="plain ml" :title="releasesUrl" @click="openReleases">
             GitHub 发布页 <ExternalLink :size="13" />
@@ -371,6 +380,18 @@ async function save() {
         <p v-else class="scope">请在 Windows 桌面版中检查更新。</p>
         <p v-if="update.error" class="red" role="alert">{{ update.error }}</p>
         <p v-if="update.ready && dirty" class="scope">重启前请先保存或取消设置修改。</p>
+        <div v-if="canUpdate" class="row data-folders">
+          <div>
+            用户数据
+            <p>按 Windows 用户保存，卸载后保留。</p>
+          </div>
+          <button class="plain ml" title="项目、设置、工作区和待办" @click="openDataFolder('workspace')">
+            <FolderOpen :size="14" />工作区目录
+          </button>
+          <button class="plain" title="外部编辑器配置和窗口状态" @click="openDataFolder('config')">
+            <FolderOpen :size="14" />配置目录
+          </button>
+        </div>
       </div>
 
       <p v-if="error" role="alert" class="red save-error">{{ error }}</p>
@@ -461,6 +482,7 @@ h4 {
 .scope {
   margin-bottom: 19px;
 }
+.data-folders,
 .version-info,
 .update-actions {
   flex-wrap: wrap;
@@ -474,14 +496,19 @@ h4 {
 .version-info strong {
   font-size: 15px;
 }
+.data-folders p,
 .version-info p {
   color: var(--muted);
   font-size: 12px;
   margin-top: 3px;
 }
+.data-folders,
 .update-actions {
   border-top: 1px solid var(--border);
   color: var(--normal);
+}
+.data-folders {
+  padding-block: 12px 0;
 }
 [role='tab'] .dot {
   background: var(--accent);

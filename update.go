@@ -169,7 +169,7 @@ func (b *Board) InstallUpdate(ctx context.Context, expected string) error {
 		return errors.New("版本已变化，请重新检查更新")
 	}
 	if u.original == nil {
-		return errors.New("仅支持 Windows x64 便携版原地更新")
+		return errors.New("仅支持 Windows x64 版本原地更新")
 	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
@@ -181,7 +181,7 @@ func (b *Board) InstallUpdate(ctx context.Context, expected string) error {
 	defer body.Close()
 	f, err := os.CreateTemp(filepath.Dir(u.exe), ".codepaw-update-*.tmp")
 	if err != nil {
-		return errors.New("无法写入程序目录，请将 EXE 移到可写目录后重试")
+		return errors.New("无法写入安装目录，请从 GitHub 发布页下载 CodePaw-Setup.exe 并覆盖安装")
 	}
 	defer os.Remove(f.Name())
 	if err := verifyDownload(f, body, m); err != nil {
