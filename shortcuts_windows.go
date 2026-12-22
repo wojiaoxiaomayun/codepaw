@@ -76,7 +76,22 @@ func initShell() error {
 	return err
 }
 
+// Shell links expand DOS 8.3 names (e.g. RUNNER~1) when saving a target.
+// Expand only our own paths, never resolve arbitrary targets found on the desktop.
+func longShellPath(path string) string {
+	if !strings.Contains(path, "~") {
+		return path
+	}
+	buf := make([]uint16, 32768)
+	n, err := windows.GetLongPathName(windows.StringToUTF16Ptr(path), &buf[0], uint32(len(buf)))
+	if err != nil || n == 0 || n >= uint32(len(buf)) {
+		return path
+	}
+	return windows.UTF16ToString(buf[:n])
+}
+
 func syncLinks(desktop, taskbar, exe, icon string, create bool) (bool, error) {
+	exe, icon = longShellPath(exe), longShellPath(icon)
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	if err := initShell(); err != nil {

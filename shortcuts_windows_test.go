@@ -70,6 +70,14 @@ func TestThemeShortcuts(t *testing.T) {
 		}
 	}
 	const getArguments, setArguments = 10, 11
+	sameFile := func(a, b string) bool {
+		t.Helper()
+		left, err := os.Stat(a)
+		mustOK(t, err)
+		right, err := os.Stat(b)
+		mustOK(t, err)
+		return os.SameFile(left, right)
+	}
 	check := func(path, want, args string) {
 		t.Helper()
 		link, err := newLink()
@@ -82,7 +90,7 @@ func TestThemeShortcuts(t *testing.T) {
 		mustOK(t, err)
 		buf := make([]uint16, 260)
 		mustOK(t, link.shell.call(getArguments, uintptr(unsafe.Pointer(&buf[0])), uintptr(len(buf))))
-		if target != exe || icon != want || index != 0 || windows.UTF16ToString(buf) != args {
+		if !sameFile(target, exe) || !sameFile(icon, want) || index != 0 || windows.UTF16ToString(buf) != args {
 			t.Fatalf("unexpected link %s: target=%q icon=%q,%d args=%q", path, target, icon, index, windows.UTF16ToString(buf))
 		}
 	}
