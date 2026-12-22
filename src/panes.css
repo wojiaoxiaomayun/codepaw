@@ -5,24 +5,30 @@
   min-height: 0;
   container-type: inline-size;
 }
-.group,
-.grid {
-  height: 100%;
+main:has(.terminal-panel.expanded) .workspace {
+  --pane-min-height: 265px;
+}
+.workspace:not(.grouped) .group {
+  display: contents;
 }
 .grid {
+  --grid-gap: 12px;
   display: grid;
-  gap: 12px;
+  gap: var(--grid-gap);
   grid-template-columns: repeat(var(--cols), minmax(0, 1fr));
-  grid-template-rows: repeat(var(--rows), minmax(var(--min), 1fr));
+  grid-template-rows: repeat(var(--rows), minmax(0, 1fr));
+  /* Size each row for a two-row view, then let the workspace scroll. */
+  --row-height: max(var(--pane-min-height, 0px), (100% - var(--grid-gap)) / 2);
+  height: max(100%, (var(--row-height) + var(--grid-gap)) * var(--rows) - var(--grid-gap));
 }
 .grid.trio .pane:first-child {
   grid-row: span 2;
 }
 .grouped .group {
-  height: auto;
   margin-bottom: 18px;
 }
 .grouped .grid {
+  grid-template-rows: repeat(var(--rows), minmax(310px, 1fr));
   height: calc(var(--rows) * 49vh);
 }
 .grouped .grid:has(.pane:only-child) {
@@ -161,6 +167,9 @@
   inset: 0;
   overscroll-behavior: contain;
   overflow-anchor: none;
+}
+.stream:has(.mini) {
+  overscroll-behavior: auto;
 }
 .flow {
   position: relative;
@@ -832,9 +841,11 @@
     padding-right: calc(var(--controls) + 14px);
     gap: 8px;
   }
-  .actions,
-  .grid {
+  .actions {
     gap: 8px;
+  }
+  .grid {
+    --grid-gap: 8px;
   }
   .workspace {
     padding: 9px;

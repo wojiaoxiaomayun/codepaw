@@ -157,7 +157,6 @@ function grid(n: number) {
   return {
     '--cols': cols,
     '--rows': Math.ceil(n / cols),
-    '--min': Math.ceil(n / cols) > 2 || groupedByProject.value ? '310px' : '0px',
   }
 }
 function selectProject(path: string) {

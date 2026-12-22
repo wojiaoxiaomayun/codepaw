@@ -514,9 +514,6 @@ main {
     'content previews'
     'terminal terminal';
 }
-main:has(.terminal-panel.expanded) .workspace .grid {
-  grid-template-rows: repeat(var(--rows), minmax(max(265px, var(--min)), 1fr));
-}
 main > .topbar {
   grid-area: toolbar;
 }

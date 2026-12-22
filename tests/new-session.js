@@ -89,6 +89,27 @@ async (page) => {
   await page.locator('.actions').getByTitle('新建会话').click()
   check(await page.locator('.pane').count() === 2 && !await menu.count(), 'collapsed new session')
   check(await page.locator('.pane').last().locator('.folder-control').isVisible(), 'second project picker missing')
+
+  await page.setViewportSize({width:1390, height:905})
+  await page.keyboard.press('Control+b')
+  const workspace = page.locator('.workspace')
+  const panes = workspace.locator('.pane')
+  for (let i = 2; i < 6; i++) await page.locator('.new').click()
+  const six = await panes.last().boundingBox()
+  check(await workspace.evaluate(w => w.scrollHeight === w.clientHeight), 'six panes should fit in two rows')
+  await page.locator('.new').click()
+  check(await panes.evaluateAll((items, height) =>
+    items.length === 7 && items.every(p => Math.abs(p.getBoundingClientRect().height - height) < 1),
+    six.height,
+  ), 'adding a seventh pane changed the two-row height')
+  await workspace.evaluate(w => { w.scrollTop = 0 })
+  await panes.nth(1).locator('.mini img').hover()
+  await page.mouse.wheel(0, 1000)
+  await page.waitForFunction(() => {
+    const w = document.querySelector('.workspace')
+    const last = w.querySelector('.pane:last-child').getBoundingClientRect()
+    return w.scrollTop > 0 && last.bottom <= w.getBoundingClientRect().bottom
+  })
   check(!errors.length, errors.join(', '))
   return 'Unassigned pane, restore, project switching, real draft submission and collapsed new session passed'
 }
