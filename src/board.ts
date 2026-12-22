@@ -12,6 +12,8 @@ import { call, isMyGo, on } from 'mygo-runtime'
 import { libraryPaths, normalize, owners, projectGroups, ungrouped, type ProjectGroup } from './groups'
 export { normalize } from './groups'
 
+export const appName = 'CodePaw'
+
 export type Model = {
   model: string
   displayName: string
@@ -1140,7 +1142,7 @@ export async function connect() {
   }
   offline.value = ''
   try {
-    if (!isMyGo()) throw new Error('请在 Codex Board 桌面应用中连接本机 Codex')
+    if (!isMyGo()) throw new Error(`请在 ${appName} 桌面应用中连接本机 Codex`)
     // Git and Todos can use local folders while the model service is offline.
     local.value = (await call<string[]>('Board.Projects').catch(() => [])) || []
     await call('Board.Connect', proxyMode, proxyAddress)

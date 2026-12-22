@@ -67,8 +67,8 @@ func main() {
 	v := version.FromPackage(data)
 	number := [4]uint16{v[0], v[1], v[2], 0}
 	info := winver.Info{FileVersion: number, ProductVersion: number}
-	info.Set(0, winver.ProductName, "Codex Board")
-	info.Set(0, winver.FileDescription, "Codex Board")
+	info.Set(0, winver.ProductName, "CodePaw")
+	info.Set(0, winver.FileDescription, "CodePaw")
 	info.Set(0, winver.FileVersion, v.String())
 	info.Set(0, winver.ProductVersion, v.String())
 	res.SetVersionInfo(info)

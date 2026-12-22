@@ -21,6 +21,8 @@ import (
 	"github.com/egoist/mygo"
 )
 
+const displayName = "CodePaw"
+
 //go:embed all:dist
 var web embed.FS
 var updates = mygo.NewEvent[string]("codex")
@@ -378,7 +380,7 @@ func (b *Board) Notify(id, status, title string) error {
 		return errors.New("未知的通知类型")
 	}
 	return mygo.NewNotification(mygo.NotificationOptions{
-		ID: id, Title: "Codex Board · " + status, Body: title,
+		ID: id, Title: displayName + " · " + status, Body: title,
 	}).Show()
 }
 
@@ -417,6 +419,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	// MyGo uses this stable name for the WebView2 profile and single-instance lock.
 	mygo.App.SetName("Codex Board")
 	mygo.App.SetVersion(appVersion.String())
 	// Opening the shortcut while the board is in the tray should bring back
@@ -430,7 +433,7 @@ func main() {
 	mygo.Bind(board)
 	mygo.App.WhenReady(func() {
 		w := mygo.NewWindow(mygo.WindowOptions{
-			Title: "Codex Board", URL: "/", StateKey: "board",
+			Title: displayName, URL: "/", StateKey: "board",
 			Width: 1390, Height: 905, MinWidth: 820, MinHeight: 590,
 			TitleBarStyle: mygo.TitleBarHidden, TitleBarHeight: 56,
 			HideWindowButtons: runtime.GOOS == "windows",
@@ -463,7 +466,11 @@ func main() {
 				if terminals > 0 {
 					detail += fmt.Sprintf("还会关闭 %d 个终端及其中的进程。", terminals)
 				}
-				resp, err := mygo.Dialog.Message(mygo.MessageOptions{Parent: w, Title: "Codex Board", Type: mygo.MessageWarning, Message: "确认退出 Codex Board？", Detail: detail, Buttons: []string{"留在面板", "退出应用"}, CancelButton: 0})
+				resp, err := mygo.Dialog.Message(mygo.MessageOptions{
+					Parent: w, Title: displayName, Type: mygo.MessageWarning,
+					Message: "确认退出 " + displayName + "？", Detail: detail,
+					Buttons: []string{"留在面板", "退出应用"}, CancelButton: 0,
+				})
 				if err != nil || resp.Button != 1 {
 					e.PreventDefault()
 				}

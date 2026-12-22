@@ -18,7 +18,7 @@ import {
   SlidersHorizontal,
   X,
 } from 'lucide-vue-next'
-import { defaultsWarning, message, proxyBusy, toast } from './board'
+import { appName, defaultsWarning, message, proxyBusy, toast } from './board'
 import {
   accents,
   factoryDefaults,
@@ -262,7 +262,7 @@ async function save() {
             v-else
             class="plain ml accent"
             :disabled="desktop.busy"
-            title="使用已保存的主题色创建 Codex Board 快捷方式"
+            :title="`使用已保存的主题色创建 ${appName} 快捷方式`"
             @click="syncDesktop(light, true)"
           >
             {{ desktop.busy ? '正在同步桌面图标' : '创建桌面快捷方式' }}
@@ -327,7 +327,7 @@ async function save() {
         <div class="row version-info">
           <img src="/board.png" width="44" height="44" alt="" />
           <div>
-            <strong>Codex Board</strong>
+            <strong>{{ appName }}</strong>
             <p class="subtle">v{{ appVersion }} · Windows x64 便携版</p>
           </div>
           <button v-if="canUpdate" class="plain ml" :title="releasesUrl" @click="openReleases">

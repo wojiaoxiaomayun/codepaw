@@ -1,7 +1,7 @@
 import { call, isMyGo } from 'mygo-runtime'
 import { computed, onMounted, reactive, watch } from 'vue'
 import { version } from '../package.json'
-import { message, toast } from './board'
+import { appName, message, toast } from './board'
 import { savedSettings } from './defaults'
 
 export const appVersion = version
@@ -47,7 +47,7 @@ export async function installUpdate() {
   try {
     await call('Board.InstallUpdate', update.latest)
     update.ready = true
-    toast('Codex Board ' + updateHint.value)
+    toast(appName + ' ' + updateHint.value)
   } catch (e) {
     update.error = message(e)
   } finally {

@@ -247,7 +247,7 @@ onUnmounted(() => window.removeEventListener('keydown', key))
     <ResizableSidebar v-show="!collapsed">
       <div class="brand row">
         <span class="brand-mark" v-html="boardMark"></span>
-        <span>Codex <b>Board</b></span>
+        <span>Code<b>Paw</b></span>
         <button
           class="version ml"
           :class="{ lit: updateHint }"

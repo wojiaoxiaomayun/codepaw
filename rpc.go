@@ -87,7 +87,7 @@ func launch(cmd *exec.Cmd, emit func(string)) (*client, error) {
 	go c.read(out)
 	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
 	defer cancel()
-	_, err = c.call(ctx, "initialize", object{"clientInfo": object{"name": "codex_board", "title": "Codex Board", "version": appVersion.String()}})
+	_, err = c.call(ctx, "initialize", object{"clientInfo": object{"name": "codex_board", "title": displayName, "version": appVersion.String()}})
 	if err == nil {
 		err = c.write(object{"method": "initialized", "params": object{}})
 	}
