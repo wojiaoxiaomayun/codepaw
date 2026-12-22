@@ -88,7 +88,13 @@ async (page) => {
   const button=name=>git.getByRole('button',{name,exact:true})
   const input=git.getByLabel('提交说明')
   const refresh=()=>git.getByTitle('刷新变更').click()
+  const checkAlignment=async()=>{
+    const main=await primary.boundingBox()
+    const more=await git.locator('.more-actions').boundingBox()
+    check(main.y===more.y&&main.height===more.height,'Git split button edges misaligned')
+  }
   await primary.filter({hasText:'1↓'}).waitFor()
+  await checkAlignment()
   check((await primary.innerText()).includes('同步更改'),'sync label')
   check(await page.evaluate(()=>window.checks===1&&!window.writes.length),'unexpected auto writes')
   await page.screenshot({path:'build/git-sync.png'})
@@ -126,6 +132,7 @@ async (page) => {
   await button('保留双方').click()
   await page.setViewportSize({width:820,height:590})
   await page.screenshot({path:'build/git-conflict-small.png'})
+  await checkAlignment()
   for(const selector of ['.git-view','.git-changes','.conflict','.body','.commit-row']){
     check(await page.locator(selector).evaluate(el=>el.scrollWidth<=el.clientWidth+1),'overflow '+selector)
   }

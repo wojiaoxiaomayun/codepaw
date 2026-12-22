@@ -283,11 +283,12 @@ defineExpose({ activate, checkRemote })
 </template>
 <style scoped>
 .commit-row {
+  align-items: stretch;
   gap: 1px;
 }
 .commit-row button {
   padding: 7px;
-  min-height: 32px;
+  min-height: 34px;
 }
 .commit {
   flex: 1;
