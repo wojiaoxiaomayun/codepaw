@@ -69,6 +69,7 @@ import Settings from './Settings.vue'
 import Quota from './Quota.vue'
 import { accents, savedSettings, type Preferences } from './defaults'
 import { useThemeIcons } from './icons'
+import { appVersion, updateHint, useAutoUpdate } from './updates'
 import Projects from './Projects.vue'
 import { ungrouped } from './groups'
 import { projectOptions } from './projectOptions'
@@ -108,10 +109,17 @@ const grouped = ref(false),
   columns = ref(false),
   compact = ref(false)
 const settings = ref<Preferences>()
+const showUpdates = ref(false)
+useAutoUpdate()
 useThemeIcons(light, settings)
 const accent = computed(() => accents[settings.value?.accent ?? savedSettings.accent])
 function openSettings() {
+  showUpdates.value = !!updateHint.value
   settings.value = { ...savedSettings }
+}
+function openUpdates() {
+  openSettings()
+  showUpdates.value = true
 }
 const intro = ref({ ...sessionDefaults.value })
 watch(sessionDefaults, (next) => {
@@ -242,6 +250,14 @@ onUnmounted(() => window.removeEventListener('keydown', key))
       <div class="brand row">
         <span class="brand-mark" v-html="boardMark"></span>
         <span>Codex <b>Board</b></span>
+        <button
+          class="version ml"
+          :class="{ lit: updateHint }"
+          :title="updateHint || '关于与更新'"
+          @click="openUpdates"
+        >
+          v{{ appVersion }}
+        </button>
       </div>
       <ChoiceMenu
         v-if="!collapsed"
@@ -285,7 +301,13 @@ onUnmounted(() => window.removeEventListener('keydown', key))
           ><i class="dot" />{{ connected ? '已连接' : connecting ? '连接中' : '离线' }}</span
         >
         <Quota v-if="!collapsed" />
-        <button class="icon" aria-label="设置" title="设置  Ctrl + ," @click="openSettings">
+        <button
+          class="icon"
+          :class="{ 'update-dot': updateHint }"
+          aria-label="设置"
+          :title="updateHint || '设置  Ctrl + ,'"
+          @click="openSettings"
+        >
           <SettingsIcon />
         </button>
       </footer>
@@ -350,8 +372,9 @@ onUnmounted(() => window.removeEventListener('keydown', key))
           <button
             v-if="collapsed"
             class="icon"
+            :class="{ 'update-dot': updateHint }"
             aria-label="设置"
-            title="设置  Ctrl + ,"
+            :title="updateHint || '设置  Ctrl + ,'"
             @click="openSettings"
           >
             <SettingsIcon />
@@ -496,7 +519,13 @@ onUnmounted(() => window.removeEventListener('keydown', key))
       <TerminalPanel ref="terminalPanel" :cwd="terminalCwd" :light="light" />
     </main>
 
-    <Settings v-if="settings" v-model="settings" :light="light" @close="settings = undefined" />
+    <Settings
+      v-if="settings"
+      v-model="settings"
+      :light="light"
+      :show-updates="showUpdates"
+      @close="settings = undefined"
+    />
     <dialog ref="lightbox" class="lightbox" @click="lightbox?.close()" @close="preview = ''">
       <img v-if="preview" :src="preview" alt="附件预览" />
       <button class="icon" title="关闭预览"><X /></button>

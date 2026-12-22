@@ -1,10 +1,15 @@
 <script setup lang="ts">
-import { nextTick, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { call } from 'mygo-runtime'
 import {
   Bell,
   Check,
   Cpu,
+  Download,
+  ExternalLink,
   Globe,
+  Info,
+  LoaderCircle,
   Monitor,
   Palette,
   RotateCcw,
@@ -25,16 +30,30 @@ import {
 import { desktop, syncDesktop } from './icons'
 import SessionOptions from './SessionOptions.vue'
 import ProxySettings from './ProxySettings.vue'
+import {
+  appVersion,
+  canUpdate,
+  checkUpdate,
+  installUpdate,
+  releasesUrl,
+  restartForUpdate,
+  update,
+  updateHint,
+} from './updates'
 
 const emit = defineEmits<{ close: [] }>()
 const dialog = ref<HTMLDialogElement>()
-defineProps<{ light: boolean }>()
+const props = defineProps<{ light: boolean; showUpdates: boolean }>()
 const draft = defineModel<Preferences>({ required: true })
+const dirty = computed(() =>
+  (Object.keys(savedSettings) as (keyof Preferences)[]).some((k) => draft.value[k] !== savedSettings[k]),
+)
 const tabs = [
   { id: 'session', label: '模型与权限', icon: Cpu },
   { id: 'appearance', label: '外观', icon: Palette },
   { id: 'proxy', label: '网络代理', icon: Globe },
   { id: 'window', label: '窗口与通知', icon: Bell },
+  { id: 'updates', label: '关于与更新', icon: Info },
 ] as const
 const windowOptions = [
   {
@@ -53,7 +72,7 @@ const windowOptions = [
     hint: '任务完成、失败或等待处理时发送通知。',
   },
 ] as const
-const active = ref<(typeof tabs)[number]['id']>('session')
+const active = ref<(typeof tabs)[number]['id']>(props.showUpdates ? 'updates' : 'session')
 const proxy = ref<InstanceType<typeof ProxySettings>>()
 const error = ref('')
 onMounted(() => dialog.value?.showModal())
@@ -61,6 +80,14 @@ watch(
   () => [draft.value.proxyMode, draft.value.proxyAddress],
   () => (error.value = ''),
 )
+
+async function openReleases() {
+  try {
+    await call('Board.OpenReleases')
+  } catch (e) {
+    update.error = message(e)
+  }
+}
 
 function navigateTabs(event: KeyboardEvent) {
   const index = tabs.findIndex((tab) => tab.id === active.value)
@@ -133,6 +160,7 @@ function save() {
           >
             <component :is="tab.icon" :size="16" />
             {{ tab.label }}
+            <span v-if="tab.id === 'updates' && updateHint" class="dot accent ml"></span>
           </button>
         </div>
       </div>
@@ -247,6 +275,63 @@ function save() {
         </label>
       </div>
 
+      <div
+        v-show="active === 'updates'"
+        id="settings-updates"
+        class="panel scroll"
+        role="tabpanel"
+        aria-labelledby="tab-updates"
+      >
+        <h4>关于与更新</h4>
+        <div class="row version-info">
+          <img src="/board.png" width="44" height="44" alt="" />
+          <div>
+            <strong>Codex Board</strong>
+            <p class="subtle">v{{ appVersion }} · Windows x64 便携版</p>
+          </div>
+          <button v-if="canUpdate" class="plain ml" :title="releasesUrl" @click="openReleases">
+            GitHub 发布页 <ExternalLink :size="13" />
+          </button>
+        </div>
+        <label class="preference">
+          自动更新
+          <input
+            type="checkbox"
+            role="switch"
+            v-model="draft.autoUpdate"
+            aria-label="自动更新"
+            aria-describedby="update-hint"
+          />
+          <span id="update-hint">启动时和每隔 6 小时检查 GitHub，发现新版自动下载并校验，下次启动生效。</span>
+        </label>
+        <div v-if="canUpdate" class="row update-actions">
+          <span role="status">
+            {{
+              update.busy === 'checking'
+                ? '正在检查更新…'
+                : update.busy === 'downloading'
+                  ? '正在下载并校验 v' + update.latest + '…'
+                  : updateHint || (update.checked ? '已是最新版本' : '从 GitHub 获取最新正式版')
+            }}
+          </span>
+          <button v-if="update.busy" class="secondary ml" disabled>
+            <LoaderCircle class="spin" :size="14" />请稍候
+          </button>
+          <button v-else-if="update.ready" class="primary ml" :disabled="dirty" @click="restartForUpdate">
+            立即重启
+          </button>
+          <template v-else>
+            <button class="secondary ml" @click="checkUpdate()">检查更新</button>
+            <button v-if="update.latest" class="primary" @click="installUpdate">
+              <Download :size="14" />下载更新
+            </button>
+          </template>
+        </div>
+        <p v-else class="scope">请在 Windows 桌面版中检查更新。</p>
+        <p v-if="update.error" class="red" role="alert">{{ update.error }}</p>
+        <p v-if="update.ready && dirty" class="scope">重启前请先保存或取消设置修改。</p>
+      </div>
+
       <p v-if="error" role="alert" class="red save-error">{{ error }}</p>
       <div class="row dialog-actions">
         <button class="plain" @click="draft = factoryDefaults()"><RotateCcw :size="14" />全部恢复默认</button>
@@ -334,6 +419,31 @@ h4 {
 }
 .scope {
   margin-bottom: 19px;
+}
+.version-info,
+.update-actions {
+  flex-wrap: wrap;
+  font-size: 13px;
+  padding: 16px 0;
+}
+.version-info {
+  gap: 14px;
+  border-bottom: 1px solid var(--border);
+}
+.version-info strong {
+  font-size: 15px;
+}
+.version-info p {
+  color: var(--muted);
+  font-size: 12px;
+  margin-top: 3px;
+}
+.update-actions {
+  border-top: 1px solid var(--border);
+  color: var(--normal);
+}
+[role='tab'] .dot {
+  background: var(--accent);
 }
 :deep(.form-row) {
   padding: 10px 0;

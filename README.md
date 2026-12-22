@@ -4,7 +4,7 @@ Windows 多会话桌面面板。MyGo 承载 Vue 3 界面，Go 后端通过标准
 
 ## 开始使用
 
-在资源管理器中双击 `build/CodexBoard.exe`。需要 Windows x64、WebView2 以及已安装和登录的 Codex。左下角的“已连接”代表本地服务连接正常，模型调用仍取决于本机账号和配置。
+从 [GitHub Releases 下载 Windows x64 便携版](https://github.com/wojiaoxiaomayun/codex-board/releases/latest/download/CodexBoard.exe)，将 `CodexBoard.exe` 保存到有写入权限的文件夹后双击运行，无需安装。需要 WebView2 以及已安装和登录的 Codex。左下角的“已连接”代表本地服务连接正常，模型调用仍取决于本机账号和配置。
 
 窗口操作与面板共用一条顶栏。拖动顶部空白处或左上角的 Codex Board 标志可以移动窗口，双击可以最大化或还原。最小化、最大化和关闭按钮在右上角。
 
@@ -58,9 +58,16 @@ Ctrl + N 新建，Ctrl + K 查历史，Ctrl + B 折叠侧栏。
 
 ## 设置
 
-点击左下角齿轮或按 `Ctrl + ,` 打开设置。侧栏收起时，齿轮在右上角。左侧可切换「模型与权限」「外观」「网络代理」「窗口与通知」。切换分类会保留修改，点「保存设置」一起保存到本机。取消或按 Esc 可放弃本次修改。
+点击左下角齿轮或按 `Ctrl + ,` 打开设置。侧栏收起时，齿轮在右上角。左侧可切换「模型与权限」「外观」「网络代理」「窗口与通知」「关于与更新」。切换分类会保留修改，点「保存设置」一起保存到本机。取消或按 Esc 可放弃本次修改。
 
-「全部恢复默认」会重置四个分类的选项，点「保存设置」后生效。
+「全部恢复默认」会重置所有分类的选项，点「保存设置」后生效。
+
+### 关于与更新
+
+- 点击左上角的版本号即可查看当前版本。默认启动时和每隔 6 小时检查 [GitHub 正式版](https://github.com/wojiaoxiaomayun/codex-board/releases)。关闭「自动更新」并保存后，仍可手动点击「检查更新」和「下载更新」。
+- 自动更新会下载新版便携 EXE，核对文件大小、SHA-256 和 Windows x64 格式，备份旧程序后原位替换。不会自动退出或打断会话。设置齿轮出现提示点后，可点「立即重启」或下次启动时使用新版。运行中的任务、待处理队列和终端会阻止立即重启。
+- 关闭窗口默认收起到托盘。需要手动重启时，先结束任务并关闭终端，从托盘退出应用后再打开。要回退时，退出应用，将同目录的 `CodexBoard.exe.codex-board.bak` 恢复为原文件名，并关闭自动更新。重命名过 EXE 时备份名也会相应变化。
+- 更新通过系统网络环境访问 GitHub，不使用面板中仅供 Codex 的代理。网络或目录权限有问题时，可从发布页手动下载。旧版没有更新入口时需要先手动换成支持更新的版本。
 
 ### 外观
 
@@ -172,9 +179,22 @@ npm ci
 npm run desktop
 ```
 
-`npm run desktop` 会生成图标、检查 TypeScript、构建界面并打包 Windows 可执行文件。MyGo 依赖见 `go.mod`。`npm run dev` 只提供浏览器界面预览，没有桌面 IPC。
+`npm run desktop` 会生成图标、检查 TypeScript、构建界面，在 `build` 中生成 `CodexBoard.exe` 和更新清单 `CodexBoard-windows-amd64.json`。MyGo 依赖见 `go.mod`。`npm run dev` 只提供浏览器界面预览，没有桌面 IPC。
 
 图标源文件是 `src/board.svg`，颜色来自 `src/accents.json`。`npm run build` 在 `dist/icons` 中生成各主题的深浅两套 PNG 和多尺寸 ICO。面板会将快捷方式使用的图标缓存在 `%LOCALAPPDATA%\Codex Board\Icons`。单独运行 `npm run icon` 可重新生成 `public/board.png`、含 10 种尺寸的 `build/CodexBoard.ico` 和 Windows 嵌入资源。
+
+## GitHub 构建和发布
+
+[Windows 工作流](https://github.com/wojiaoxiaomayun/codex-board/actions/workflows/windows.yml) 在向 `main` 推送、提交合并请求或手动触发时构建并运行 Go 测试。通过后可下载构建产物。只有推送与 `package.json` 完全匹配的 `v主版本.次版本.修订号` 标签才会发布正式版。程序从最新 Release 获取清单，再按清单版本下载对应标签下的 EXE。
+
+发布下一版时，在干净的 `main` 分支上运行以下命令。按版本变化选择 `patch`、`minor` 或 `major`。第一条命令会更新版本和锁文件、创建提交及本地标签。确认主分支构建成功后推送标签。
+
+```powershell
+npm version patch
+git push origin main
+$version = (Get-Content -Raw package.json | ConvertFrom-Json).version
+git push origin "v$version"
+```
 
 ## 验证
 
@@ -248,6 +268,9 @@ playwright-cli -s=cbvirtual close
 playwright-cli -s=cbsettings open about:blank
 playwright-cli -s=cbsettings run-code --filename=tests/settings.js
 playwright-cli -s=cbsettings close
+playwright-cli -s=cbupdates open about:blank
+playwright-cli -s=cbupdates run-code --filename=tests/updates.js
+playwright-cli -s=cbupdates close
 playwright-cli -s=cbaccents open about:blank
 playwright-cli -s=cbaccents run-code --filename=tests/accents.js
 playwright-cli -s=cbaccents close

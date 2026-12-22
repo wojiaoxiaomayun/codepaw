@@ -239,6 +239,7 @@ aside {
 }
 .brand {
   height: 70px;
+  white-space: nowrap;
   flex-shrink: 0;
   padding: 0 8px 10px;
   font-weight: 650;
@@ -249,6 +250,32 @@ aside {
 .brand b {
   font-weight: 400;
   color: var(--normal);
+}
+.brand .version {
+  overflow: hidden;
+  padding: 3px 4px;
+  margin-right: -5px;
+  max-width: 52px;
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0;
+  color: var(--muted);
+}
+.brand .version.lit {
+  color: var(--accent);
+}
+.update-dot {
+  position: relative;
+}
+.update-dot::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
 }
 .brand-mark {
   display: flex;
@@ -446,6 +473,7 @@ main > :is(.workspace, .history-view, .todo-view, .git-view, .start, .blank) {
   --app-region: drag;
   user-select: none;
 }
+.brand button,
 .topbar button,
 .topbar [popover] {
   --app-region: no-drag;

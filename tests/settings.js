@@ -135,9 +135,11 @@ async (page) => {
   await has(entry, 'access', '项目编辑')
   await gear.click()
   await has(settings, 'model', '跟随 Codex 设置')
-  assert((await settings.getByRole('tab').count()) === 4, 'expected four categories')
+  assert((await settings.getByRole('tab').count()) === 5, 'expected five categories')
   await checkPanel('模型与权限')
   await tab('模型与权限').press('ArrowUp')
+  await checkPanel('关于与更新')
+  await tab('关于与更新').press('ArrowUp')
   await checkPanel('窗口与通知')
   const tray = settings.getByLabel('关闭窗口时收起到系统托盘')
   assert(await tray.isChecked(), 'tray default')
@@ -225,7 +227,7 @@ async (page) => {
   await page.screenshot({ animations: 'disabled', path: 'build/settings-small.png' })
   await page.keyboard.press('Control+b')
   await gear.click()
-  for (const name of ['模型与权限', '外观', '网络代理', '窗口与通知']) {
+  for (const name of ['模型与权限', '外观', '网络代理', '关于与更新', '窗口与通知']) {
     await tab(name).click()
     await checkPanel(name)
   }

@@ -680,6 +680,8 @@
   }
   .brand {
     font-size: 17px;
+    gap: 5px;
+    padding-inline: 4px;
   }
   .topbar {
     padding-left: 12px;

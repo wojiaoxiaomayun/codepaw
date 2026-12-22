@@ -8,7 +8,9 @@ import (
 	"path/filepath"
 	"strings"
 
+	"codex-board/internal/version"
 	"github.com/tc-hib/winres"
+	winver "github.com/tc-hib/winres/version"
 )
 
 func check(err error) {
@@ -49,6 +51,16 @@ func main() {
 
 	var res winres.ResourceSet
 	check(res.SetIcon(winres.ID(1), icon))
+	data, err := os.ReadFile("package.json")
+	check(err)
+	v := version.FromPackage(data)
+	number := [4]uint16{v[0], v[1], v[2], 0}
+	info := winver.Info{FileVersion: number, ProductVersion: number}
+	info.Set(0, winver.ProductName, "Codex Board")
+	info.Set(0, winver.FileDescription, "Codex Board")
+	info.Set(0, winver.FileVersion, v.String())
+	info.Set(0, winver.ProductVersion, v.String())
+	res.SetVersionInfo(info)
 	out, err := os.Create("board_windows_amd64.syso")
 	check(err)
 	check(res.WriteObject(out, winres.ArchAMD64))

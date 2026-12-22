@@ -33,6 +33,7 @@ type Board struct {
 	undo      undoJournal
 	tray      boardTray
 	terminals terminalPool
+	updater   appUpdater
 }
 
 func (b *Board) current() *client {
@@ -386,12 +387,14 @@ func main() {
 		log.Fatal(err)
 	}
 	mygo.App.SetName("Codex Board")
+	mygo.App.SetVersion(appVersion.String())
 	// Opening the shortcut while the board is in the tray should bring back
 	// the running tasks. Keep an explicit way to open a second board.
 	if runtime.GOOS == "windows" && !slices.Contains(os.Args[1:], "--new-window") && !mygo.App.RequestSingleInstanceLock() {
 		return
 	}
 	board := &Board{images: imageFiles{FS: assets}}
+	board.updater.init()
 	mygo.SetFrontend(&board.images)
 	mygo.Bind(board)
 	mygo.App.WhenReady(func() {
@@ -421,13 +424,7 @@ func main() {
 				w.Hide()
 				return
 			}
-			busy := int(board.tray.unfinished.Load())
-			if c := board.current(); c != nil {
-				c.mu.Lock()
-				busy = max(busy, len(c.active), len(c.questions))
-				c.mu.Unlock()
-			}
-			terminals := board.terminals.count()
+			busy, terminals := board.workload()
 			if busy > 0 || terminals > 0 {
 				showBoard(w)
 				detail := "退出会中断正在执行的任务，排队的待办将在下次打开时暂停。"
@@ -444,8 +441,19 @@ func main() {
 	if err := mygo.App.Run(); err != nil {
 		log.Print(err)
 	}
+	board.updater.shutdown()
 	board.closeTerminals()
 	if c := board.current(); c != nil {
 		c.stop()
 	}
+}
+
+func (b *Board) workload() (int, int) {
+	busy := int(b.tray.unfinished.Load())
+	if c := b.current(); c != nil {
+		c.mu.Lock()
+		busy = max(busy, len(c.active), len(c.questions))
+		c.mu.Unlock()
+	}
+	return busy, b.terminals.count()
 }

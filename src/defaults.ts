@@ -14,6 +14,7 @@ export type Preferences = SessionConfig & {
   restoreSessions: boolean
   notifications: boolean
   closeToTray: boolean
+  autoUpdate: boolean
 }
 
 export class ProxyAddressError extends Error {}
@@ -49,6 +50,7 @@ export function factoryDefaults(): Preferences {
     restoreSessions: true,
     notifications: true,
     closeToTray: true,
+    autoUpdate: true,
   }
 }
 
@@ -70,6 +72,7 @@ function read(): Preferences {
         restoreSessions: data.restoreSessions !== false,
         notifications: data.notifications !== false,
         closeToTray: data.closeToTray !== false,
+        autoUpdate: data.autoUpdate !== false,
         accent,
       }
       if (data.proxyMode === 'direct') settings.proxyMode = 'direct'
