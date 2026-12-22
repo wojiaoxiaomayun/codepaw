@@ -17,15 +17,18 @@ function Invoke-SetupProcess([string]$file, [string]$arguments) {
 }
 
 function Test-InstalledCopy([string]$dir) {
+    # Resolve any 8.3 components after Setup has created the directory.
+    $dir = [IO.Path]::GetFullPath($dir)
     $registration = Get-ItemProperty -LiteralPath $key
     if ($registration.InstallLocation -ne $dir -or $registration.DisplayVersion -ne $version) {
-        throw 'Incorrect installation location or version'
+        throw "Expected $dir ($version), registered $($registration.InstallLocation) ($($registration.DisplayVersion))"
     }
     $exe = Join-Path $dir 'CodePaw.exe'
     if ((Get-FileHash -LiteralPath $exe).Hash -ne $expected) { throw 'Installed binary differs from build' }
     if (!(Test-Path -LiteralPath $menu) -or (Test-Path -LiteralPath $desktop)) { throw 'Unexpected shortcuts' }
     $shell = New-Object -ComObject WScript.Shell
-    if ($shell.CreateShortcut($menu).TargetPath -ne $exe) { throw 'Wrong Start menu target' }
+    $target = $shell.CreateShortcut($menu).TargetPath
+    if ($target -ne $exe) { throw "Wrong Start menu target: $target (expected $exe)" }
 }
 
 $id = [guid]::NewGuid().ToString('N')
@@ -43,8 +46,11 @@ try {
         New-Item -ItemType File -Path $marker -Value $id | Out-Null
         $markers += $marker
     }
+    New-Item -ItemType Directory -Path $root | Out-Null
+    $fs = New-Object -ComObject Scripting.FileSystemObject
     foreach ($folder in @('安装 测试', 'reinstall')) {
-        $dir = Join-Path $root $folder
+        $parent = if ($folder -eq 'reinstall') { $root } else { $fs.GetFolder($root).ShortPath }
+        $dir = Join-Path $parent $folder
         Invoke-SetupProcess $setup "/S /D=$dir"
         Test-InstalledCopy $dir
         $extra = Join-Path $dir 'unrelated.txt'

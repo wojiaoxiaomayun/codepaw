@@ -40,6 +40,16 @@ VIAddVersionKey "LegalCopyright" "CodePaw"
   Abort
 !macroend
 
+; Shell links expand 8.3 names such as RUNNER~1. Use the same spelling in
+; the registry and when checking which shortcuts belong to this installation.
+!macro ExpandInstallDir
+  System::Call 'kernel32::GetLongPathNameW(w "$INSTDIR", w .r1, i ${NSIS_MAX_STRLEN}) i.r2'
+  ${If} $2 > 0
+  ${AndIf} $2 < ${NSIS_MAX_STRLEN}
+    StrCpy $INSTDIR $1
+  ${EndIf}
+!macroend
+
 Function .onInit
   ${IfNot} ${RunningX64}
     !insertmacro Fail "CodePaw 需要 64 位 Windows。"
@@ -56,6 +66,9 @@ FunctionEnd
 Section "CodePaw"
   SetShellVarContext current
   ReadRegStr $0 HKCU "${APPKEY}" "InstallLocation"
+  ${If} $0 != ""
+    !insertmacro ExpandInstallDir
+  ${EndIf}
   ${If} $0 != "$INSTDIR"
     ${If} $0 != ""
     ${AndIf} ${FileExists} "$0\CodePaw-Uninstall.exe"
@@ -71,6 +84,7 @@ Section "CodePaw"
   ${If} ${Errors}
     !insertmacro Fail "无法创建安装目录，请选择当前用户可写的目录。"
   ${EndIf}
+  !insertmacro ExpandInstallDir
   ${If} ${FileExists} "$INSTDIR\CodePaw.exe"
     ClearErrors
     FileOpen $0 "$INSTDIR\CodePaw.exe" a
@@ -128,6 +142,7 @@ FunctionEnd
 Section "Uninstall"
   SetShellVarContext current
   SetRegView 64
+  !insertmacro ExpandInstallDir
   ReadRegStr $0 HKCU "${APPKEY}" "InstallLocation"
   ${If} $0 != "$INSTDIR"
     !insertmacro Fail "当前目录与已注册的 CodePaw 安装目录不一致，已取消卸载。"
