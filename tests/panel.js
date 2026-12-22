@@ -300,7 +300,7 @@ async (page) => {
   await page.locator('.changes').click()
   assert(await page.locator('.diff').isVisible(), 'no diff')
   await page.locator('.diff button').click()
-  await page.locator('.pane').first().locator('.pane-head button').first().click()
+  await page.locator('.pane').first().getByTitle('最大化此会话').click()
   assert((await page.locator('.pane').count()) === 1, 'zoom')
   await page.keyboard.press('Escape')
   await page.locator('.segments button').last().click()

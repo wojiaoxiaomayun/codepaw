@@ -10,6 +10,48 @@ import (
 	"time"
 )
 
+func TestTerminalProfile(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("LOCALAPPDATA", root)
+	dir := filepath.Join(root, "Microsoft", "Windows Terminal")
+	mustOK(t, os.MkdirAll(dir, 0700))
+	file := filepath.Join(dir, "settings.json")
+	settings := `{
+		// User files can have comments and trailing commas.
+		"defaultProfile": "{61C54BBD-C2C6-5271-96E7-009A87FF44BF}",
+		"profiles": {
+			"defaults": {"font":{"face":"Example","size":11.5},"cursorShape":"underscore"},
+			"list": [
+				{"name":"Other","font":{"face":"Other"}},
+				{"guid":"{61c54bbd-c2c6-5271-96e7-009a87ff44bf}","font":{"face":"Powerline"},
+				"colorScheme":{"dark":"Test Dark","light":"Test Light"},"foreground":"#AAbbcc"},
+			],
+		},
+		"schemes":[
+			{"name":"Test Dark","background":"#282C34","purple":"#123456","cursorColor":"#abcdef","green":"invalid"},
+			{"name":"Test Light","background":"#FFFFFF","foreground":"#333333"}
+		]
+	}`
+	mustOK(t, os.WriteFile(file, []byte(settings), 0600))
+	shell, err := terminalShell()
+	mustOK(t, err)
+	if !strings.EqualFold(filepath.Base(shell), "powershell.exe") {
+		t.Fatal("did not select Windows PowerShell", shell)
+	}
+	style := new(Board).TerminalStyle()
+	if style.Font != "Powerline" || style.Size != 11.5 || style.Cursor != "underscore" ||
+		style.Dark["background"] != "#282C34" || style.Dark["magenta"] != "#123456" ||
+		style.Dark["cursor"] != "#abcdef" || style.Dark["green"] != "" ||
+		style.Light["background"] != "#FFFFFF" || style.Light["foreground"] != "#AAbbcc" {
+		t.Fatalf("incorrect terminal style: %+v", style)
+	}
+	mustOK(t, os.WriteFile(file, []byte("invalid JSON"), 0600))
+	style = new(Board).TerminalStyle()
+	if style.Font != "" || len(style.Dark)+len(style.Light) != 0 {
+		t.Fatal("malformed profile should fall back to app defaults")
+	}
+}
+
 func TestProjectTerminal(t *testing.T) {
 	b := &Board{}
 	defer b.closeTerminals()
@@ -56,7 +98,12 @@ func TestProjectTerminal(t *testing.T) {
 			}
 		}
 	}
-	readTo("project>")
+	// Install a predictable prompt only in this test shell. After Ctrl+C the
+	// shell can discard keystrokes until it is ready for the next command.
+	if err = b.TerminalWrite(id, "function prompt { 'shell-' + 'ready> ' }\r"); err != nil {
+		t.Fatal(err)
+	}
+	readTo("shell-ready>")
 	if err = b.TerminalResize(id, 120, 22); err != nil {
 		t.Fatal(err)
 	}
@@ -76,7 +123,7 @@ func TestProjectTerminal(t *testing.T) {
 		t.Fatal(err)
 	}
 	out.Reset()
-	readTo("project>")
+	readTo("shell-ready>")
 	if err = b.TerminalWrite(id, "exit\r"); err != nil {
 		t.Fatal(err)
 	}

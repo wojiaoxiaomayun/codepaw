@@ -3,10 +3,12 @@ import { computed, ref } from 'vue'
 import {
   ArrowUp,
   Check,
+  ChevronDown,
   Circle,
   CornerUpLeft,
   FileDiff,
   Folder,
+  FolderOpen,
   GripVertical,
   LoaderCircle,
   ListPlus,
@@ -26,6 +28,7 @@ import {
   interrupt,
   loadTurns,
   nameOf,
+  now,
   send,
   state,
   stateLabel,
@@ -35,11 +38,12 @@ import {
   type Session,
 } from './board'
 import MessageStream from './MessageStream.vue'
+import { formatTurnTime } from './turnTiming'
 import DraftInput from './DraftInput.vue'
 import MessageQueue from './MessageQueue.vue'
 import { hasDraft, reading } from './draft'
 const composer = ref<InstanceType<typeof DraftInput>>()
-const emit = defineEmits<{ new: [] }>()
+const emit = defineEmits<{ new: []; actions: [event: MouseEvent] }>()
 import SessionOptions from './SessionOptions.vue'
 import Approval from './Approval.vue'
 const props = defineProps<{ s: Session; solo: boolean; canZoom: boolean; compact: boolean }>()
@@ -123,16 +127,23 @@ function lineClass(line: string) {
       </div>
       <span class="row status ml" :class="state(s)"><i class="dot" />{{ stateLabel(s) }}</span>
       <span v-if="s.started" class="elapsed">{{ duration(s) }}</span>
-      <button
-        v-if="canZoom"
-        class="icon"
-        @click="zoom"
-        @dblclick.stop
-        :title="solo ? '恢复平铺' : '最大化此会话'"
-      >
-        <Minimize2 v-if="solo" /><Maximize2 v-else />
-      </button>
-      <button class="icon" title="收起会话，保留后台任务" @click="closePane(s)" @dblclick.stop><X /></button>
+      <div class="pane-actions row" @dblclick.stop>
+        <button
+          class="icon pane-open"
+          title="会话操作"
+          aria-label="会话操作"
+          aria-haspopup="true"
+          popovertarget="project-menu"
+          :disabled="!s.cwd"
+          @click.prevent="emit('actions', $event)"
+        >
+          <FolderOpen /><ChevronDown />
+        </button>
+        <button v-if="canZoom" class="icon" @click="zoom" :title="solo ? '恢复平铺' : '最大化此会话'">
+          <Minimize2 v-if="solo" /><Maximize2 v-else />
+        </button>
+        <button class="icon" title="收起会话，保留后台任务" @click="closePane(s)"><X /></button>
+      </div>
     </div>
     <div class="body">
       <MessageStream ref="stream" :s="s" :compact="compact">
@@ -157,6 +168,7 @@ function lineClass(line: string) {
         </button>
         <div class="progress row" v-if="s.active && !s.prompts.length">
           <LoaderCircle class="spin" :size="13" />{{ s.turnId ? '正在执行…' : '正在连接会话…' }}
+          <span v-if="now - s.started >= 1000">已用时 {{ formatTurnTime(now - s.started) }}</span>
         </div>
         <div v-if="s.problem" class="error">
           {{ s.problem }}

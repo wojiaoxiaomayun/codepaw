@@ -107,7 +107,8 @@ async (page) => {
     await page.locator('.answer').getByText('回复3').waitFor()
   }
   const calls = (method) => page.evaluate((m) => window.calls.filter((c) => c.method === m), method)
-  const field = page.locator('.pane .composer textarea').first()
+  // The edit dialog also contains a composer until its close event is handled.
+  const field = page.locator('.pane > .composer textarea').first()
   const user = page.locator('.user-entry').filter({ hasText: '第二条' }).first()
   const reply = page.locator('.answer').filter({ hasText: '回复2' })
   const edit = page.getByRole('dialog', { name: '编辑并重发' })

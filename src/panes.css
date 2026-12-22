@@ -96,6 +96,9 @@
   gap: 5px;
   margin-top: 1px;
 }
+.pane-actions {
+  gap: 2px;
+}
 .status {
   font-size: 12px;
   white-space: nowrap;
@@ -118,6 +121,13 @@
 .pane .icon svg {
   width: 15px;
   height: 15px;
+}
+.pane-actions .icon.pane-open {
+  width: 36px;
+  gap: 1px;
+}
+.pane-actions .pane-open svg:last-child {
+  width: 12px;
 }
 .body {
   flex: 1;
@@ -665,6 +675,33 @@
     font-size: 12.5px;
   }
 }
+@container (max-width: 265px) {
+  .pane .pane-head {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    gap: 0 4px;
+    height: 54px;
+    padding: 3px 6px;
+  }
+  .pane-heading {
+    display: contents;
+  }
+  .pane-heading strong {
+    grid-area: 1 / 1 / 2 / 3;
+  }
+  .pane-heading small {
+    grid-area: 2 / 1;
+    min-width: 0;
+  }
+  .pane-actions {
+    grid-area: 2 / 2 / 3 / 4;
+    justify-self: end;
+    gap: 0;
+  }
+  .pane-actions .icon {
+    width: 22px;
+  }
+}
 @container (max-width: 235px) {
   .tools {
     flex-wrap: wrap;
@@ -674,15 +711,6 @@
   }
 }
 @media (max-width: 1040px) {
-  aside {
-    width: 194px;
-    padding: 0 9px;
-  }
-  .brand {
-    font-size: 17px;
-    gap: 5px;
-    padding-inline: 4px;
-  }
   .topbar {
     padding-left: 12px;
     padding-right: calc(var(--controls) + 14px);
@@ -699,9 +727,15 @@
     max-width: 120px;
   }
 }
-@media (max-width: 960px) {
+@container toolbar (max-width: 600px) {
   .topbar .segments span {
     display: none;
+  }
+  .topbar .group-chip {
+    max-width: 120px;
+  }
+  .topbar .actions {
+    gap: 8px;
   }
 }
 @media (max-height: 730px) {

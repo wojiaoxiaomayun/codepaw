@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { call } from 'mygo-runtime'
 import { Terminal, type ITheme } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
@@ -10,6 +10,12 @@ const props = defineProps<{ cwd: string; active: boolean; light: boolean }>()
 const emit = defineEmits<{ exit: [] }>()
 const screen = ref<HTMLDivElement>()
 const starting = ref(true)
+type TerminalStyle = { font?: string; size?: number; cursor?: string; light?: ITheme; dark?: ITheme }
+const style = shallowRef<TerminalStyle>({})
+const colors = computed(() => ({
+  ...theme(props.light),
+  ...(props.light ? style.value.light : style.value.dark),
+}))
 const fit = new FitAddon()
 let term: Terminal | undefined
 let id = ''
@@ -110,13 +116,26 @@ async function run(x: Terminal) {
     }
   }
 }
-onMounted(() => {
+onMounted(async () => {
+  const profile = await call<TerminalStyle>('Board.TerminalStyle').catch(() => undefined)
+  if (disposed) return
+  style.value = profile || {}
+  const { font, size, cursor } = style.value
+  const fallback = '"Cascadia Mono", Consolas, "Microsoft YaHei UI", monospace'
+  // Windows Terminal uses points. xterm measures its font in CSS pixels.
+  const points = size || (font ? 12 : 0)
   const x = (term = new Terminal({
-    theme: theme(props.light),
+    theme: colors.value,
     cursorBlink: true,
-    fontFamily: '"Cascadia Mono", Consolas, "Microsoft YaHei UI", monospace',
-    fontSize: 13,
-    lineHeight: 1.18,
+    cursorStyle:
+      cursor === 'bar'
+        ? 'bar'
+        : cursor === 'underscore' || cursor === 'doubleUnderscore'
+          ? 'underline'
+          : 'block',
+    fontFamily: font ? JSON.stringify(font) + ', ' + fallback : fallback,
+    fontSize: points >= 4 && points <= 72 ? Math.round((points * 96) / 72) : 13,
+    lineHeight: font ? 1 : 1.18,
     scrollback: 5000,
     disableStdin: true,
     // Links printed by a shell must not navigate the app's privileged WebView.
@@ -156,12 +175,9 @@ watch(
     term?.focus()
   },
 )
-watch(
-  () => props.light,
-  (light) => {
-    if (term) term.options.theme = theme(light)
-  },
-)
+watch(colors, (value) => {
+  if (term) term.options.theme = value
+})
 onBeforeUnmount(() => {
   disposed = true
   cancelAnimationFrame(frame)
@@ -179,9 +195,14 @@ defineExpose({
 })
 </script>
 <template>
-  <div class="terminal-screen" :aria-label="'PowerShell · ' + cwd" @mousedown.self="term?.focus()">
+  <div
+    class="terminal-screen"
+    :style="{ backgroundColor: colors.background, color: colors.foreground }"
+    :aria-label="'PowerShell · ' + cwd"
+    @mousedown.self="term?.focus()"
+  >
     <div ref="screen" class="console-host"></div>
-    <span v-if="starting" class="subtle">正在启动 PowerShell…</span>
+    <span v-if="starting">正在启动 PowerShell…</span>
   </div>
 </template>
 <style scoped>
@@ -190,7 +211,7 @@ defineExpose({
   flex: 1;
   min-height: 0;
   min-width: 0;
-  margin: 4px 5px 7px 15px;
+  padding: 8px 5px 7px 15px;
   overflow: hidden;
 }
 .console-host {
@@ -199,8 +220,8 @@ defineExpose({
 }
 .terminal-screen > span {
   position: absolute;
-  left: 0;
-  top: 1px;
+  left: 15px;
+  top: 8px;
   font-size: 12px;
   pointer-events: none;
 }

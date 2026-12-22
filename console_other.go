@@ -2,6 +2,13 @@
 
 package main
 
-import "os/exec"
+import (
+	"errors"
+	"os/exec"
+)
 
 func hideConsole(cmd *exec.Cmd) {}
+
+func terminalShell() (string, error) {
+	return "", errors.New("内置终端需要 Windows")
+}

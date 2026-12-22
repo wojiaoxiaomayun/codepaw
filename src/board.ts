@@ -1,6 +1,7 @@
 import { computed, markRaw, nextTick, reactive, ref, watch } from 'vue'
 import { summarizeChanges, type EditSummary, type FileChange } from './turnChanges'
 import { isExecution, recordStep, settleStep } from './execution'
+import { recordTurnTime, type TurnTimes } from './turnTiming'
 import { emptyDraft, hasDraft, inputs, reading, type Draft, type Content } from './draft'
 import { savedDefaults, savedSettings, type Access, type SessionConfig } from './defaults'
 import { createQuota } from './quota'
@@ -62,7 +63,13 @@ export type Item = {
   error?: unknown
   arguments?: unknown
 }
-type Turn = { id: string; items: Item[]; status: string; diff?: string; error?: { message: string } }
+type Turn = TurnTimes & {
+  id: string
+  items: Item[]
+  status: string
+  diff?: string
+  error?: { message: string }
+}
 type Page<T> = { data: T[]; nextCursor?: string }
 type Start = {
   thread: Thread
@@ -290,6 +297,13 @@ export async function chooseFolder() {
   } catch (e) {
     toast(message(e))
     return ''
+  }
+}
+export async function openProjectFolder(cwd: string) {
+  try {
+    await call('Board.OpenProjectFolder', cwd)
+  } catch (e) {
+    toast('无法打开项目文件夹 · ' + message(e))
   }
 }
 export async function request<T>(method: string, params: object): Promise<T> {
@@ -631,6 +645,7 @@ export async function loadTurns(s: Session) {
           item.status = 'interrupted'
         collectEdit(applied, item)
       }
+      recordTurnTime(items, turn.id, turn.status, turn)
       const card = editCard(s.cwd, applied, turn.diff)
       if (card) items.push(card)
       return items
@@ -711,10 +726,14 @@ function upsert(s: Session, item: Item, turnId: string, started = false) {
     if (output && !item.aggregatedOutput) old.aggregatedOutput = output
   }
 }
-function finish(s: Session, status: Session['status'], err = '', keepQuestions = false) {
+function finish(s: Session, status: Session['status'], err = '', keepQuestions = false, turn?: Turn) {
   for (const item of s.items) if (item.live) settleStep(item, status)
   if (status !== 'done' && s.queue.length) s.queuePaused = true
-  s.elapsed = Date.now() - s.started
+  const turnId = turn?.id || s.turnId
+  const elapsed = turnId
+    ? recordTurnTime(s.items, turnId, status === 'done' ? 'completed' : status, turn ?? {}, s.started)
+    : undefined
+  s.elapsed = elapsed ?? Math.max(0, Date.now() - s.started)
   s.active = false
   s.turnId = ''
   s.status = status
@@ -991,6 +1010,7 @@ function update(raw: string) {
   switch (method) {
     case 'turn/started':
       if (s.editTurn && s.editTurn !== p.turn.id) nextEdits(s)
+      if (!s.active) s.started = p.turn.startedAt != null ? p.turn.startedAt * 1000 : Date.now()
       s.editTurn = p.turn.id
       s.turnId = p.turn.id
       s.active = true
@@ -1006,6 +1026,8 @@ function update(raw: string) {
         s,
         p.turn.status === 'completed' ? 'done' : p.turn.status === 'interrupted' ? 'interrupted' : 'failed',
         p.turn.error?.message || (p.turn.status === 'failed' ? s.problem || '本轮任务失败' : ''),
+        false,
+        p.turn,
       )
       break
     case 'thread/name/updated':

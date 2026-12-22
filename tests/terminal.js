@@ -31,6 +31,11 @@ async (page) => {
           if (id === 'account/rateLimits/read') return '{"rateLimits":{}}'
           return '{"data":[]}'
         }
+        if (method === 'Board.TerminalStyle') {
+          // A fixed Windows Terminal scheme should survive changes to the app theme.
+          const palette = { background: '#282c34', foreground: '#dcdfe4', green: '#98c379' }
+          return { font: 'Source Code Pro for Powerline', size: 12, cursor: 'underscore', light: palette, dark: palette }
+        }
         if (method === 'Board.TerminalStart') {
           const k = crypto.randomUUID()
           outputs.set(k, { first: true, title: id })
@@ -82,8 +87,8 @@ async (page) => {
   await menu.getByText('在文件夹中打开').click()
   check((await calls('OpenProjectFolder'))[0][1] === 'D:\\Personal\\中文项目', 'wrong explorer path')
   await row('中文项目').getByTitle('项目操作').click()
-  await menu.getByText('移动到分组').click()
-  await menu.getByText('产品研发').click()
+  await menu.getByText('移动到分组').hover()
+  await menu.getByRole('menuitemradio', { name: '产品研发' }).click()
   await page.locator('.bucket').filter({ hasText: '产品研发' }).getByText('中文项目').waitFor()
   await row('中文项目').getByTitle('项目操作').click()
   await menu.getByText('在终端中打开').click()
@@ -94,6 +99,15 @@ async (page) => {
     .first()
     .waitFor()
   const main = await page.locator('main').boundingBox()
+  const verifyStyle = async () => {
+    const styled = await screen.evaluate(el => {
+      const row = getComputedStyle(el.querySelector('.xterm-rows'))
+      return getComputedStyle(el).backgroundColor === 'rgb(40, 44, 52)' &&
+        row.fontFamily.includes('Source Code Pro for Powerline') && row.fontSize === '16px'
+    })
+    check(styled, 'PowerShell font or palette did not follow Windows Terminal')
+  }
+  await verifyStyle()
   const dock = await panel.boundingBox()
   const cards = await page.locator('.task-cards').boundingBox()
   check(
@@ -143,6 +157,7 @@ async (page) => {
   await page.setViewportSize({ width: 820, height: 590 })
   await page.getByTitle('浅色主题').click()
   await page.waitForTimeout(250)
+  await verifyStyle()
   await page.screenshot({ path: 'build/terminal-small.png' })
   check(
     await page.evaluate(
@@ -159,6 +174,38 @@ async (page) => {
   await page.locator('dialog.terminal-confirm').getByText('关闭终端', { exact: true }).click()
   await screen.getByText(/Northwind/).waitFor()
   check((await calls('TerminalClose')).length === 1, 'close selected terminal')
+  // Each pane uses its own cwd even when the selected terminal belongs to another project.
+  await page.keyboard.press('Control+Backquote')
+  await row('中文项目').getByTitle('在此项目中新建会话').click()
+  const header = (project) => page.locator('.pane-head').filter({ hasText: project })
+  const atlas = header('Atlas')
+  const personal = header('中文项目')
+  const openFromPane = async (pane, command) => {
+    await pane.getByTitle('会话操作').click()
+    await menu.getByText(command).click()
+  }
+  await openFromPane(personal, '在文件夹中打开')
+  await openFromPane(atlas, '在文件夹中打开')
+  check(
+    (await calls('OpenProjectFolder')).slice(-2).map(c => c[1]).join('|') === 'D:\\Personal\\中文项目|D:\\Work\\Atlas',
+    'pane folder targets',
+  )
+  await openFromPane(atlas, '在终端中打开')
+  await screen.getByText(/Atlas/).waitFor()
+  await openFromPane(personal, '在终端中打开')
+  await screen.getByText(/中文项目/).waitFor()
+  check(
+    (await calls('TerminalStart')).slice(-2).map(c => c[1]).join('|') === 'D:\\Work\\Atlas|D:\\Personal\\中文项目' &&
+      await panel.locator('.terminal-tab').count() === 3,
+    'pane terminal targets or previous terminal lost',
+  )
+  await page.setViewportSize({ width: 1376, height: 860 })
+  await page.screenshot({ path: 'build/pane-project-actions.png', animations: 'disabled' })
+  await personal.getByTitle('最大化此会话').click()
+  await openFromPane(personal, '在文件夹中打开')
+  check((await calls('OpenProjectFolder')).at(-1)[1] === 'D:\\Personal\\中文项目', 'maximized folder target')
+  await personal.getByTitle('恢复平铺').click()
+  await atlas.waitFor()
   check(!errors.length, errors.join('\n'))
   return 'Project filter, folders, new conversations, move, dock geometry, input, interrupt, resize, tabs, collapse and shutdown passed'
 }

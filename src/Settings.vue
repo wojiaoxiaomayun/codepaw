@@ -4,6 +4,7 @@ import { call } from 'mygo-runtime'
 import {
   Bell,
   Check,
+  CodeXml,
   Cpu,
   Download,
   ExternalLink,
@@ -21,6 +22,7 @@ import { defaultsWarning, message, proxyBusy, toast } from './board'
 import {
   accents,
   factoryDefaults,
+  proxyAddress,
   ProxyAddressError,
   savedDefaults,
   savedSettings,
@@ -30,6 +32,8 @@ import {
 import { desktop, syncDesktop } from './icons'
 import SessionOptions from './SessionOptions.vue'
 import ProxySettings from './ProxySettings.vue'
+import EditorSettings from './EditorSettings.vue'
+import { savedEditors, saveEditors, type ProjectEditor } from './editors'
 import {
   appVersion,
   canUpdate,
@@ -43,14 +47,19 @@ import {
 
 const emit = defineEmits<{ close: [] }>()
 const dialog = ref<HTMLDialogElement>()
-const props = defineProps<{ light: boolean; showUpdates: boolean }>()
+const props = defineProps<{ light: boolean; initialTab: 'session' | 'editors' | 'updates' }>()
 const draft = defineModel<Preferences>({ required: true })
-const dirty = computed(() =>
-  (Object.keys(savedSettings) as (keyof Preferences)[]).some((k) => draft.value[k] !== savedSettings[k]),
+const editorDraft = ref<ProjectEditor[]>()
+const saving = ref(false)
+const dirty = computed(
+  () =>
+    editorDraft.value !== undefined ||
+    (Object.keys(savedSettings) as (keyof Preferences)[]).some((k) => draft.value[k] !== savedSettings[k]),
 )
 const tabs = [
   { id: 'session', label: '模型与权限', icon: Cpu },
   { id: 'appearance', label: '外观', icon: Palette },
+  { id: 'editors', label: '外部编辑器', icon: CodeXml },
   { id: 'proxy', label: '网络代理', icon: Globe },
   { id: 'window', label: '窗口与通知', icon: Bell },
   { id: 'updates', label: '关于与更新', icon: Info },
@@ -72,7 +81,7 @@ const windowOptions = [
     hint: '任务完成、失败或等待处理时发送通知。',
   },
 ] as const
-const active = ref<(typeof tabs)[number]['id']>(props.showUpdates ? 'updates' : 'session')
+const active = ref<(typeof tabs)[number]['id']>(props.initialTab)
 const proxy = ref<InstanceType<typeof ProxySettings>>()
 const error = ref('')
 onMounted(() => dialog.value?.showModal())
@@ -113,9 +122,26 @@ function navigateTabs(event: KeyboardEvent) {
   dialog.value?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[target].focus()
 }
 
-function save() {
+function resetAll() {
+  draft.value = factoryDefaults()
+  editorDraft.value = savedEditors.value.length ? [] : undefined
+  error.value = ''
+}
+
+async function save() {
+  if (saving.value) return
+  saving.value = true
   try {
     const previous = [savedSettings.proxyMode, savedSettings.proxyAddress]
+    if (editorDraft.value) {
+      proxyAddress(draft.value.proxyMode, draft.value.proxyAddress)
+      try {
+        await saveEditors(editorDraft.value)
+      } catch (e) {
+        active.value = 'editors'
+        throw e
+      }
+    }
     saveSettings(draft.value)
     const changed = previous[0] !== savedSettings.proxyMode || previous[1] !== savedSettings.proxyAddress
     dialog.value?.close()
@@ -132,6 +158,8 @@ function save() {
       nextTick(() => proxy.value?.focusAddress())
     }
     error.value = '设置保存失败 · ' + message(e)
+  } finally {
+    saving.value = false
   }
 }
 </script>
@@ -141,10 +169,11 @@ function save() {
     ref="dialog"
     class="settings"
     aria-labelledby="settings-title"
-    @click.self="dialog?.close()"
+    @click.self="!saving && dialog?.close()"
+    @cancel="saving && $event.preventDefault()"
     @close="emit('close')"
   >
-    <div class="settings-layout">
+    <div class="settings-layout" :inert="saving">
       <div class="categories scroll">
         <h3 id="settings-title" class="row"><SlidersHorizontal class="accent" :size="18" />设置</h3>
         <div role="tablist" aria-label="设置分类" aria-orientation="vertical" @keydown="navigateTabs">
@@ -243,6 +272,18 @@ function save() {
       </div>
 
       <div
+        v-show="active === 'editors'"
+        id="settings-editors"
+        class="panel scroll"
+        role="tabpanel"
+        aria-labelledby="tab-editors"
+      >
+        <h4>外部编辑器</h4>
+        <p class="scope">选择编辑器的 .exe 文件或桌面快捷方式（.lnk）。点击名称可修改菜单中的显示名。</p>
+        <EditorSettings v-model="editorDraft" @update:model-value="error = ''" />
+      </div>
+
+      <div
         v-show="active === 'proxy'"
         id="settings-proxy"
         class="panel scroll"
@@ -334,7 +375,7 @@ function save() {
 
       <p v-if="error" role="alert" class="red save-error">{{ error }}</p>
       <div class="row dialog-actions">
-        <button class="plain" @click="draft = factoryDefaults()"><RotateCcw :size="14" />全部恢复默认</button>
+        <button class="plain" @click="resetAll"><RotateCcw :size="14" />全部恢复默认</button>
         <button class="secondary ml" @click="dialog?.close()">取消</button>
         <button class="primary" @click="save">保存设置</button>
       </div>

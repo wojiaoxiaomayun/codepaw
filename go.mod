@@ -8,6 +8,7 @@ require (
 	github.com/aymanbagabas/go-pty v0.2.3
 	github.com/egoist/mygo v1.0.0-beta.14
 	github.com/tc-hib/winres v0.3.1
+	github.com/tidwall/pretty v1.2.0
 	golang.org/x/sys v0.50.0
 )
 

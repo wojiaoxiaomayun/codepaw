@@ -70,7 +70,9 @@ import Quota from './Quota.vue'
 import { accents, savedSettings, type Preferences } from './defaults'
 import { useThemeIcons } from './icons'
 import { appVersion, updateHint, useAutoUpdate } from './updates'
+import { loadEditors } from './editors'
 import Projects from './Projects.vue'
+import ResizableSidebar from './ResizableSidebar.vue'
 import { ungrouped } from './groups'
 import { projectOptions } from './projectOptions'
 const sidebar = ref<InstanceType<typeof Projects>>()
@@ -109,17 +111,13 @@ const grouped = ref(false),
   columns = ref(false),
   compact = ref(false)
 const settings = ref<Preferences>()
-const showUpdates = ref(false)
+const settingsPage = ref<'session' | 'editors' | 'updates'>('session')
 useAutoUpdate()
 useThemeIcons(light, settings)
 const accent = computed(() => accents[settings.value?.accent ?? savedSettings.accent])
-function openSettings() {
-  showUpdates.value = !!updateHint.value
+function openSettings(page: 'session' | 'editors' | 'updates' = updateHint.value ? 'updates' : 'session') {
+  settingsPage.value = page
   settings.value = { ...savedSettings }
-}
-function openUpdates() {
-  openSettings()
-  showUpdates.value = true
 }
 const intro = ref({ ...sessionDefaults.value })
 watch(sessionDefaults, (next) => {
@@ -234,6 +232,7 @@ function key(e: KeyboardEvent) {
 }
 watch(light, (v) => localStorage.setItem('theme', v ? 'light' : 'dark'))
 onMounted(() => {
+  void loadEditors()
   void restoreWorkspace({ initial, draftProject, grouped, columns, compact, collapsed }).then(connect)
   window.addEventListener('keydown', key)
 })
@@ -246,7 +245,7 @@ onUnmounted(() => window.removeEventListener('keydown', key))
     :class="{ light, collapsed, compact }"
     :style="{ '--accent': light ? accent.light : accent.dark }"
   >
-    <aside v-show="!collapsed">
+    <ResizableSidebar v-show="!collapsed">
       <div class="brand row">
         <span class="brand-mark" v-html="boardMark"></span>
         <span>Codex <b>Board</b></span>
@@ -254,7 +253,7 @@ onUnmounted(() => window.removeEventListener('keydown', key))
           class="version ml"
           :class="{ lit: updateHint }"
           :title="updateHint || '关于与更新'"
-          @click="openUpdates"
+          @click="openSettings('updates')"
         >
           v{{ appVersion }}
         </button>
@@ -295,7 +294,12 @@ onUnmounted(() => window.removeEventListener('keydown', key))
           <History />历史会话<kbd class="ml">Ctrl K</kbd>
         </button>
       </nav>
-      <Projects ref="sidebar" @create="newSession" @terminal="terminalPanel?.open($event)" />
+      <Projects
+        ref="sidebar"
+        @create="newSession"
+        @terminal="terminalPanel?.open($event)"
+        @editors="openSettings('editors')"
+      />
       <footer class="row">
         <span :class="['connection', { ok: connected }]" role="status"
           ><i class="dot" />{{ connected ? '已连接' : connecting ? '连接中' : '离线' }}</span
@@ -306,12 +310,12 @@ onUnmounted(() => window.removeEventListener('keydown', key))
           :class="{ 'update-dot': updateHint }"
           aria-label="设置"
           :title="updateHint || '设置  Ctrl + ,'"
-          @click="openSettings"
+          @click="openSettings()"
         >
           <SettingsIcon />
         </button>
       </footer>
-    </aside>
+    </ResizableSidebar>
 
     <main>
       <header class="topbar row">
@@ -375,7 +379,7 @@ onUnmounted(() => window.removeEventListener('keydown', key))
             :class="{ 'update-dot': updateHint }"
             aria-label="设置"
             :title="updateHint || '设置  Ctrl + ,'"
-            @click="openSettings"
+            @click="openSettings()"
           >
             <SettingsIcon />
           </button>
@@ -424,6 +428,7 @@ onUnmounted(() => window.removeEventListener('keydown', key))
               :key="s.key"
               :s="s"
               @new="newSession(s.cwd)"
+              @actions="sidebar?.openSessionMenu($event, s.cwd)"
               :solo="!!focus"
               :compact="compact"
               :can-zoom="current.length > 1 || !!focus"
@@ -523,7 +528,7 @@ onUnmounted(() => window.removeEventListener('keydown', key))
       v-if="settings"
       v-model="settings"
       :light="light"
-      :show-updates="showUpdates"
+      :initial-tab="settingsPage"
       @close="settings = undefined"
     />
     <dialog ref="lightbox" class="lightbox" @click="lightbox?.close()" @close="preview = ''">

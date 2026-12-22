@@ -9,6 +9,7 @@ import ExecutionLog from './ExecutionLog.vue'
 import { isExecution } from './execution'
 import TurnRail from './TurnRail.vue'
 import TurnReview from './TurnReview.vue'
+import TurnTime from './TurnTime.vue'
 
 const props = defineProps<{ s: Session; compact: boolean }>()
 const stream = ref<HTMLDivElement>()
@@ -91,6 +92,7 @@ let frame = 0
 let flashTimer: ReturnType<typeof setTimeout>
 
 function estimate(item: Item) {
+  if (item.type === 'turnTime') return 30
   if (item.edits)
     return 81 + Math.min(item.edits.files.length, 3) * 34 + (item.edits.files.length > 3 ? 34 : 0)
   if (item.type === 'reasoning') return 30
@@ -287,7 +289,8 @@ defineExpose({ toBottom })
           :data-index="row.index"
           :style="{ top: row.top + 'px' }"
         >
-          <ExecutionLog v-if="records.groups.has(row.item)" :steps="records.groups.get(row.item)!" />
+          <TurnTime v-if="row.item.type === 'turnTime'" :item="row.item" />
+          <ExecutionLog v-else-if="records.groups.has(row.item)" :steps="records.groups.get(row.item)!" />
           <Message
             v-else
             :item="row.item"

@@ -135,7 +135,7 @@ async (page) => {
   await has(entry, 'access', '项目编辑')
   await gear.click()
   await has(settings, 'model', '跟随 Codex 设置')
-  assert((await settings.getByRole('tab').count()) === 5, 'expected five categories')
+  assert((await settings.getByRole('tab').count()) === 6, 'expected six categories')
   await checkPanel('模型与权限')
   await tab('模型与权限').press('ArrowUp')
   await checkPanel('关于与更新')
@@ -227,7 +227,7 @@ async (page) => {
   await page.screenshot({ animations: 'disabled', path: 'build/settings-small.png' })
   await page.keyboard.press('Control+b')
   await gear.click()
-  for (const name of ['模型与权限', '外观', '网络代理', '关于与更新', '窗口与通知']) {
+  for (const name of ['模型与权限', '外观', '外部编辑器', '网络代理', '关于与更新', '窗口与通知']) {
     await tab(name).click()
     await checkPanel(name)
   }

@@ -25,15 +25,17 @@ var web embed.FS
 var updates = mygo.NewEvent[string]("codex")
 
 type Board struct {
-	mu        sync.Mutex
-	gitWrite  sync.Mutex
-	rpc       *client
-	proxy     networkProxy
-	images    imageFiles
-	undo      undoJournal
-	tray      boardTray
-	terminals terminalPool
-	updater   appUpdater
+	mu            sync.Mutex
+	gitWrite      sync.Mutex
+	rpc           *client
+	proxy         networkProxy
+	images        imageFiles
+	undo          undoJournal
+	tray          boardTray
+	terminals     terminalPool
+	updater       appUpdater
+	editorMu      sync.Mutex
+	pickedEditors map[string]bool
 }
 
 func (b *Board) current() *client {

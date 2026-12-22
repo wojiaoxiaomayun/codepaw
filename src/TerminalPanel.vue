@@ -240,7 +240,6 @@ defineExpose({ open, toggle })
 .expanded .terminal-bar {
   height: 38px;
   border-bottom: 1px solid var(--border);
-  margin-bottom: 4px;
 }
 .panel-toggle {
   font-size: 12.5px;

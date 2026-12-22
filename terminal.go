@@ -7,9 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"runtime"
 	"sync"
 
 	pty "github.com/aymanbagabas/go-pty"
@@ -49,20 +47,6 @@ type localTerminal struct {
 	done    chan struct{}
 }
 
-func terminalShell() (string, error) {
-	if runtime.GOOS != "windows" {
-		return "", errors.New("内置终端需要 Windows")
-	}
-	if path, err := exec.LookPath("pwsh.exe"); err == nil && filepath.IsAbs(path) {
-		return path, nil
-	}
-	path := filepath.Join(os.Getenv("SystemRoot"), "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
-	if _, err := os.Stat(path); err != nil || !filepath.IsAbs(path) {
-		return "", errors.New("未找到 PowerShell")
-	}
-	return path, nil
-}
-
 func validDimensions(cols, rows int) bool {
 	return cols >= 2 && cols <= 1000 && rows >= 1 && rows <= 500
 }
@@ -94,7 +78,8 @@ func (b *Board) TerminalStart(cwd string, cols, rows int) (string, error) {
 		return "", err
 	}
 	// The directory is passed as a working directory, never as shell input.
-	cmd := console.Command(shell, "-NoLogo", "-NoProfile")
+	// Let PowerShell load its normal profiles, including custom prompt modules.
+	cmd := console.Command(shell, "-NoLogo")
 	cmd.Dir = path
 	cmd.Env = codexEnv()
 	if err = cmd.Start(); err != nil {

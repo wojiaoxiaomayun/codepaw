@@ -231,7 +231,6 @@ code {
 aside {
   display: flex;
   flex-direction: column;
-  width: 233px;
   flex-shrink: 0;
   border-right: 1px solid var(--border);
   background: var(--side);
@@ -294,6 +293,25 @@ aside {
 }
 .brand-mark g {
   stroke: none;
+}
+aside.narrow {
+  padding-inline: 9px;
+}
+aside.narrow .brand {
+  font-size: 16px;
+  gap: 5px;
+  padding-inline: 2px;
+}
+aside.narrow .brand-mark svg {
+  width: 27px;
+  height: 27px;
+}
+aside.narrow .version {
+  margin-right: 0;
+  padding-inline: 1px;
+}
+aside.narrow .new {
+  padding-inline: 8px;
 }
 .new {
   height: 39px;
@@ -479,6 +497,7 @@ main > :is(.workspace, .history-view, .todo-view, .git-view, .start, .blank) {
   --app-region: no-drag;
 }
 .topbar {
+  container: toolbar / inline-size;
   --controls: var(--mygo-titlebar-inset-right, 0px);
   position: relative;
   height: var(--mygo-titlebar-height, 56px);

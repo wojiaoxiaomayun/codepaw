@@ -19,6 +19,8 @@ Windows 多会话桌面面板。MyGo 承载 Vue 3 界面，Go 后端通过标准
 
 Ctrl + N 新建，Ctrl + K 查历史，Ctrl + B 折叠侧栏。
 
+拖动左侧栏右边缘可调整宽度，松开后会在本机记住。双击分隔线恢复默认宽度。也可以按 Tab 聚焦分隔线，用左右方向键调节，Home 和 End 可直接调到最窄或最宽。
+
 ## 系统托盘
 
 - 默认点主窗口右上角的 × 会收起到 Windows 托盘。运行中的任务和已启动的待办队列会继续执行。鼠标停在图标上可查看运行、待处理和排队数量。
@@ -33,6 +35,7 @@ Ctrl + N 新建，Ctrl + K 查历史，Ctrl + B 折叠侧栏。
 
 ## 执行过程和追加消息
 
+- 运行时可在对话底部查看已用时间。每轮结束后，回复上方会保留整轮用时，停止或失败的轮次也会标明状态。点击带箭头的用时可查看开始和结束时间。历史记录缺少计时数据时不显示用时。
 - 连续的命令、文件编辑和工具调用会汇总到「执行过程」，默认折叠。展开可看 Codex 提供的读取路径、命令、输出、退出码和耗时。长输出保留末尾 10 万个字符。「精简执行细节」会隐藏这些记录。
 - 任务运行中，按 Ctrl + Enter 或点「立即引导」把补充要求发给本轮。按 Enter 或点「排队发送」则在前一轮完成后按顺序逐条开启新一轮。Shift + Enter 换行。引用其他会话需要在新一轮授权，请排队发送。
 - 每个会话单独排队。队列中可以暂停、移回输入框编辑、移除或改为立即引导。等待回复或审批时不会启动下一轮。失败、停止、断线后，请检查队列再点「继续发送」。
@@ -58,7 +61,7 @@ Ctrl + N 新建，Ctrl + K 查历史，Ctrl + B 折叠侧栏。
 
 ## 设置
 
-点击左下角齿轮或按 `Ctrl + ,` 打开设置。侧栏收起时，齿轮在右上角。左侧可切换「模型与权限」「外观」「网络代理」「窗口与通知」「关于与更新」。切换分类会保留修改，点「保存设置」一起保存到本机。取消或按 Esc 可放弃本次修改。
+点击左下角齿轮或按 `Ctrl + ,` 打开设置。侧栏收起时，齿轮在右上角。左侧可切换「模型与权限」「外观」「外部编辑器」「网络代理」「窗口与通知」「关于与更新」。切换分类会保留修改，点「保存设置」一起保存到本机。取消或按 Esc 可放弃本次修改。
 
 「全部恢复默认」会重置所有分类的选项，点「保存设置」后生效。
 
@@ -74,6 +77,14 @@ Ctrl + N 新建，Ctrl + K 查历史，Ctrl + B 折叠侧栏。
 - “主题色”有青柠、薄荷、晴空、靛蓝、鸢紫、蔷薇、珊瑚和琥珀八款预设。点击色块或用方向键切换可即时预览。右上角的深浅模式切换会保留选色，项目分组和状态提示各自保留原色。
 - 窗口和运行中的任务栏图标随选色预览，取消后恢复原色。点击“保存设置”或切换深浅模式后，面板会同步桌面快捷方式的图标。桌面上还没有快捷方式时，可以在色板下方点击“创建桌面快捷方式”，使用已保存的颜色。
 - 仅同步当前用户桌面和任务栏中直接指向当前程序的快捷方式，不会自动固定应用。Windows 可能会暂时保留固定图标的旧颜色。资源管理器中 `CodexBoard.exe` 文件本身使用内置的默认图标。
+
+### 外部编辑器
+
+- 在「外部编辑器」里点「添加编辑器」，选择编辑器程序（如 VS Code 的 `Code.exe`）或指向该程序的桌面快捷方式（`.lnk`）。可以添加多个编辑器，点击名称可改名，点垃圾桶可移除。最后点「保存设置」。
+- 点击会话右上角的文件夹下拉按钮，或打开左侧项目的「⋯」或右键菜单，选择「用 VS Code 打开」等选项即可打开对应目录。菜单中的「配置编辑器…」可直接进入设置。
+- 选择快捷方式时，面板会保存目标程序路径。启动编辑器时只传入所选目录，忽略快捷方式原有的参数。编辑器需支持从命令行打开目录。
+- 添加编辑器和启动面板时会从目标 EXE 读取原生图标，在设置、项目和会话菜单中显示。快捷方式的箭头和自定义图标不会带入。读不到图标时显示通用代码图标。
+- 配置保存在 `%APPDATA%\Codex Board\editors.json`。移除条目或「全部恢复默认」并保存会清除对应配置，已安装的编辑器不受影响。
 
 ### 模型与权限
 
@@ -141,16 +152,18 @@ Ctrl + N 新建，Ctrl + K 查历史，Ctrl + B 折叠侧栏。
 ## 项目与终端
 
 - 左侧的「筛选项目或分组」可按项目名、目录路径或分组名查找。筛选时自动展开匹配的分组，按 Esc 清空输入后恢复原来的折叠状态。筛选本身不会改变当前页面或已打开的会话。
-- 项目右侧「＋」新建会话。「⋯」或右键菜单可以在文件资源管理器中打开项目、在终端中打开项目、移动到分组。打开的会话集中显示在右侧预览中。尚未发送的新会话草稿收起后仍可从预览找回。
+- 项目右侧「＋」新建会话。「⋯」或右键菜单可以用文件资源管理器、终端或已配置的编辑器打开项目，也可以移动项目到其他分组。打开的会话集中显示在右侧预览中。尚未发送的新会话草稿收起后仍可从预览找回。
+- 点击会话右上角的文件夹下拉按钮，可用文件资源管理器、终端或已配置的编辑器打开该会话的工作目录。「在终端中打开」会在底部为该目录新建一个 PowerShell 标签，保留已有终端。
 - 终端横跨左侧栏以外的整个主面板底部，在会话面板、Todos、Git 和历史会话中共用。点击「终端」或按 Ctrl + 反引号展开或收起。项目明确时直接打开该目录，否则可在下拉列表中选择项目。
 - 「＋」在当前终端的初始目录新建标签，旁边的下拉箭头可选其他项目。拖动面板上边缘调整高度，双击恢复默认高度。选中文本后按 Ctrl + C 复制，未选中文本时按 Ctrl + C 中断命令。收起面板和切换页面都会保留终端。点击垃圾桶可关闭当前终端，退出应用会关闭全部终端。
-- 桌面版通过 Windows 伪控制台运行 PowerShell，优先使用 pwsh.exe，否则使用系统自带的 Windows PowerShell。终端以当前 Windows 用户身份运行，独立于 Codex 会话的权限设置。
+- 新建终端会加载 PowerShell 的个人配置（`$PROFILE`），支持自定义提示符和 Git 分支。Windows Terminal 默认使用 Windows PowerShell 时，面板也使用系统自带的 Windows PowerShell。其他情况下优先使用 `pwsh.exe`，找不到时使用 Windows PowerShell。终端以当前 Windows 用户身份运行，独立于 Codex 会话的权限设置。
+- 面板会读取 Windows Terminal 默认配置中的字体、字号、配色和光标样式。读取不到的选项沿用面板样式。修改配置后新建终端标签即可生效。启动目录仍使用所选项目，面板不会执行 Windows Terminal 配置里的附加命令。
 
 ## 项目分组
 
 - 点击侧栏项目名，右侧只显示该项目的会话和历史记录，新建会话时也会预选这个项目。选中的项目在侧栏高亮，再点一次或点击“会话面板”可查看全部项目。
 - 点侧栏“项目”右侧的“＋ 分组”，输入名称、选择颜色，勾选项目后创建。可以搜索完整路径来区分同名文件夹，也可以先建空组。
-- 每个项目归属一个组。拖动项目到组名上，或右键项目点「移动到分组」再选择目标组。移到“未分组”即可解除归属。
+- 每个项目归属一个组。可将项目拖到组名上，也可以右键项目或点击「⋯」，将鼠标移到「移动到分组」上，在旁边展开的二级菜单中选择目标组。移到“未分组”即可解除归属。
 - 点组名筛选会话面板和历史会话，点击顶部的 × 清除筛选。右侧预览始终保留所有打开的窗口。组名旁的数字是项目数，绿点旁的数字是运行中的会话数。新建会话时当前组优先显示，可以按组名搜索。
 - 点组名前的箭头折叠或展开。点击组名右侧的“…”批量调整成员、改名、换色、排序或删除分组。删除组后，组内项目回到“未分组”，文件和会话保留。
 - 分组、排序和折叠状态保存在当前设备的 Codex Board 本地存储中。窗口右上角的“按项目分组”仍按各项目目录排列会话。
@@ -226,6 +239,12 @@ playwright-cli -s=cbgroup close
 playwright-cli -s=cbterminal open about:blank
 playwright-cli -s=cbterminal run-code --filename=tests/terminal.js
 playwright-cli -s=cbterminal close
+playwright-cli -s=cbeditors open about:blank
+playwright-cli -s=cbeditors run-code --filename=tests/editors.js
+playwright-cli -s=cbeditors close
+playwright-cli -s=cbsidebar open about:blank
+playwright-cli -s=cbsidebar run-code --filename=tests/sidebar.js
+playwright-cli -s=cbsidebar close
 playwright-cli -s=cbtodos open about:blank
 playwright-cli -s=cbtodos run-code --filename=tests/todos.js
 playwright-cli -s=cbtodos close
@@ -235,6 +254,9 @@ playwright-cli -s=cbqueue close
 playwright-cli -s=cbmessages open about:blank
 playwright-cli -s=cbmessages run-code --filename=tests/message-actions.js
 playwright-cli -s=cbmessages close
+playwright-cli -s=cbtimes open about:blank
+playwright-cli -s=cbtimes run-code --filename=tests/turn-times.js
+playwright-cli -s=cbtimes close
 playwright-cli -s=cbgit open about:blank
 playwright-cli -s=cbgit run-code --filename=tests/git.js
 playwright-cli -s=cbgit close
