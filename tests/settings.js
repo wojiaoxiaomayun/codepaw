@@ -174,6 +174,7 @@ async (page) => {
   assert(!(await tray.isChecked()), 'tray setting persisted')
   await settings.getByText('取消').click()
   await page.locator('button.new').click()
+  await page.locator('.pane .folder-control').click()
   await picker.waitFor()
   assert(!(await picker.locator('.model, .effort, .access').count()), 'session settings should not appear in project list')
   await picker.locator('.choice-row').first().click()
@@ -194,7 +195,7 @@ async (page) => {
   await verify(pane)
   await verify(history)
   await page.keyboard.press('Control+n')
-  await picker.locator('.choice-row').first().click()
+  assert(!await picker.count(), 'Ctrl+N opened project selection')
   await has(page.locator('.pane').last(), 'access', '只读')
   await has(page.locator('.pane').last(), 'model', 'Codex Mini')
   // Explicitly opt out of restoring the open panes to check fresh composer defaults.

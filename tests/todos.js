@@ -157,7 +157,7 @@ async (page) => {
   await page.locator('.topbar button[title$="色主题"]').click()
   await page.setViewportSize({ width: 820, height: 640 })
   await page.locator('.new').click()
-  await page.locator('.project-panel:popover-open .choice-row').first().click()
+  assert(await page.locator('.pane .folder-control').isVisible(), 'new session from Todos')
   await page.locator('.task-cards .task-link').waitFor()
   await nav.click()
   assert(await page.locator('.task-cards').isHidden(), 'Todos should hide the preview rail')

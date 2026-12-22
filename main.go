@@ -414,6 +414,7 @@ func main() {
 			}
 		}
 		w.Page().OnWillNavigate(func(e *mygo.NavigateEvent) { e.PreventDefault() })
+		w.Page().OnContextMenu(func(e *mygo.ContextMenuEvent) { e.PreventDefault() })
 		mygo.App.OnSecondInstance(func([]string, string) { showBoard(w) })
 		mygo.App.OnNotificationClick(func(id string) {
 			showBoard(w)

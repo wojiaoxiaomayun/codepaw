@@ -10,7 +10,9 @@ import {
   Folder,
   FolderOpen,
   FolderPlus,
+  GitBranch,
   Layers3,
+  ListTodo,
   Pencil,
   Plus,
   Search,
@@ -240,6 +242,10 @@ function openTerminal() {
   menu.value?.hidePopover()
   emit('terminal', menuProject.value)
 }
+function openProjectView(target: 'git' | 'todos') {
+  menu.value?.hidePopover()
+  navigate(target, { project: menuProject.value })
+}
 function launchEditor(app: ProjectEditor) {
   menu.value?.hidePopover()
   void openInEditor(app, menuProject.value)
@@ -414,6 +420,9 @@ defineExpose({ reveal, edit, openSessionMenu })
         <div class="move-title truncate" :title="menuProject">{{ nameOf(menuProject) }}</div>
         <button @click="openFolder"><FolderOpen />在文件夹中打开</button>
         <button @click="openTerminal"><SquareTerminal />在终端中打开</button>
+        <hr />
+        <button @click="openProjectView('git')"><GitBranch />打开 Git</button>
+        <button @click="openProjectView('todos')"><ListTodo />打开 Todos</button>
         <hr />
         <button v-for="app in savedEditors" :key="app.path" :title="app.path" @click="launchEditor(app)">
           <EditorIcon :icon="app.icon" :size="16" /><span class="truncate">用 {{ app.name }} 打开</span>

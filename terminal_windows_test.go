@@ -10,6 +10,27 @@ import (
 	"time"
 )
 
+func TestTerminalURL(t *testing.T) {
+	for _, raw := range []string{
+		"http://localhost:5173/", "http://127.0.0.1:3000", "http://[::1]:8080/test",
+		"https://example.com/docs?q=hello%20world&lang=zh#section", "HTTPS://example.com/中文",
+	} {
+		if !validTerminalURL(raw) {
+			t.Errorf("expected browser URL: %q", raw)
+		}
+	}
+	for _, raw := range []string{
+		"", "http:", "https:example.com", "http://:3000", "//example.com",
+		"file:///C:/temp/readme", "javascript:alert(1)", "data:text/html,test", "vscode://file/test",
+		"https://user:pass@example.com/", "https://example.com/\nfoo", "https://example.com/\"foo",
+		"https://example.com\\test", "http://example.com/\x00", "http://localhost:badport/",
+	} {
+		if validTerminalURL(raw) {
+			t.Errorf("unexpected browser URL: %q", raw)
+		}
+	}
+}
+
 func TestTerminalProfile(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("LOCALAPPDATA", root)

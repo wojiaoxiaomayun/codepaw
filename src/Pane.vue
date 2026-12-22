@@ -38,12 +38,15 @@ import {
   type Session,
 } from './board'
 import MessageStream from './MessageStream.vue'
+import GitBranchPicker from './GitBranchPicker.vue'
+import ProjectPicker from './ProjectPicker.vue'
 import { formatTurnTime } from './turnTiming'
 import DraftInput from './DraftInput.vue'
 import MessageQueue from './MessageQueue.vue'
 import { hasDraft, reading } from './draft'
 const composer = ref<InstanceType<typeof DraftInput>>()
-const emit = defineEmits<{ new: []; actions: [event: MouseEvent] }>()
+const project = ref<InstanceType<typeof ProjectPicker>>()
+const emit = defineEmits<{ new: []; actions: [event: MouseEvent]; project: [path: string] }>()
 import SessionOptions from './SessionOptions.vue'
 import Approval from './Approval.vue'
 const props = defineProps<{ s: Session; solo: boolean; canZoom: boolean; compact: boolean }>()
@@ -67,6 +70,10 @@ const ready = computed(() => connected.value && hasDraft(props.s.draft) && !read
 function submit() {
   const { s } = props
   if (!ready.value) return
+  if (!s.cwd) {
+    void project.value?.open()
+    return
+  }
   if (s.active || (s.queue.length && !s.queuePaused)) {
     enqueue(s)
     composer.value?.focus()
@@ -189,6 +196,18 @@ function lineClass(line: string) {
       </div>
     </div>
     <Approval v-if="s.prompts.length" :p="s.prompts[0]" :key="s.prompts[0].id" :s="s" />
+    <ProjectPicker
+      v-if="!s.threadId"
+      ref="project"
+      class="pane-targets"
+      :cwd="s.cwd"
+      :disabled="s.active || s.starting || reading(s.draft)"
+      @change="emit('project', $event)"
+    />
+    <GitBranchPicker
+      v-else-if="s.cwd && !s.items.length && !s.active && !s.loading && !s.turnTime"
+      :cwd="s.cwd"
+    />
     <DraftInput
       ref="composer"
       :cwd="s.cwd"
@@ -197,6 +216,7 @@ function lineClass(line: string) {
       @submit="submit"
       @steer="guide"
       @new="emit('new')"
+      @project="emit('project', $event)"
       @diff="diffOpen = !diffOpen"
     >
       <template #before>
@@ -210,9 +230,6 @@ function lineClass(line: string) {
         :history="!!s.threadId"
       />
       <span class="ml" />
-      <span v-if="s.tokens" class="tokens" :title="s.tokens.toLocaleString() + ' tokens'"
-        >{{ s.tokens >= 1000 ? (s.tokens / 1000).toFixed(1) + 'k' : s.tokens }} tokens</span
-      >
       <button class="plain changes" v-if="s.diff" title="查看本轮变更" @click="diffOpen = !diffOpen">
         <FileDiff :size="14" /><span class="plus">+{{ stats[0] }}</span
         ><span class="minus">-{{ stats[1] }}</span>
@@ -249,5 +266,8 @@ function lineClass(line: string) {
         <ArrowUp :size="17" :stroke-width="2.6" />
       </button>
     </DraftInput>
+    <span v-if="s.tokens" class="tokens" :title="s.tokens.toLocaleString() + ' tokens'">
+      {{ s.tokens >= 1000 ? (s.tokens / 1000).toFixed(1) + 'k' : s.tokens }} tokens
+    </span>
   </section>
 </template>

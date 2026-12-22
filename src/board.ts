@@ -1,7 +1,7 @@
 import { computed, markRaw, nextTick, reactive, ref, watch } from 'vue'
 import { summarizeChanges, type EditSummary, type FileChange } from './turnChanges'
 import { isExecution, recordStep, settleStep } from './execution'
-import { recordTurnTime, type TurnTimes } from './turnTiming'
+import { makeTurnTime, type TurnTimes } from './turnTiming'
 import { emptyDraft, hasDraft, inputs, reading, type Draft, type Content } from './draft'
 import { savedDefaults, savedSettings, type Access, type SessionConfig } from './defaults'
 import { createQuota } from './quota'
@@ -104,6 +104,7 @@ export type Session = SessionConfig & {
   key: string
   threadId: string
   cwd: string
+  draftScope?: { project: string; group: string }
   title: string
   loaded: boolean
   items: Item[]
@@ -126,6 +127,7 @@ export type Session = SessionConfig & {
   editTurn?: string
   applied: Map<string, FileChange[]>
   editCard?: Item
+  turnTime?: Item
   plan: Step[]
   started: number
   elapsed: number
@@ -158,15 +160,18 @@ export const sections = computed<ProjectGroup[]>(() => [
   },
 ])
 export const selectedGroup = computed(() => sections.value.find((g) => g.id === groupFilter.value))
-const belongs = (path: string) =>
-  !groupFilter.value || (owners.value.get(normalize(path))?.id || ungrouped) === groupFilter.value
-export const scopedSessions = computed(() => sessions.value.filter((s) => belongs(s.cwd)))
+// Keep an unassigned draft visible under the filter it was opened from.
+// The filter never supplies a working directory for a Codex request.
+const inGroup = (s: Session) =>
+  !groupFilter.value ||
+  (s.draftScope?.group ?? owners.value.get(normalize(s.cwd))?.id ?? ungrouped) === groupFilter.value
+const inProject = (s: Session) =>
+  !projectFilter.value || same(s.draftScope?.project ?? s.cwd, projectFilter.value)
+export const scopedSessions = computed(() => sessions.value.filter(inGroup))
 // The preview rail follows the windows, independent of project filters and zoom.
 export const previewSessions = computed(() => sessions.value.filter((s) => s.visibility !== 'closed'))
 export const current = computed(() =>
-  scopedSessions.value.filter(
-    (s) => s.visibility === 'open' && (!projectFilter.value || same(s.cwd, projectFilter.value)),
-  ),
+  scopedSessions.value.filter((s) => s.visibility === 'open' && inProject(s)),
 )
 export const visible = computed(() => current.value.filter((s) => !focus.value || s.key === focus.value))
 export const defaultModel = computed(() => models.value.find((m) => m.isDefault)?.model || '')
@@ -530,8 +535,8 @@ export function navigate(to: View, scope: { project?: string; group?: string } =
 export function show(s: Session, solo = false) {
   shelf.value = 'all'
   s.visibility = 'open'
-  if (!belongs(s.cwd)) groupFilter.value = ''
-  if (projectFilter.value && !same(s.cwd, projectFilter.value)) projectFilter.value = ''
+  if (!inGroup(s)) groupFilter.value = ''
+  if (!inProject(s)) projectFilter.value = ''
   search.value = ''
   view.value = 'all'
   focus.value = solo ? s.key : ''
@@ -563,12 +568,21 @@ export function swap(a: string, b: string) {
   ;[list[i], list[j]] = [list[j], list[i]]
   sessions.value = list
 }
+export function setSessionProject(s: Session, path: string) {
+  if (!path || s.threadId || s.active || s.starting) return false
+  s.cwd = path
+  s.draftScope = undefined
+  remember(path)
+  show(s, focus.value === s.key)
+  return true
+}
 export function make(cwd: string, { model, effort, access }: SessionConfig, t?: Thread, activate = true) {
   const s = reactive<Session>({
     key: crypto.randomUUID(),
     threadId: t?.id || '',
     title: t ? titleOf(t) : '新会话',
     cwd,
+    draftScope: cwd ? undefined : { project: projectFilter.value, group: groupFilter.value },
     model,
     effort,
     access,
@@ -591,7 +605,7 @@ export function make(cwd: string, { model, effort, access }: SessionConfig, t?: 
     started: 0,
     elapsed: 0,
   })
-  remember(cwd)
+  if (cwd) remember(cwd)
   sessions.value.push(s)
   if (activate) show(s)
   return s
@@ -645,9 +659,10 @@ export async function loadTurns(s: Session) {
           item.status = 'interrupted'
         collectEdit(applied, item)
       }
-      recordTurnTime(items, turn.id, turn.status, turn)
-      const card = editCard(s.cwd, applied, turn.diff)
+      const card = turn.status === 'inProgress' ? undefined : editCard(s.cwd, applied, turn.diff)
       if (card) items.push(card)
+      const time = makeTurnTime(turn.id, turn.status, turn)
+      if (time) items.push(time)
       return items
     })
     s.items = [...data, ...s.items]
@@ -676,10 +691,12 @@ function editCard(cwd: string, applied: Map<string, FileChange[]>, diff?: string
   return card
 }
 
-// Keep the current card after the streaming answer. Freeze its position in
-// history on the next turn, even if the preceding turn was interrupted.
-function nextEdits(s: Session) {
+// Late diffs can still update the current card. Freeze it before the time
+// label when the next turn starts, in the same order as loaded history.
+function freezeTurn(s: Session) {
   if (s.editCard) s.items.push(s.editCard)
+  if (s.turnTime) s.items.push(s.turnTime)
+  s.turnTime = undefined
   s.editCard = undefined
   s.editTurn = undefined
   s.diff = undefined
@@ -730,10 +747,10 @@ function finish(s: Session, status: Session['status'], err = '', keepQuestions =
   for (const item of s.items) if (item.live) settleStep(item, status)
   if (status !== 'done' && s.queue.length) s.queuePaused = true
   const turnId = turn?.id || s.turnId
-  const elapsed = turnId
-    ? recordTurnTime(s.items, turnId, status === 'done' ? 'completed' : status, turn ?? {}, s.started)
+  s.turnTime = turnId
+    ? makeTurnTime(turnId, status === 'done' ? 'completed' : status, turn ?? {}, s.started)
     : undefined
-  s.elapsed = elapsed ?? Math.max(0, Date.now() - s.started)
+  s.elapsed = s.turnTime?.durationMs ?? Math.max(0, Date.now() - s.started)
   s.active = false
   s.turnId = ''
   s.status = status
@@ -747,6 +764,7 @@ function finish(s: Session, status: Session['status'], err = '', keepQuestions =
 }
 // A question reply, queued message or todo can start a turn without consuming the composer's draft.
 export async function send(s: Session, source?: string | Draft) {
+  if (!s.cwd) return
   const answer = typeof source === 'string'
   if (!answer && s.prompts.length) return
   const draft = answer ? { text: source, files: [] } : (source ?? s.draft)
@@ -771,7 +789,7 @@ export async function send(s: Session, source?: string | Draft) {
   if (source === undefined) s.draft = emptyDraft()
   s.pending = { type: 'userMessage', id: 'pending', content: input }
   s.plan = []
-  nextEdits(s)
+  freezeTurn(s)
   s.started = Date.now()
   s.status = 'idle'
   if (!s.threadId) s.title = (draft.text.trim() || draft.files[0].name).replace(/\s+/g, ' ').slice(0, 64)
@@ -1009,7 +1027,7 @@ function update(raw: string) {
   }
   switch (method) {
     case 'turn/started':
-      if (s.editTurn && s.editTurn !== p.turn.id) nextEdits(s)
+      if (s.turnTime || (s.editTurn && s.editTurn !== p.turn.id)) freezeTurn(s)
       if (!s.active) s.started = p.turn.startedAt != null ? p.turn.startedAt * 1000 : Date.now()
       s.editTurn = p.turn.id
       s.turnId = p.turn.id

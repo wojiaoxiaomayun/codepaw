@@ -3,6 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch 
 import { call } from 'mygo-runtime'
 import { Terminal, type ITheme } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
+import { WebLinksAddon } from '@xterm/addon-web-links'
 import '@xterm/xterm/css/xterm.css'
 import { message, toast } from './board'
 
@@ -18,6 +19,20 @@ const colors = computed(() => ({
 }))
 const fit = new FitAddon()
 let term: Terminal | undefined
+const linkHint = ref('')
+// Plain URLs and named OSC 8 hyperlinks must both open outside the desktop WebView.
+const links = {
+  activate(event: MouseEvent, uri: string) {
+    if (!event.ctrlKey || event.button !== 0 || term?.hasSelection()) return
+    void call('Board.OpenTerminalURL', uri).catch((e) => toast('打开链接失败 · ' + message(e)))
+  },
+  hover(_event: MouseEvent, uri: string) {
+    linkHint.value = 'Ctrl + 鼠标左键在浏览器中打开\n' + uri
+  },
+  leave() {
+    linkHint.value = ''
+  },
+}
 let id = ''
 let disposed = false
 let frame = 0
@@ -138,10 +153,10 @@ onMounted(async () => {
     lineHeight: font ? 1 : 1.18,
     scrollback: 5000,
     disableStdin: true,
-    // Links printed by a shell must not navigate the app's privileged WebView.
-    linkHandler: { activate: () => {} },
+    linkHandler: links,
   }))
   x.loadAddon(fit)
+  x.loadAddon(new WebLinksAddon(links.activate, links))
   x.open(screen.value!)
   fit.fit()
   x.onData(send)
@@ -201,7 +216,7 @@ defineExpose({
     :aria-label="'PowerShell · ' + cwd"
     @mousedown.self="term?.focus()"
   >
-    <div ref="screen" class="console-host"></div>
+    <div ref="screen" class="console-host" :title="linkHint || undefined"></div>
     <span v-if="starting">正在启动 PowerShell…</span>
   </div>
 </template>

@@ -54,6 +54,7 @@ function snapshot(layout: Layout) {
     focus: panes.findIndex((s) => s.key === focus.value),
     panes: panes.map((s) => ({
       cwd: s.cwd,
+      draftScope: s.draftScope,
       id: s.threadId,
       title: s.title,
       visibility: s.visibility,
@@ -109,7 +110,8 @@ export async function restoreWorkspace(layout: Layout) {
       projectFilter.value = data.projectFilter || ''
       const restore: ReturnType<typeof make>[] = []
       for (const [i, p] of data.panes.entries()) {
-        if (!p.cwd || (p.id && sessions.value.some((s) => s.threadId === p.id))) continue
+        if (!p.cwd && (p.id || !p.draftScope)) continue
+        if (p.id && sessions.value.some((s) => s.threadId === p.id)) continue
         const config: SessionConfig = {
           model: p.model,
           effort: p.effort,
@@ -121,6 +123,7 @@ export async function restoreWorkspace(layout: Layout) {
           p.id ? { id: p.id, name: p.title, cwd: p.cwd, updatedAt: 0 } : undefined,
           false,
         )
+        if (!p.cwd) s.draftScope = p.draftScope
         s.title = p.title
         s.visibility = p.visibility === 'open' ? 'open' : 'background'
         s.draft = p.draft

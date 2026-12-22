@@ -3,10 +3,8 @@ import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { call } from 'mygo-runtime'
 import {
   ArrowUp,
-  ChevronDown,
   Columns3,
   Folder,
-  FolderOpen,
   Folders,
   GitBranch,
   History,
@@ -39,6 +37,7 @@ import {
   notice,
   offline,
   send,
+  setSessionProject,
   sessions,
   sessionDefaults,
   toast,
@@ -54,7 +53,7 @@ import boardMark from './board.svg?raw'
 import HistoryList from './History.vue'
 import TodoList from './TodoList.vue'
 import GitView from './GitView.vue'
-import GitBranchPicker from './GitBranchPicker.vue'
+import ProjectPicker from './ProjectPicker.vue'
 import { incomplete, queuedTodos } from './todos'
 import { restoreWorkspace } from './workspace'
 import Pane from './Pane.vue'
@@ -62,7 +61,6 @@ import TaskCards from './TaskCards.vue'
 import TerminalPanel from './TerminalPanel.vue'
 import WindowButtons from './WindowButtons.vue'
 import DraftInput from './DraftInput.vue'
-import ChoiceMenu from './ChoiceMenu.vue'
 import { emptyDraft, hasDraft, preview, reading } from './draft'
 import SessionOptions from './SessionOptions.vue'
 import Settings from './Settings.vue'
@@ -74,7 +72,6 @@ import { loadEditors } from './editors'
 import Projects from './Projects.vue'
 import ResizableSidebar from './ResizableSidebar.vue'
 import { ungrouped } from './groups'
-import { projectOptions } from './projectOptions'
 const sidebar = ref<InstanceType<typeof Projects>>()
 const terminalPanel = ref<InstanceType<typeof TerminalPanel>>()
 const titles = { all: '会话面板', todos: 'Todos', git: 'Git', history: '历史会话' }
@@ -141,9 +138,7 @@ watch(preview, (src) => {
   if (src) lightbox.value?.showModal()
   else lightbox.value?.close()
 })
-const introProject = ref<InstanceType<typeof ChoiceMenu>>()
-const sideProject = ref<InstanceType<typeof ChoiceMenu>>()
-const topProject = ref<InstanceType<typeof ChoiceMenu>>()
+const introProject = ref<InstanceType<typeof ProjectPicker>>()
 const composer = ref<InstanceType<typeof DraftInput>>()
 const groupedByProject = computed(() => grouped.value && !focus.value && visible.value.length > 1)
 const groups = computed(() => {
@@ -168,16 +163,18 @@ function selectProject(path: string) {
   draftProject.value = path
   nextTick(() => composer.value?.focus())
 }
-function newSession(path = '') {
-  if (path) create(path)
-  else void (collapsed.value ? topProject : sideProject).value?.open()
+function focusDraft(s: Session) {
+  nextTick(() => document.getElementById(s.key)?.querySelector('textarea')?.focus())
 }
-function create(path: string, useDraft = false) {
-  if (!path) return
-  if (!connected.value) return toast(connecting.value ? '正在连接，请稍后重试' : '请先连接 Codex 服务')
+function chooseProject(s: Session, path: string) {
+  if (!setSessionProject(s, path)) return
+  sidebar.value?.reveal(path)
+  focusDraft(s)
+}
+function newSession(path = '', useDraft = false) {
   if (useDraft && reading(initial.value)) return
   const s = make(path, useDraft ? intro.value : sessionDefaults.value)
-  sidebar.value?.reveal(path)
+  if (path) sidebar.value?.reveal(path)
   if (useDraft) {
     s.draft = initial.value
     initial.value = emptyDraft()
@@ -185,11 +182,11 @@ function create(path: string, useDraft = false) {
     intro.value = { ...sessionDefaults.value }
   }
   if (hasDraft(s.draft)) void send(s)
-  else nextTick(() => document.getElementById(s.key)?.querySelector('textarea')?.focus())
+  else focusDraft(s)
 }
 function submitIntro() {
   if (!connected.value || reading(initial.value)) return
-  if (introCwd.value) create(introCwd.value, true)
+  if (introCwd.value) newSession(introCwd.value, true)
   else void introProject.value?.open()
 }
 function key(e: KeyboardEvent) {
@@ -258,18 +255,9 @@ onUnmounted(() => window.removeEventListener('keydown', key))
           v{{ appVersion }}
         </button>
       </div>
-      <ChoiceMenu
-        v-if="!collapsed"
-        ref="sideProject"
-        trigger-class="primary new"
-        kind="project"
-        label="新建会话"
-        :options="projectOptions"
-        :value="projectFilter"
-        @change="newSession"
-      >
+      <button v-if="!collapsed" class="primary new" title="新建会话" @click="newSession()">
         <Plus :size="18" />新建会话 <kbd class="ml">Ctrl N</kbd>
-      </ChoiceMenu>
+      </button>
       <nav>
         <button :class="{ picked: view === 'all' && !projectFilter }" @click="navigate('all')">
           <LayoutDashboard />会话面板<span class="count ml">{{
@@ -383,17 +371,15 @@ onUnmounted(() => window.removeEventListener('keydown', key))
           >
             <SettingsIcon />
           </button>
-          <ChoiceMenu
+          <button
             v-if="collapsed"
-            ref="topProject"
-            trigger-class="primary"
-            kind="project"
-            label="新建会话"
-            :options="projectOptions"
-            :value="projectFilter"
-            @change="newSession"
-            ><Plus :size="16" />新建</ChoiceMenu
+            class="primary"
+            title="新建会话"
+            aria-label="新建会话"
+            @click="newSession()"
           >
+            <Plus :size="16" />新建
+          </button>
         </div>
         <WindowButtons v-if="customButtons" />
       </header>
@@ -403,7 +389,7 @@ onUnmounted(() => window.removeEventListener('keydown', key))
 
       <TodoList v-if="view === 'todos'" @new="newSession" />
       <GitView v-else-if="view === 'git'" />
-      <div v-else-if="selectedGroup && !selectedGroup.paths.length" class="blank">
+      <div v-else-if="selectedGroup && !selectedGroup.paths.length && !visible.length" class="blank">
         <Layers3 :size="33" :style="{ color: selectedGroup.color }" />
         <h3>{{ selectedGroup.id === ungrouped ? '所有项目都已分组' : '这个分组还没有项目' }}</h3>
         <button v-if="selectedGroup.id !== ungrouped" class="secondary" @click="sidebar?.edit(selectedGroup)">
@@ -428,6 +414,7 @@ onUnmounted(() => window.removeEventListener('keydown', key))
               :key="s.key"
               :s="s"
               @new="newSession(s.cwd)"
+              @project="chooseProject(s, $event)"
               @actions="sidebar?.openSessionMenu($event, s.cwd)"
               :solo="!!focus"
               :compact="compact"
@@ -478,23 +465,13 @@ onUnmounted(() => window.removeEventListener('keydown', key))
                   : '开始新会话'
             }}
           </h1>
-          <div class="intro-targets row">
-            <ChoiceMenu
-              ref="introProject"
-              trigger-class="folder-control"
-              kind="project"
-              label="选择项目"
-              :options="projectOptions"
-              :value="introCwd"
-              :disabled="reading(initial)"
-              @change="selectProject"
-            >
-              <FolderOpen :size="16" />
-              <span class="truncate">{{ introCwd ? nameOf(introCwd) : '选择项目' }}</span>
-              <ChevronDown :size="13" />
-            </ChoiceMenu>
-            <GitBranchPicker v-if="introCwd" :cwd="introCwd" />
-          </div>
+          <ProjectPicker
+            ref="introProject"
+            class="intro-targets"
+            :cwd="introCwd"
+            :disabled="reading(initial)"
+            @change="selectProject"
+          />
           <DraftInput
             ref="composer"
             :cwd="introCwd"

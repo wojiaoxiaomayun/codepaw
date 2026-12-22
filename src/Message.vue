@@ -25,22 +25,15 @@ const expanded = new WeakMap<Item, Set<number>>()
 </script>
 <script setup lang="ts">
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
-import {
-  ArrowUpRight,
-  ChevronRight,
-  Copy,
-  FileCode2,
-  ImageOff,
-  MessageSquare,
-  GitFork,
-  Pencil,
-} from 'lucide-vue-next'
-import { toast, type Item } from './board'
+import { ArrowUpRight, ChevronRight, Copy, FileCode2, ImageOff, MessageSquare, Pencil } from 'lucide-vue-next'
+import type { Item } from './board'
 import { preview } from './draft'
-import { userImages, userSections, userText } from './messageContent'
+import { copy } from './messageActions'
+import { messageText, userImages, userSections, userText } from './messageContent'
 import { openReference } from './threadReferences'
+import ReplyActions from './ReplyActions.vue'
 import TurnEdits from './TurnEdits.vue'
-const props = defineProps<{ item: Item; forking?: boolean; reply: boolean }>()
+const props = defineProps<{ item: Item; forking?: boolean; reply: boolean; timed: boolean }>()
 const emit = defineEmits<{ review: [path: string]; edit: []; fork: [turnId: string] }>()
 const it = computed(() => props.item)
 const failed = ref(new Set<string>())
@@ -58,7 +51,7 @@ function toggle(event: Event, key: number) {
   if ((event.target as HTMLDetailsElement).open) open.value.add(key)
   else open.value.delete(key)
 }
-const text = computed(() => it.value.text || it.value.summary?.join('\n') || '')
+const text = computed(() => messageText(it.value))
 // A large, still-streaming response can receive many deltas per frame.
 // Coalesce the expensive Markdown pass without delaying the underlying text.
 const markdownSource = ref(text.value)
@@ -79,14 +72,6 @@ function copyCode(event: MouseEvent) {
   const button = (event.target as Element).closest('.copy-code')
   const block = button?.parentElement?.querySelector('pre code')
   if (block) void copy(block.textContent || '', '代码')
-}
-async function copy(value: string, kind: string) {
-  try {
-    await navigator.clipboard.writeText(value)
-    toast('已复制' + kind)
-  } catch {
-    toast('无法访问剪贴板，请手动复制')
-  }
 }
 </script>
 <template>
@@ -154,18 +139,7 @@ async function copy(value: string, kind: string) {
     :class="{ comment: it.phase === 'commentary' }"
   >
     <article v-if="text" v-html="body" class="markdown" @click="copyCode"></article>
-    <div v-if="text && reply" class="row message-actions">
-      <button title="复制回复" class="icon copy" @click="copy(text, '回复')"><Copy /></button>
-      <button
-        v-if="it.turnId"
-        :disabled="forking"
-        title="从此回复新建分支"
-        class="icon"
-        @click="emit('fork', it.turnId)"
-      >
-        <GitFork />
-      </button>
-    </div>
+    <ReplyActions v-if="reply && !timed" :item="it" :forking="forking" @fork="emit('fork', $event)" />
   </div>
   <template v-else-if="it.type === 'reasoning'">
     <details v-if="text" class="trace" :open="open.has(-1)" @toggle="toggle($event, -1)">

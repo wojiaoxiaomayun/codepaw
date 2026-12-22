@@ -1,10 +1,13 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { ChevronRight } from 'lucide-vue-next'
 import type { Item } from './board'
+import ReplyActions from './ReplyActions.vue'
 import { formatTurnTime } from './turnTiming'
 
-const props = defineProps<{ item: Item }>()
+const props = defineProps<{ item: Item; reply?: Item; forking: boolean }>()
+const emit = defineEmits<{ fork: [turnId: string] }>()
+const expanded = ref(false)
 const label = computed(() => {
   const { status, durationMs } = props.item
   const time = formatTurnTime(durationMs ?? 0)
@@ -24,11 +27,16 @@ const range = computed(() => {
 </script>
 
 <template>
-  <details v-if="range" class="turn-time">
-    <summary>{{ label }}<ChevronRight :size="13" /></summary>
-    <div class="time-range">{{ range }}</div>
-  </details>
-  <div v-else class="turn-time">{{ label }}</div>
+  <div class="turn-time">
+    <div class="row time-line">
+      <button v-if="range" :aria-expanded="expanded" @click="expanded = !expanded">
+        {{ label }}<ChevronRight :size="13" />
+      </button>
+      <span v-else>{{ label }}</span>
+      <ReplyActions v-if="reply" :item="reply" :forking="forking" @fork="emit('fork', $event)" />
+    </div>
+    <div v-if="expanded && range" class="time-range">{{ range }}</div>
+  </div>
 </template>
 
 <style scoped>
@@ -40,18 +48,17 @@ const range = computed(() => {
   font-variant-numeric: tabular-nums;
   margin: 0 0 10px;
 }
-summary {
-  display: flex;
-  align-items: center;
-  width: fit-content;
+.time-line {
+  min-height: 23px;
+  flex-wrap: wrap;
+  gap: 2px 6px;
+}
+.time-line > button {
   gap: 4px;
-  list-style: none;
-  cursor: pointer;
+  white-space: normal;
+  text-align: left;
 }
-summary:hover {
-  color: var(--text);
-}
-details[open] svg {
+button[aria-expanded='true'] svg {
   transform: rotate(90deg);
 }
 .time-range {

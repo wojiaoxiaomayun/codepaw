@@ -12,6 +12,15 @@ import {
 import { emptyDraft, readImage, type Attachment } from './draft'
 import { userImages, userSections, userText } from './messageContent'
 
+export async function copy(value: string, kind: string) {
+  try {
+    await navigator.clipboard.writeText(value)
+    toast('已复制' + kind)
+  } catch {
+    toast('无法访问剪贴板，请手动复制')
+  }
+}
+
 // Reconstruct the editable parts of the original input without sharing the
 // composer or turning arbitrary paths from history into file reads.
 export async function messageDraft(item: Item, cwd: string) {

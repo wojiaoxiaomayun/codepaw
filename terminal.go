@@ -6,8 +6,10 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 
 	pty "github.com/aymanbagabas/go-pty"
@@ -31,6 +33,19 @@ func (b *Board) OpenProjectFolder(cwd string) error {
 		return err
 	}
 	return mygo.Shell.OpenPath(path)
+}
+
+func validTerminalURL(raw string) bool {
+	u, err := url.Parse(raw)
+	return err == nil && (u.Scheme == "http" || u.Scheme == "https") &&
+		u.Hostname() != "" && u.User == nil && !strings.ContainsAny(raw, "\\\" \t\r\n")
+}
+
+func (b *Board) OpenTerminalURL(raw string) error {
+	if !validTerminalURL(raw) {
+		return errors.New("仅支持不含登录信息的 HTTP 或 HTTPS 网址")
+	}
+	return mygo.Shell.OpenExternal(raw)
 }
 
 type terminalPool struct {

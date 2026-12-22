@@ -114,6 +114,12 @@
 .elapsed {
   margin: 0 4px;
 }
+.tokens {
+  align-self: center;
+  margin: 0 0 6px;
+  line-height: 15px;
+  color: var(--muted);
+}
 .pane .icon {
   width: 24px;
   height: 24px;
@@ -311,7 +317,11 @@
 .user-entry .message-actions {
   justify-content: flex-end;
 }
+.turn-time .message-actions {
+  margin-top: 0;
+}
 .answer:hover .message-actions,
+.turn-time:hover .message-actions,
 .user-entry:hover .message-actions,
 .message-actions:focus-within {
   opacity: 1;
@@ -506,6 +516,19 @@
   border-radius: 12px;
   background: var(--raised);
 }
+.pane-targets {
+  flex-shrink: 0;
+  margin: 6px 13px 0;
+}
+.pane > button.choice-trigger.branch {
+  align-self: flex-start;
+  flex-shrink: 0;
+  margin: 6px 13px 0;
+  max-width: min(100% - 26px, 276px);
+}
+.pane > .composer:has(+ .tokens) {
+  margin-bottom: 4px;
+}
 .composer textarea {
   font-size: 13.5px;
   field-sizing: content;
@@ -545,7 +568,7 @@
   }
 }
 @container (max-width: 485px) {
-  .tools:has(.follow-actions:not(.empty)) :is(.tokens, .shortcut) {
+  .tools:has(.follow-actions:not(.empty)) .shortcut {
     display: none;
   }
   .follow-actions button {
@@ -614,6 +637,16 @@
     margin: 14px auto 20px;
     padding: 13px 15px;
   }
+  .pane > button.choice-trigger.branch {
+    margin-left: max(6%, 50% - 420px);
+  }
+  .pane-targets {
+    width: min(88%, 840px);
+    margin-inline: auto;
+  }
+  .pane:has(> .branch, > .pane-targets) > .composer {
+    margin-top: 8px;
+  }
   .composer textarea {
     font-size: 14.5px;
     min-height: 38px;
@@ -629,7 +662,6 @@
 }
 @container (max-width:450px) {
   .elapsed,
-  .tokens,
   .drag {
     display: none;
   }
@@ -645,6 +677,14 @@
   .composer {
     margin: 6px 8px 8px;
     padding: 7px;
+  }
+  .pane > button.choice-trigger.branch {
+    margin-inline: 8px;
+    max-width: min(100% - 16px, 276px);
+  }
+  .pane-targets {
+    margin-inline: 8px;
+    gap: 4px;
   }
   .tools {
     gap: 2px;

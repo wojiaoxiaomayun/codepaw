@@ -30,7 +30,7 @@ async (page) => {
             ]
           }]})
           return JSON.stringify({nextCursor:'older', data:[{
-            id:'history',status:'completed', items:[
+            id:'history',status:'completed', durationMs:83500, items:[
               {id:'user', type:'userMessage', content:[{type:'text', text:'把待办和 Git 的项目选择也统一成带分组的下拉菜单。'}]},
               {id:'f1', type:'fileChange', status:'completed', changes:[
                 update,
@@ -56,7 +56,11 @@ async (page) => {
   await page.locator('.history-item').first().click()
   const cards = page.locator('.turn-edits')
   const card = cards.first()
+  const timeAfter = locator => locator.evaluate(el =>
+    !!el.closest('.message-row').nextElementSibling?.querySelector('.turn-time'))
   await card.getByText('已编辑 5 个文件').waitFor()
+  check(await timeAfter(card),'history time should follow the edits')
+  check(await page.locator('.turn-time').getByTitle('复制回复').isVisible(),'missing reply actions after history edits')
   const checkCounts = async (card, plus, minus) => {
     check(await card.locator('.totals .plus').innerText() === '+'+plus,'additions '+await card.innerText())
     check(await card.locator('.totals .minus').innerText() === '-'+minus,'deletions '+await card.innerText())
@@ -106,7 +110,7 @@ async (page) => {
     window.eventForBoard('item/completed',{item:window.applied})
     window.eventForBoard('item/completed',{item:window.applied})
   })
-  await checkCounts(cards.nth(2),1,1)
+  check(await cards.count()===2,'applied edit showed a card before completion')
   await page.evaluate(()=>{
     const send = window.eventForBoard
     const diff = 'diff --git a/src/App.vue b/src/App.vue\n--- a/src/App.vue\n+++ b/src/App.vue\n@@ -3 +3,2 @@\n-before\n+after\n+++ added\n'
@@ -114,9 +118,20 @@ async (page) => {
     send('turn/diff/updated',{turnId:'live',diff})
     send('turn/diff/updated',{turnId:'live',diff:diff+more})
     send('item/completed',{item:{type:'agentMessage',id:'live-answer',text:'已完成本轮更新。'}})
-    send('turn/completed',{turn:{id:'live',status:'completed',items:[window.applied]}})
   })
+  await page.locator('.pane .answer').getByText('已完成本轮更新。').waitFor()
+  check(await cards.count()===2,'diff or final answer exposed edits before the turn ended')
+  const liveDiff = page.getByTitle('查看本轮变更')
+  check((await liveDiff.innerText()).includes('+3'),'live diff totals lost')
+  await liveDiff.click()
+  await page.locator('.diff').getByText('+++ added', {exact:true}).waitFor()
+  await page.getByTitle('关闭变更').click()
+  await page.evaluate(()=>window.eventForBoard('turn/completed',{turn:{id:'live',status:'completed',items:[window.applied]}}))
+  check(await cards.count()===3,'expected one new edit summary on completion')
   await checkCounts(cards.nth(2),3,1)
+  check(await page.locator('.message-footer > .turn-time:last-child').isVisible(),'current time belongs below the edits')
+  check(await page.locator('.message-footer .turn-time').getByTitle('从此回复新建分支').isVisible(),'missing actions after live edits')
+  check(!(await page.locator('.answer .message-actions').count()),'duplicate actions above edit card')
   await cards.nth(2).getByText('测试.md').click()
   await dialog.locator('code').getByText('<script>demo</script>').waitFor()
   await page.keyboard.press('Escape')
@@ -128,10 +143,21 @@ async (page) => {
   })
   await checkCounts(cards.nth(3),1,1)
   await checkCounts(cards.nth(2),3,1)
+  check(await timeAfter(cards.nth(2)),'time moved ahead of edits on the next turn')
   await page.setViewportSize({width:700,height:700})
   await cards.last().getByText('查看变更').click()
   check(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth+1),'dialog overflow')
   await page.keyboard.press('Escape')
+  await page.evaluate(()=>{
+    const send = window.eventForBoard
+    send('turn/started',{turn:{id:'failed'}})
+    const changes = [{...window.applied.changes[0], path:'before-failure.ts'}]
+    send('item/completed',{turnId:'failed',item:{...window.applied,id:'before-failure',changes}})
+  })
+  const failedCard = cards.filter({hasText:'before-failure.ts'})
+  check(!(await failedCard.count()),'failed turn showed an early summary')
+  await page.evaluate(()=>window.eventForBoard('turn/completed',{turn:{id:'failed',status:'failed',items:[]}}))
+  await checkCounts(failedCard,1,1)
   check(!errors.length,errors.join('/'))
   return 'Turn edits: history, paging, folding, snapshots, scoped totals, review, navigation, narrow layout, interruption and read-only access passed'
 }

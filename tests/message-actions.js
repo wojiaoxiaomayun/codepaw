@@ -13,6 +13,7 @@ async (page) => {
     const turns = [1, 2, 3].map((i) => ({
       id: 't' + i,
       status: 'completed',
+      durationMs: i === 2 ? 3000 : undefined,
       items: [
         {
           id: 'u' + i,
@@ -111,6 +112,7 @@ async (page) => {
   const field = page.locator('.pane > .composer textarea').first()
   const user = page.locator('.user-entry').filter({ hasText: '第二条' }).first()
   const reply = page.locator('.answer').filter({ hasText: '回复2' })
+  const replyActions = page.locator('.turn-time').filter({ hasText: '用时 3秒' })
   const edit = page.getByRole('dialog', { name: '编辑并重发' })
   const fork = '从此回复新建分支'
   await open()
@@ -127,7 +129,9 @@ async (page) => {
   await page.locator('.execution-summary').click()
   await reply.getByTitle('复制代码').nth(1).click()
   check((await page.evaluate(() => window.copy)) === '<button>中文 & "ok"</button>\n', 'copy code separately')
-  await reply.getByTitle('复制回复').click()
+  check(await page.locator('.answer').filter({hasText:'回复3'}).getByTitle('复制回复').isVisible(), 'untimed reply actions lost')
+  check(!(await reply.locator('.message-actions').count()), 'duplicate actions under timed reply')
+  await replyActions.getByTitle('复制回复').click()
   check((await page.evaluate(() => window.copy)).includes('~~~js'), 'copy Markdown')
   await field.fill('不要覆盖')
   await user.getByTitle('编辑并重发').click()
@@ -174,7 +178,7 @@ async (page) => {
     'queued resend',
   )
   await open()
-  await reply.getByTitle(fork).click()
+  await replyActions.getByTitle(fork).click()
   await page.getByText('返回平铺').waitFor()
   await reply.waitFor()
   check(

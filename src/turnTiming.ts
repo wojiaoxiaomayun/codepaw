@@ -8,13 +8,12 @@ export type TurnTimes = {
 
 // Turn timestamps are Unix seconds. The duration is already in milliseconds.
 // Only live turns have a local clock to fall back to.
-export function recordTurnTime(
-  items: Item[],
+export function makeTurnTime(
   turnId: string,
   status: string,
   times: TurnTimes,
   liveStart?: number,
-) {
+): Item | undefined {
   if (!['completed', 'interrupted', 'failed'].includes(status)) return
   const start = times.startedAt != null ? times.startedAt * 1000 : undefined
   const end = times.completedAt != null ? times.completedAt * 1000 : undefined
@@ -26,18 +25,7 @@ export function recordTurnTime(
   }
   const startedAtMs = start ?? (end != null ? end - ms : liveStart)
   const completedAtMs = end ?? (startedAtMs != null ? startedAtMs + ms : undefined)
-  // A stopped turn may only have a progress note, or no assistant text at all.
-  // Keep its label visible even if compact mode hides that note.
-  let index = items.length
-  for (let i = items.length - 1; i >= 0; i--) {
-    const item = items[i]
-    if (item.turnId !== turnId || item.type === 'userMessage') break
-    if (item.type === 'agentMessage') {
-      index = i
-      break
-    }
-  }
-  items.splice(index, 0, {
+  return {
     type: 'turnTime',
     id: 'time-' + crypto.randomUUID(),
     turnId,
@@ -45,8 +33,7 @@ export function recordTurnTime(
     startedAtMs,
     completedAtMs,
     durationMs: ms,
-  })
-  return ms
+  }
 }
 
 export function formatTurnTime(ms: number) {

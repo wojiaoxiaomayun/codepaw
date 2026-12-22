@@ -57,9 +57,21 @@ async (page) => {
   await stopped.waitFor()
   await complete.waitFor()
   check(await times.count() === 2, 'missing history timing should stay hidden')
-  check(await complete.evaluate(el => !!el.closest('.message-row').nextElementSibling.querySelector('.answer')), 'time not above reply')
+  for (const label of [stopped, complete]) {
+    check(await label.evaluate(el => !!el.closest('.message-row').previousElementSibling.querySelector('.answer')), 'time not below reply')
+  }
+  const verifyActions = async time => {
+    const label = await time.locator('.time-line > button').boundingBox()
+    const copy = await time.getByTitle('复制回复').boundingBox()
+    const fork = await time.getByTitle('从此回复新建分支').boundingBox()
+    check(copy.x >= label.x + label.width && fork.x >= copy.x + copy.width, 'actions must follow time')
+    check(Math.abs(copy.y + copy.height/2 - label.y - label.height/2) <= 1 && copy.y === fork.y, 'actions not centered on time')
+  }
+  check(!(await times.first().locator('.message-actions').count()), 'commentary has actions')
+  await verifyActions(times.last())
   await complete.click()
   await page.getByText('开始 14:53:05 · 结束 14:57:35').waitFor()
+  await verifyActions(times.last())
   await complete.click()
   await page.mouse.move(2, 2)
   const list = await page.locator('.message-list').boundingBox()
@@ -79,6 +91,21 @@ async (page) => {
   }
   await send('检查窗口尺寸')
   await page.locator('.progress').getByText(/已用时/).waitFor()
+  const field = page.locator('.pane > .composer')
+  const tokens = page.locator('.pane > .tokens')
+  const verifyTokens = async () => {
+    const input = await field.boundingBox()
+    const stats = await tokens.boundingBox()
+    check(stats && stats.y > input.y + input.height, 'tokens should sit below the input border')
+    check(Math.abs(stats.x + stats.width / 2 - input.x - input.width / 2) < 1, 'tokens not centered')
+    const pane = await page.locator('.pane').boundingBox()
+    check(stats.y + stats.height <= pane.y + pane.height, 'token label clipped')
+  }
+  check(!(await tokens.count()), 'empty token label')
+  await page.evaluate(() => window.fire('thread/tokenUsage/updated', {tokenUsage:{total:{totalTokens:12345}}}))
+  await tokens.getByText('12.3k tokens', {exact:true}).waitFor()
+  check((await tokens.getAttribute('title')).replace(/\D/g,'') === '12345', 'exact token count lost')
+  await verifyTokens()
   await page.evaluate(() => {
     window.fire('item/completed',{item:{id:'note',type:'agentMessage',phase:'commentary',text:'检查中'}})
     window.fire('item/completed',{item:{id:'tool',type:'commandExecution',status:'completed',durationMs:125}})
@@ -87,17 +114,50 @@ async (page) => {
     window.finish('completed', 3702000)
   })
   await page.getByText('用时 1小时 1分钟 42秒', {exact:true}).waitFor()
+  check(await page.locator('.message-footer > .turn-time:last-child').isVisible(), 'live timing not at bottom')
+  await verifyActions(page.locator('.message-footer .turn-time'))
+  await verifyTokens()
   check(await times.count() === 3, 'duplicate timing for steps or repeated completion')
   await send('没有回答直接停止')
+  check(await page.getByText('用时 1小时 1分钟 42秒', {exact:true}).evaluate(el =>
+    el.closest('.message-row').previousElementSibling.innerText.includes('检查完成')), 'time moved on next turn')
   await page.locator('.stop').click()
   await page.getByText('你已停止，已用时 12秒', {exact:true}).waitFor()
+  check(!(await page.locator('.message-footer .message-actions').count()), 'stopped turn reused previous actions')
   await send('模拟错误')
   await page.evaluate(() => window.finish('failed', 540))
   await page.getByText('执行失败，已用时 不到 1秒', {exact:true}).waitFor()
+  check(await page.locator('.message-footer .error + .turn-time').isVisible(), 'time must be below error')
   await send('本地计时')
   await page.evaluate(() => window.finish('completed'))
   await page.locator('.stop').waitFor({state:'hidden'})
   check(await times.count() === 6, 'lost local timing or earlier turns')
+  await send('检查长回复滚动到末尾')
+  await page.evaluate(() => {
+    window.fire('item/completed', {item: {id:'long',type:'agentMessage',text:'长回复。\n\n'.repeat(80)}})
+    window.finish('completed', 834000)
+  })
+  await page.waitForFunction(() => {
+    const stream = document.querySelector('.stream')
+    const time = stream.querySelector('.message-footer .turn-time')
+    if (!time?.innerText.includes('13分钟 54秒')) return false
+    const bounds = stream.getBoundingClientRect()
+    const box = time.getBoundingClientRect()
+    return stream.scrollHeight > stream.clientHeight * 2 && box.top >= bounds.top && box.bottom <= bounds.bottom
+  })
+  await verifyActions(page.locator('.message-footer .turn-time'))
+  await page.locator('.pane').evaluate(el => el.style.width = '435px')
+  await verifyTokens()
+  await page.waitForFunction(() => {
+    const stream = document.querySelector('.stream')
+    return stream.scrollHeight - stream.clientHeight - stream.scrollTop < 2
+  })
+  await verifyActions(page.locator('.message-footer .turn-time'))
+  const pane = await page.locator('.pane').boundingBox()
+  const time = await page.locator('.message-footer .turn-time').boundingBox()
+  await page.mouse.move(1, 1)
+  await page.screenshot({path:'build/reply-footer.png',animations:'disabled',
+    clip:{x:pane.x, y:time.y-8, width:pane.width, height:pane.y+pane.height-time.y+8}})
   check(!errors.length, errors.join(', '))
   return 'Turn duration, history, disclosure, compact mode, running, duplicate, interrupted, failed and local clocks passed'
 }

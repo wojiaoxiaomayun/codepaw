@@ -3,4 +3,7 @@ import App from './App.vue'
 import './style.css'
 import './panes.css'
 
+// Older WebView2 runtimes lack the native menu hook. Keep app handlers running.
+window.addEventListener('contextmenu', (event) => event.preventDefault(), { capture: true })
+
 createApp(App).mount('#app')

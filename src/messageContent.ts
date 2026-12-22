@@ -2,6 +2,10 @@ import { nameOf, normalize, type Item } from './board'
 import { imageURL } from './draft'
 import { displayAnswer } from './asyncQuestions'
 
+export function messageText(item: Item) {
+  return item.text || item.summary?.join('\n') || ''
+}
+
 export function userImages(item: Item) {
   return (item.content || []).flatMap((part) => {
     const url = part.url || ''

@@ -120,7 +120,6 @@ async (page) => {
   check(await page.evaluate(() => Object.keys(window.answers[2]).length === 0), 'skip')
   for (let i = 0; i < 3; i++) {
     await page.locator('.new').click()
-    await page.locator('.project-panel:popover-open .choice-row').first().click()
   }
   await page.evaluate(() => window.ask(3, false))
   await card.waitFor()

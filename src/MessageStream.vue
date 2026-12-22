@@ -43,6 +43,12 @@ const records = computed(() => {
   const items: Item[] = []
   const groups = new Map<Item, Item[]>()
   const replies = new Set<Item>()
+  const timedReplies = new Map<string, Item>()
+  let lastReply: Item | undefined
+  // An edit card may separate a reply and its time, even across the virtual window.
+  function pairTime(time: Item) {
+    if (time.turnId && lastReply?.turnId === time.turnId) timedReplies.set(time.turnId, lastReply)
+  }
   let steps: Item[] | undefined
   for (const [index, item] of props.s.items.entries()) {
     if (prompt?.asyncTurnId && prompt.params.itemId === item.id) continue
@@ -50,9 +56,18 @@ const records = computed(() => {
       // Older models omit the phase. Check the original turn, even when compact
       // mode hides the commands that follow a progress update.
       const next = props.s.items[index + 1]
-      const last = !next || next.turnId !== item.turnId || next.type === 'userMessage' || next.edits
-      if (item.phase === 'final_answer' || (!item.phase && last)) replies.add(item)
+      const last =
+        !next ||
+        next.turnId !== item.turnId ||
+        next.type === 'userMessage' ||
+        next.type === 'turnTime' ||
+        next.edits
+      if (item.phase === 'final_answer' || (!item.phase && last)) {
+        replies.add(item)
+        lastReply = item
+      }
     }
+    if (item.type === 'turnTime') pairTime(item)
     if (isExecution(item)) {
       if (props.compact) continue
       if (!steps) {
@@ -69,9 +84,13 @@ const records = computed(() => {
     items.push(item)
   }
   if (props.s.pending) items.push(props.s.pending)
-  if (props.s.editCard) items.push(props.s.editCard)
-  return { items, groups, replies }
+  if (!props.s.active && props.s.editCard) items.push(props.s.editCard)
+  if (props.s.turnTime) pairTime(props.s.turnTime)
+  return { items, groups, replies, timedReplies }
 })
+function timedReply(item: Item) {
+  return item.turnId ? records.value.timedReplies.get(item.turnId) : undefined
+}
 const messages = computed(() => records.value.items)
 const turns = computed(() =>
   messages.value.flatMap((item, index) => (item.type === 'userMessage' ? [{ item, index }] : [])),
@@ -92,7 +111,7 @@ let frame = 0
 let flashTimer: ReturnType<typeof setTimeout>
 
 function estimate(item: Item) {
-  if (item.type === 'turnTime') return 30
+  if (item.type === 'turnTime') return 33
   if (item.edits)
     return 81 + Math.min(item.edits.files.length, 3) * 34 + (item.edits.files.length > 3 ? 34 : 0)
   if (item.type === 'reasoning') return 30
@@ -274,10 +293,10 @@ defineExpose({ toBottom })
         {{ s.loading ? '正在读取会话…' : '加载更早的消息' }}
       </button>
       <div v-else-if="s.loading" class="no-rows"><LoaderCircle class="spin" :size="16" />正在读取会话…</div>
-      <div v-if="!s.items.length && !s.active && !s.loading && !s.problem" class="blank mini">
+      <div v-if="!s.items.length && !s.turnTime && !s.active && !s.loading && !s.problem" class="blank mini">
         <SquareTerminal :size="28" />
-        <h3>{{ nameOf(s.cwd) }}</h3>
-        <p>输入任务，开始这个项目的会话</p>
+        <h3>{{ s.cwd ? nameOf(s.cwd) : '开始新会话' }}</h3>
+        <p>{{ s.cwd ? '输入任务，开始这个项目的会话' : '可以先写任务，发送前选择项目' }}</p>
       </div>
       <div class="message-list" ref="list" :style="{ height: total + 'px' }">
         <div
@@ -289,12 +308,19 @@ defineExpose({ toBottom })
           :data-index="row.index"
           :style="{ top: row.top + 'px' }"
         >
-          <TurnTime v-if="row.item.type === 'turnTime'" :item="row.item" />
+          <TurnTime
+            v-if="row.item.type === 'turnTime'"
+            :item="row.item"
+            :reply="timedReply(row.item)"
+            :forking="forking || s.loading"
+            @fork="fork"
+          />
           <ExecutionLog v-else-if="records.groups.has(row.item)" :steps="records.groups.get(row.item)!" />
           <Message
             v-else
             :item="row.item"
             :forking="forking || s.loading"
+            :timed="timedReply(row.item) === row.item"
             :reply="
               records.replies.has(row.item) && !(s.active && (!s.turnId || row.item.turnId === s.turnId))
             "
@@ -304,7 +330,16 @@ defineExpose({ toBottom })
           />
         </div>
       </div>
-      <div class="message-footer" ref="footer"><slot /></div>
+      <div class="message-footer" ref="footer">
+        <slot />
+        <TurnTime
+          v-if="s.turnTime"
+          :item="s.turnTime"
+          :reply="timedReply(s.turnTime)"
+          :forking="forking || s.loading"
+          @fork="fork"
+        />
+      </div>
     </div>
   </div>
   <EditMessage v-if="editing" :s="s" :item="editing" @close="editing = undefined" @sent="toBottom" />
