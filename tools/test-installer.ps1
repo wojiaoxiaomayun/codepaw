@@ -26,8 +26,10 @@ function Test-InstalledCopy([string]$dir) {
     $exe = Join-Path $dir 'CodePaw.exe'
     if ((Get-FileHash -LiteralPath $exe).Hash -ne $expected) { throw 'Installed binary differs from build' }
     if (!(Test-Path -LiteralPath $menu) -or (Test-Path -LiteralPath $desktop)) { throw 'Unexpected shortcuts' }
-    $shell = New-Object -ComObject WScript.Shell
-    $target = $shell.CreateShortcut($menu).TargetPath
+    # WScript.Shell replaces characters outside the current ANSI code page with '?'.
+    $shell = New-Object -ComObject Shell.Application
+    $parent = $shell.NameSpace([IO.Path]::GetDirectoryName($menu))
+    $target = $parent.ParseName([IO.Path]::GetFileName($menu)).GetLink.Path
     if ($target -ne $exe) { throw "Wrong Start menu target: $target (expected $exe)" }
 }
 
@@ -48,7 +50,7 @@ try {
     }
     New-Item -ItemType Directory -Path $root | Out-Null
     $fs = New-Object -ComObject Scripting.FileSystemObject
-    foreach ($folder in @('安装 测试', 'reinstall')) {
+    foreach ($folder in @('安装 测试 🐈', 'reinstall')) {
         $parent = if ($folder -eq 'reinstall') { $root } else { $fs.GetFolder($root).ShortPath }
         $dir = Join-Path $parent $folder
         Invoke-SetupProcess $setup "/S /D=$dir"
