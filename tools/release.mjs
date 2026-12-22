@@ -15,4 +15,4 @@ const manifest = {
   sha256: createHash('sha256').update(exe).digest('hex'),
 }
 writeFileSync('build/CodexBoard-windows-amd64.json', JSON.stringify(manifest, null, 2) + '\n')
-console.log('Codex Board v' + version, manifest.sha256)
+console.log('CodePaw v' + version, manifest.sha256)
