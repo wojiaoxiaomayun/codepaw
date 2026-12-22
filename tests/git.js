@@ -95,6 +95,7 @@ async (page) => {
         }
         if (method === 'Board.GitCommit') {
           window.commits.push(args)
+          await new Promise((resolve) => { window.finishCommit = resolve })
           return 'df172b9'
         }
         throw Error(method)
@@ -125,6 +126,13 @@ async (page) => {
   })
   await page.goto('http://127.0.0.1:51389/')
   const git = page.locator('.git-view')
+  const commit = git.locator('.commit')
+  const expectCommitHint = async (text) => {
+    await commit.click()
+    await page.locator('.toast').filter({ hasText: text }).waitFor()
+    check(!(await git.locator('dialog[open]').count()), 'invalid commit opened confirmation')
+    check(await page.evaluate(() => !window.commits.length), 'invalid commit reached Git')
+  }
   const batch = git.locator('.tree-header').filter({ hasText: '更改' }).locator('.stage-all')
   const undoBatch = git.locator('.tree-header').filter({ hasText: '已暂存的更改' }).locator('.unstage-all')
   const select = async (name) => page.locator('.project-label').filter({ hasText: name }).click()
@@ -148,6 +156,8 @@ async (page) => {
   check((await git.locator('.diff-row').first().locator('.cell').count()) === 1, 'single column')
   await git.getByTitle('切换为并排对比').click()
   const input = git.getByLabel('提交说明')
+  await input.fill('   ')
+  await expectCommitHint('请填写提交说明')
   await input.fill('手写草稿')
   await git.getByText('AI 生成').click()
   await git.getByText('停止生成').click()
@@ -170,6 +180,7 @@ async (page) => {
   check((await picker.locator('.choice-row').innerText()) === 'clean', 'git group search')
   await finder.press('Enter')
   await git.getByText('工作区干净').waitFor()
+  await expectCommitHint('没有可提交的更改')
   check(!(await git.locator('.batch').count()), 'batch controls visible when clean')
   check((await input.inputValue()) === '', 'draft leaked')
   const archive = page.locator('.bucket-label').filter({ hasText: '归档' })
@@ -228,7 +239,8 @@ async (page) => {
   await undoBatch.click()
   await git.getByText('确认全部取消暂存', { exact: true }).click()
   await batch.waitFor()
-  check(!(await undoBatch.count()) && await git.locator('.commit').isDisabled(), 'still staged')
+  check(!(await undoBatch.count()), 'still staged')
+  await expectCommitHint('请先点击文件旁的「+」暂存更改')
   check((await input.inputValue()) === '更新项目筛选', 'unstage all cleared draft')
   check(await page.evaluate(() => window.unstages.length === 1 && window.unstages[0][1] === 'check'), 'unstage request')
   await git.getByTitle('清空筛选').click()
@@ -244,6 +256,10 @@ async (page) => {
   check(await page.evaluate(() => !window.commits.length), 'auto commit')
   await input.press('Control+Enter')
   await git.getByText('确认提交', { exact: true }).click()
+  await commit.filter({ hasText: '提交中' }).click()
+  await page.locator('.toast').filter({ hasText: '提交中，请稍候' }).waitFor()
+  check(!(await git.locator('dialog[open]').count()), 'duplicate confirmation during commit')
+  await page.evaluate(() => window.finishCommit())
   await page.getByText(/已提交到 main/).waitFor()
   check(
     await page.evaluate(() => window.commits.length === 1 && window.commits[0][2] === '更新项目筛选'),

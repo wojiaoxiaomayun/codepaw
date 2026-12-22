@@ -14,7 +14,7 @@ import {
   RefreshCw,
   RotateCcw,
 } from 'lucide-vue-next'
-import { message } from './board'
+import { message, toast } from './board'
 import type { GitAction, GitStatus } from './git'
 
 const props = defineProps<{ repo: GitStatus; busy: boolean; draft: string; running?: GitAction }>()
@@ -139,11 +139,16 @@ const detail = computed(() =>
       counts.value.ahead,
 )
 const tips = computed(() => {
+  if (props.busy) return props.running ? labels[props.running] + '中，请稍候' : '正在处理 Git 操作，请稍候'
   if (conflicts.value.length) return '点击查看待解决的冲突'
   if (!merging.value && props.repo.operation) return '请先在外部 Git 中完成当前操作'
   if (primary.value === 'sync') return '拉取、合并并推送当前分支'
   if (merging.value) return '提交合并结果，可选填合并说明'
-  if (!staged.value.length) return '先暂存要提交的文件'
+  if (!props.repo.files.length) return '工作区干净，没有可提交的更改'
+  if (!staged.value.length)
+    return props.repo.files.some((f) => !f.blocked)
+      ? '请先点击文件旁的「+」暂存更改'
+      : '当前更改无法暂存，请查看文件提示'
   if (!props.draft.trim()) return '请填写提交说明'
   return (tracking.value ? '检查上游、提交并自动合并' : '确认本地提交') + ' · Ctrl+Enter'
 })
@@ -200,7 +205,7 @@ function ask(action: GitAction) {
   dialog.value?.showModal()
 }
 function activate() {
-  if (!canRun.value) return
+  if (!canRun.value) return toast(tips.value)
   if (conflicts.value.length) emit('conflicts')
   else ask(primary.value)
 }
@@ -215,7 +220,7 @@ defineExpose({ activate, checkRemote })
   <div class="commit-row row">
     <button
       class="primary commit"
-      :disabled="!canRun"
+      :aria-busy="busy"
       :title="[tips, detail].filter(Boolean).join('\n')"
       @click="activate"
     >
