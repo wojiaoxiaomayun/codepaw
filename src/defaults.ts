@@ -44,7 +44,7 @@ export function factoryDefaults(): Preferences {
     model: '',
     effort: '',
     access: 'workspace',
-    accent: 'lime',
+    accent: 'violet',
     proxyMode: 'auto',
     proxyAddress: '',
     restoreSessions: true,
@@ -62,6 +62,7 @@ function read(): Preferences {
       typeof data.effort === 'string' &&
       ['read-only', 'workspace', 'full'].includes(data.access)
     ) {
+      // Keep the original lime theme for preferences saved before accent selection existed.
       const accent =
         typeof data.accent === 'string' && Object.hasOwn(accents, data.accent) ? data.accent : 'lime'
       const settings = {

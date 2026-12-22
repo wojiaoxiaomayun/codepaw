@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
-import { ArrowDown, LoaderCircle, SquareTerminal } from 'lucide-vue-next'
+import { ArrowDown, LoaderCircle } from 'lucide-vue-next'
 import { loadTurns, message, nameOf, toast, type Item, type Session } from './board'
 import Message from './Message.vue'
 import EditMessage from './EditMessage.vue'
@@ -301,7 +301,7 @@ defineExpose({ toBottom })
       </button>
       <div v-else-if="s.loading" class="no-rows"><LoaderCircle class="spin" :size="16" />正在读取会话…</div>
       <div v-if="!s.items.length && !s.turnTime && !s.active && !s.loading && !s.problem" class="blank mini">
-        <SquareTerminal :size="28" />
+        <img src="./crew.webp" alt="" draggable="false" />
         <h3>{{ s.cwd ? nameOf(s.cwd) : '开始新会话' }}</h3>
         <p>{{ s.cwd ? '输入任务，开始这个项目的会话' : '可以先写任务，发送前选择项目' }}</p>
       </div>

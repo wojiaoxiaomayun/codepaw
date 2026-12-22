@@ -165,6 +165,19 @@ async (page) => {
   })
   await page.goto('http://127.0.0.1:51389/')
   await page.locator('.history-item').first().waitFor()
+  await page.locator('.illustration img').evaluate((img) => img.decode())
+  await page.evaluate(() => document.fonts.ready)
+  await page.setViewportSize({ width: 820, height: 590 })
+  await page.locator('#board-sidebar.narrow').waitFor()
+  assert(await page.locator('.start').evaluate((start) => {
+    const cards = [...start.querySelectorAll('.history-item')]
+    const bottom = start.getBoundingClientRect().bottom
+    return cards.length === 4
+      && cards.every((card) => card.getBoundingClientRect().bottom <= bottom)
+      && start.scrollWidth === start.clientWidth
+  }), 'recent conversations clipped in minimum window')
+  await page.setViewportSize({ width: 1512, height: 1060 })
+  await page.locator('#board-sidebar:not(.narrow)').waitFor()
   assert((await page.locator('nav button').count()) === 4 && (await page.locator('nav button').nth(2).innerText()) === 'Git' && !(await page.locator('nav').innerText()).includes('正在运行'), 'unexpected navigation')
   assert(!(await page.locator('.task-cards').count()), 'empty preview rail')
   const project = page.locator('.project-label').filter({ hasText: 'Atlas' }).first()

@@ -391,8 +391,8 @@ async function save() {
   overflow: hidden;
 }
 .settings::backdrop {
-  background: #05070970;
-  backdrop-filter: blur(2px);
+  background: #09051970;
+  backdrop-filter: blur(5px);
 }
 .settings-layout {
   display: grid;
@@ -401,7 +401,7 @@ async function save() {
   height: min(434px, 100dvh - 28px);
 }
 .categories {
-  background: var(--side);
+  background: var(--field), var(--side);
   border-right: 1px solid var(--border);
   padding: 22px 12px;
 }
@@ -423,8 +423,8 @@ h3 {
   color: var(--muted);
 }
 button[role='tab'][aria-selected='true'] {
-  background: var(--highlight);
-  color: var(--text);
+  background: var(--selected);
+  color: var(--accent);
   font-weight: 600;
 }
 [role='tab'][aria-selected='true'] svg {

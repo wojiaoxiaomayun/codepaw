@@ -11,10 +11,10 @@
       <stop offset="1" stop-color="#1466d9"/>
     </linearGradient>
     <linearGradient id="boardFront" x1="0" y1="0" x2=".9" y2="1">
-      <stop stop-color="#e1ffac"/>
-      <stop offset=".33" stop-color="#b2fa9d"/>
-      <stop offset=".69" stop-color="#71efb7"/>
-      <stop offset="1" stop-color="#26d8bf"/>
+      <stop stop-color="#e7d6ff"/>
+      <stop offset=".33" stop-color="#d3b5fc"/>
+      <stop offset=".69" stop-color="#be9bf6"/>
+      <stop offset="1" stop-color="#a684ec"/>
     </linearGradient>
     <linearGradient id="boardEdge" x1="0" y1="0" x2=".1" y2="1">
       <stop stop-color="#fff" stop-opacity=".78"/>
@@ -22,8 +22,8 @@
       <stop offset="1" stop-color="#042f45" stop-opacity=".22"/>
     </linearGradient>
     <linearGradient id="boardInk" x1="0" y1="0" x2="1" y2=".6">
-      <stop stop-color="#173740"/>
-      <stop offset="1" stop-color="#081827"/>
+      <stop stop-color="#302041"/>
+      <stop offset="1" stop-color="#110c21"/>
     </linearGradient>
   </defs>
   <g stroke="url(#boardEdge)" stroke-width="2">

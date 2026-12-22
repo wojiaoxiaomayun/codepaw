@@ -173,11 +173,15 @@ async (page) => {
   check((await color()) === lightPurple, 'X must roll back')
   await expectIcons('violet-light', 'violet-light', 2)
   await openAppearance()
-  await dialog.getByText('恢复默认').click()
-  check(await radio('青柠').isChecked(), 'reset should restore lime')
+  await click('薄荷')
   await save()
-  check((await saved()).accent === 'lime', 'reset persistence')
-  await expectIcons('lime-light', 'lime-light', 3)
+  await expectIcons('mint-light', 'mint-light', 3)
+  await openAppearance()
+  await dialog.getByText('恢复默认').click()
+  check(await radio('鸢紫').isChecked(), 'reset should restore violet')
+  await save()
+  check((await saved()).accent === 'violet', 'reset persistence')
+  await expectIcons('violet-light', 'violet-light', 4)
   await page.evaluate(() =>
     localStorage.setItem(
       'board.sessionDefaults.v1',
@@ -189,6 +193,11 @@ async (page) => {
   check(await radio('青柠').isChecked(), 'invalid color handling')
   await session.click()
   check((await dialog.locator('button.access').innerText()).includes('只读'), 'lost access setting')
+  await page.evaluate(() => localStorage.removeItem('board.sessionDefaults.v1'))
+  await page.reload()
+  await openAppearance()
+  check(await radio('鸢紫').isChecked(), 'fresh install should use violet')
+  await expectIcons('violet-light', 'violet-light', 1)
   check(errors.length === 0, errors.join(', '))
   return '8 accents, window and desktop icons, create, preview, cancel, save, reload, light mode, session isolation, reset and legacy settings passed'
 }

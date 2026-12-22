@@ -523,12 +523,14 @@ async function copy() {
   height: 51px;
   border-bottom: 1px solid var(--border);
   padding: 0 16px;
-  background: var(--side);
+  background: linear-gradient(105deg, var(--highlight), var(--side) 72%);
 }
 .repo-bar :deep(.choice-trigger.project) {
   max-width: 40%;
   color: var(--text);
-  background: var(--raised);
+  background: var(--surface);
+  border-radius: 99px;
+  padding-inline: 11px;
   font-weight: 550;
 }
 .repo-bar .icon + .icon {
@@ -586,7 +588,7 @@ async function copy() {
   padding: 8px 10px;
   line-height: 1.55;
   font-size: 13px;
-  border-radius: 8px;
+  border-radius: 12px;
   background: var(--surface);
   field-sizing: content;
   min-height: 76px;
@@ -639,6 +641,7 @@ async function copy() {
   padding-bottom: 10px;
 }
 .empty {
+  background: var(--field);
   grid-column: 1/-1;
   min-width: 0;
   display: flex;
@@ -663,6 +666,11 @@ async function copy() {
 }
 .clean svg {
   color: var(--green);
+  padding: 14px;
+  width: 61px;
+  height: 61px;
+  background: color-mix(in srgb, var(--green) 10%, transparent);
+  border-radius: 20px;
 }
 .modal {
   color: var(--normal);

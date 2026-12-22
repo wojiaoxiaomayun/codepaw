@@ -201,6 +201,7 @@ onMounted(recoverRuns)
 <style scoped>
 .todo-view {
   container-type: inline-size;
+  background: var(--field);
 }
 .todo-list {
   max-width: 1540px;
@@ -236,7 +237,7 @@ h1 {
 .track i {
   display: block;
   height: 100%;
-  background: var(--accent);
+  background: linear-gradient(90deg, var(--accent), var(--green));
   border-radius: inherit;
   transition: width 0.2s;
 }
@@ -270,7 +271,8 @@ h1 {
 }
 .lane {
   min-width: 0;
-  --lane-color: var(--dim);
+  --lane-color: var(--accent);
+  --lane-tint: color-mix(in srgb, var(--lane-color) 10%, transparent);
 }
 .running {
   --lane-color: var(--blue);
@@ -282,7 +284,10 @@ h1 {
   --lane-color: var(--amber);
 }
 .lane-title {
-  margin: 0 4px 11px;
+  margin-bottom: 10px;
+  border-radius: 12px;
+  padding: 9px 12px;
+  background: linear-gradient(100deg, var(--lane-tint), transparent);
   gap: 7px;
   color: var(--normal);
 }
@@ -295,8 +300,8 @@ h1 {
   font-size: 13px;
 }
 .lane-title .count {
-  color: var(--muted);
-  border-radius: 6px;
+  color: var(--lane-color);
+  background: var(--lane-tint);
   font-size: 11px;
 }
 ul {
@@ -307,9 +312,12 @@ ul {
   grid-template-columns: minmax(0, 1fr);
 }
 .empty-lane {
-  border: 1px dashed var(--edge);
+  border: 1px dashed color-mix(in srgb, var(--lane-color) 26%, var(--border));
   color: var(--dim);
-  border-radius: 12px;
+  border-radius: 16px;
+  background:
+    radial-gradient(circle, var(--lane-tint) 0.8px, transparent 1px) center / 18px 18px,
+    linear-gradient(transparent, var(--lane-tint));
   display: grid;
   min-height: 86px;
   place-content: center;

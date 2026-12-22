@@ -112,6 +112,7 @@ async function save() {
     <div v-for="t in compact ? history.slice(0, 4) : history" :key="t.id" class="row history-row">
       <button
         class="history-item"
+        :style="{ '--project': color(t.cwd) }"
         :title="titleOf(t) + '\n' + t.cwd"
         @click="shelf === 'archive' ? edit(t, 'unarchive') : openThread(t)"
       >
@@ -121,7 +122,7 @@ async function save() {
           >{{ titleOf(t) }}<small class="truncate" v-if="t.match">{{ t.match.snippet }}</small></span
         >
         <span class="row history-folder"
-          ><Folder :size="14" :style="{ color: color(t.cwd) }" /><span class="truncate">{{
+          ><Folder :size="14" style="color: var(--project)" /><span class="truncate">{{
             nameOf(t.cwd)
           }}</span></span
         >
@@ -189,8 +190,18 @@ async function save() {
   flex: 1;
 }
 .history:not(.compact) .history-item {
-  grid-template-columns: 17px minmax(0, 1fr) minmax(80px, 20%) 75px;
+  grid-template-columns: 30px minmax(0, 1fr) minmax(80px, 20%) 75px;
   border: none;
+  border-radius: 12px;
+  padding-block: 12px;
+}
+.history:not(.compact) .history-item > svg:first-child {
+  width: 30px;
+  height: 30px;
+  padding: 7px;
+  color: color-mix(in srgb, var(--project) 76%, var(--text));
+  background: color-mix(in srgb, var(--project) 13%, transparent);
+  border-radius: 10px;
 }
 .history:not(.compact) .history-row {
   border-bottom: 1px solid var(--border);
@@ -210,7 +221,11 @@ async function save() {
 .shelves {
   color: var(--muted);
   font-size: 12px;
-  margin-bottom: 6px;
+  margin-block: 18px 10px;
+}
+.shelves .plain {
+  border-radius: 99px;
+  padding: 6px 12px;
 }
 .history-top .searchbar {
   min-width: 0;
@@ -232,7 +247,7 @@ async function save() {
 }
 @media (max-width: 960px) {
   .history:not(.compact) .history-item {
-    grid-template-columns: 17px minmax(0, 1fr) 75px;
+    grid-template-columns: 30px minmax(0, 1fr) 75px;
     gap: 6px;
   }
   .history:not(.compact) time {

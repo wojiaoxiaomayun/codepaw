@@ -112,6 +112,7 @@ function lineClass(line: string) {
   <section
     class="pane"
     :id="s.key"
+    :style="{ '--project': s.cwd ? color(s.cwd) : 'var(--accent)' }"
     :class="{ waiting: s.prompts.length, dragging }"
     @dragover.prevent="dragging = true"
     @dragleave="dragging = false"
@@ -129,7 +130,7 @@ function lineClass(line: string) {
       <div class="pane-heading">
         <strong class="truncate" :title="s.title">{{ s.title }}</strong>
         <small class="row" :title="s.cwd"
-          ><Folder :size="12" :style="{ color: color(s.cwd) }" /><span class="truncate">{{
+          ><Folder :size="12" style="color: var(--project)" /><span class="truncate">{{
             nameOf(s.cwd)
           }}</span></small
         >

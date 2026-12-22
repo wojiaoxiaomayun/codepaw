@@ -181,11 +181,11 @@ onBeforeUnmount(() => window.removeEventListener('keydown', shortcuts))
 
 <style scoped>
 .question-card {
-  --card: light-dark(#fff, #2d2d2d);
-  --line: light-dark(#dedfe2, #434343);
-  --soft: light-dark(#1515150b, #ffffff0d);
-  --subtle: light-dark(#737373, #aaa);
-  --title: light-dark(#242424, #f2f2f2);
+  --card: var(--raised);
+  --line: var(--edge);
+  --soft: var(--hover);
+  --subtle: var(--muted);
+  --title: var(--text);
   display: flex;
   flex-direction: column;
   min-height: 0;
@@ -311,7 +311,7 @@ kbd {
   font-size: 13px;
 }
 .custom-reply input::placeholder {
-  color: light-dark(#757575, #898989);
+  color: var(--dim);
 }
 .reply-buttons {
   gap: 8px;

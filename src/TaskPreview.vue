@@ -81,7 +81,7 @@ const answer = computed(() => {
   align-items: center;
   gap: 5px;
   max-width: 88%;
-  background: var(--raised);
+  background: var(--bubble);
   color: var(--normal);
   padding: 4px 7px;
   border-radius: 8px 8px 2px 8px;

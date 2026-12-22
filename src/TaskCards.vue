@@ -11,7 +11,7 @@ import {
   PanelRightClose,
   PanelRightOpen,
 } from 'lucide-vue-next'
-import { focus, nameOf, openTask, previewSessions, state, stateLabel } from './board'
+import { color, focus, nameOf, openTask, previewSessions, state, stateLabel } from './board'
 import TaskPreview from './TaskPreview.vue'
 
 const folded = ref(false)
@@ -54,7 +54,13 @@ watch(
       </button>
     </div>
     <div ref="previews" class="thumbnails scroll">
-      <div v-for="s in previewSessions" :key="s.key" class="task-card" :class="{ selected: focus === s.key }">
+      <div
+        v-for="s in previewSessions"
+        :key="s.key"
+        class="task-card"
+        :class="{ selected: focus === s.key }"
+        :style="{ '--project': s.cwd ? color(s.cwd) : 'var(--accent)' }"
+      >
         <button
           class="task-link"
           :title="s.title + '\n' + s.cwd + ' · ' + stateLabel(s)"
@@ -95,8 +101,9 @@ watch(
 .preview-heading {
   flex: none;
   padding: 10px 10px 8px 15px;
-  color: var(--muted);
-  font-size: 12px;
+  color: var(--normal);
+  font-size: 13px;
+  font-weight: 550;
 }
 .preview-heading button {
   margin-left: auto;
@@ -115,15 +122,29 @@ watch(
   align-items: stretch;
   width: 100%;
   gap: 9px;
-  background: var(--surface);
+  background: linear-gradient(
+    145deg,
+    color-mix(in srgb, var(--project) 7%, var(--surface)),
+    var(--surface) 72%
+  );
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: 14px;
   padding: 10px 11px 9px;
   text-align: left;
   transition: border-color 0.15s;
 }
 .task-card .task-link:hover {
-  border-color: var(--dim);
+  border-color: var(--project);
+}
+.task-link strong::before {
+  content: '';
+  display: inline-block;
+  margin-right: 7px;
+  vertical-align: 0.1em;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--project);
 }
 .task-card.selected .task-link {
   border-color: var(--accent);

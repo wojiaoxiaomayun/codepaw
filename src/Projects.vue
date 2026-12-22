@@ -474,11 +474,11 @@ defineExpose({ reveal, edit, openSessionMenu })
 .project-search {
   flex: none;
   margin: 0 3px 9px;
-  height: 31px;
+  height: 33px;
   padding: 0 8px;
   border: 1px solid var(--border);
   background: var(--bg);
-  border-radius: 8px;
+  border-radius: 11px;
   color: var(--muted);
 }
 .project-search:focus-within {

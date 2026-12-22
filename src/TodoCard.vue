@@ -207,12 +207,12 @@ function change(remove = false) {
   border: 1px solid var(--border);
   background: var(--surface);
   padding: 13px 12px 9px;
-  border-radius: 12px;
+  border-radius: 16px;
   min-width: 0;
-  box-shadow: 0 1px 3px #00000004;
+  transition: border-color 160ms;
 }
 .todo-row:hover {
-  border-color: var(--edge);
+  border-color: color-mix(in srgb, var(--lane-color) 48%, var(--edge));
 }
 .card-body {
   align-items: flex-start;
@@ -234,8 +234,8 @@ function change(remove = false) {
 }
 .done .todo-check {
   color: var(--ink);
-  background: var(--accent);
-  border-color: var(--accent);
+  background: var(--green);
+  border-color: var(--green);
 }
 .todo-check:hover:not(:disabled) {
   color: var(--accent);
@@ -327,12 +327,12 @@ function change(remove = false) {
   gap: 0;
 }
 .split .run {
-  border-radius: 7px 0 0 7px;
+  border-radius: 99px 0 0 99px;
   padding-right: 7px;
 }
 .run-actions :deep(.choice-trigger.thread) {
   padding: 0 5px;
-  border-radius: 0 7px 7px 0;
+  border-radius: 0 99px 99px 0;
   align-self: stretch;
   background: var(--highlight);
   color: var(--accent);
@@ -346,7 +346,7 @@ function change(remove = false) {
   background: color-mix(in srgb, var(--accent) 22%, transparent);
 }
 .run {
-  border-radius: 7px;
+  border-radius: 99px;
   padding: 5px 9px;
   color: var(--accent);
   background: var(--highlight);

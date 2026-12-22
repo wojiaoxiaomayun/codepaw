@@ -43,9 +43,9 @@ function theme(light: boolean): ITheme {
   return light
     ? {
         background: '#ffffff',
-        foreground: '#20252b',
-        cursor: '#20252b',
-        selectionBackground: '#a5c9ee85',
+        foreground: '#211d32',
+        cursor: '#7041b1',
+        selectionBackground: '#d3bbfa85',
         black: '#1b1d20',
         red: '#ae3030',
         green: '#11743b',
@@ -64,10 +64,10 @@ function theme(light: boolean): ITheme {
         brightWhite: '#444955',
       }
     : {
-        background: '#1b1d20',
-        foreground: '#e5e7eb',
-        cursor: '#e5e7eb',
-        selectionBackground: '#779dd060',
+        background: '#1a1727',
+        foreground: '#faf8ff',
+        cursor: '#d3b5fc',
+        selectionBackground: '#b398df60',
         black: '#282c34',
         blue: '#78acfe',
         brightBlue: '#a1c4ff',

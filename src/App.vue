@@ -165,7 +165,9 @@ function selectProject(path: string) {
   nextTick(() => composer.value?.focus())
 }
 function focusDraft(s: Session) {
-  nextTick(() => document.getElementById(s.key)?.querySelector<HTMLElement>('textarea, .ProseMirror')?.focus())
+  nextTick(() =>
+    document.getElementById(s.key)?.querySelector<HTMLElement>('textarea, .ProseMirror')?.focus(),
+  )
 }
 function chooseProject(s: Session, path: string) {
   if (!setSessionProject(s, path)) return
@@ -427,74 +429,59 @@ onUnmounted(() => window.removeEventListener('keydown', key))
 
       <div class="start scroll" v-else>
         <div class="welcome">
-          <div class="illustration">
-            <svg width="160" height="92" viewBox="0 0 160 92" fill="none" stroke-linejoin="round">
-              <g stroke="currentColor" stroke-width="1.35">
-                <rect
-                  x="28"
-                  y="21"
-                  width="65"
-                  height="46"
-                  rx="7"
-                  transform="rotate(-13 60 44)"
-                  fill="var(--surface)"
-                  opacity=".42"
-                />
-                <rect
-                  x="68"
-                  y="21"
-                  width="65"
-                  height="46"
-                  rx="7"
-                  transform="rotate(12 100 44)"
-                  fill="var(--surface)"
-                  opacity=".65"
-                />
-                <rect x="43" y="22" width="74" height="54" rx="8" fill="var(--surface)" />
-                <path d="M44 35h72" />
-                <path d="M51 29h1m4 0h1m4 0h1" stroke-width="2.3" stroke-linecap="round" />
-                <path d="M66 46l10 9-10 9m16-1h12" stroke-width="3.4" stroke-linecap="round" />
-              </g>
+          <div class="illustration" aria-hidden="true">
+            <svg viewBox="0 0 720 174" fill="none">
+              <ellipse cx="360" cy="90" rx="330" ry="51" transform="rotate(-8 360 90)" />
+              <circle cx="102" cy="95" r="4" fill="var(--blue)" />
+              <circle cx="646" cy="75" r="3" fill="var(--amber)" />
+              <path
+                d="M84 47q0 9 9 9-9 0-9 9 0-9-9-9 9 0 9-9zm514 70q0 8 8 8-8 0-8 8 0-8-8-8 8 0 8-8z"
+                fill="currentColor"
+              />
             </svg>
+            <img src="./crew.webp" alt="" draggable="false" />
           </div>
           <h1>
-            {{
-              introCwd
-                ? '在 ' + nameOf(introCwd) + ' 中开始'
-                : selectedGroup
-                  ? '在“' + selectedGroup.name + '”中开始'
-                  : '开始新会话'
-            }}
-          </h1>
-          <ProjectPicker
-            ref="introProject"
-            class="intro-targets"
-            :cwd="introCwd"
-            :disabled="reading(initial)"
-            @change="selectProject"
-          />
-          <DraftInput
-            ref="composer"
-            :cwd="introCwd"
-            :draft="initial"
-            @project="draftProject = $event"
-            @new="newSession(introCwd)"
-            @submit="submitIntro"
-          >
-            <SessionOptions
-              v-model:model="intro.model"
-              v-model:effort="intro.effort"
-              v-model:access="intro.access"
-            />
-            <button
-              class="send ml"
-              title="开始会话"
-              :disabled="!connected || reading(initial)"
-              @click="submitIntro"
+            <template v-if="introCwd"
+              >在 <em>{{ nameOf(introCwd) }}</em> 中开始</template
             >
-              <ArrowUp :size="19" :stroke-width="2.5" />
-            </button>
-          </DraftInput>
+            <template v-else-if="selectedGroup"
+              >在“<em>{{ selectedGroup.name }}</em
+              >”中开始</template
+            >
+            <template v-else>开始<em class="underlined">新会话</em></template>
+          </h1>
+          <div class="session-launch">
+            <ProjectPicker
+              ref="introProject"
+              class="intro-targets"
+              :cwd="introCwd"
+              :disabled="reading(initial)"
+              @change="selectProject"
+            />
+            <DraftInput
+              ref="composer"
+              :cwd="introCwd"
+              :draft="initial"
+              @project="draftProject = $event"
+              @new="newSession(introCwd)"
+              @submit="submitIntro"
+            >
+              <SessionOptions
+                v-model:model="intro.model"
+                v-model:effort="intro.effort"
+                v-model:access="intro.access"
+              />
+              <button
+                class="send ml"
+                title="开始会话"
+                :disabled="!connected || reading(initial)"
+                @click="submitIntro"
+              >
+                <ArrowUp :size="19" :stroke-width="2.5" />
+              </button>
+            </DraftInput>
+          </div>
           <HistoryList v-if="connected && (history.length || !projectFilter)" compact />
         </div>
       </div>
