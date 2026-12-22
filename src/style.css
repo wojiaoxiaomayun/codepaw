@@ -311,15 +311,6 @@ aside {
   height: 31px;
   color: var(--accent);
 }
-.brand-mark .front {
-  fill: currentColor;
-}
-.brand-mark .prompt {
-  stroke: var(--ink);
-}
-.brand-mark g {
-  stroke: none;
-}
 aside.narrow {
   padding-inline: 9px;
 }

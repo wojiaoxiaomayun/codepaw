@@ -3,12 +3,14 @@ package main
 
 import (
 	"flag"
+	"image"
 	"image/png"
 	"os"
 	"path/filepath"
 	"strings"
 
 	"codex-board/internal/version"
+	"github.com/nfnt/resize"
 	"github.com/tc-hib/winres"
 	winver "github.com/tc-hib/winres/version"
 )
@@ -18,13 +20,16 @@ func check(err error) {
 		panic(err)
 	}
 }
-func writeIcon(source, target string) *winres.Icon {
+func readPNG(source string) image.Image {
 	src, err := os.Open(source)
 	check(err)
+	defer src.Close()
 	img, err := png.Decode(src)
 	check(err)
-	check(src.Close())
+	return img
+}
 
+func writeIcon(img image.Image, target string) *winres.Icon {
 	icon, err := winres.NewIconFromResizedImage(img, []int{16, 20, 24, 32, 40, 48, 64, 96, 128, 256})
 	check(err)
 	file, err := os.Create(target)
@@ -41,13 +46,19 @@ func main() {
 		files, err := filepath.Glob("dist/icons/*.png")
 		check(err)
 		for _, path := range files {
-			writeIcon(path, strings.TrimSuffix(path, ".png")+".ico")
+			writeIcon(readPNG(path), strings.TrimSuffix(path, ".png")+".ico")
 		}
 		return
 	}
 
 	check(os.MkdirAll("build", 0755))
-	icon := writeIcon("public/board.png", "build/CodexBoard.ico")
+	// Downsample the full-size artwork once before packaging the shell icons.
+	mark := resize.Resize(256, 256, readPNG("tools/icon/kitten.png"), resize.Lanczos3)
+	file, err := os.Create("public/board.png")
+	check(err)
+	check(png.Encode(file, mark))
+	check(file.Close())
+	icon := writeIcon(mark, "build/CodexBoard.ico")
 
 	var res winres.ResourceSet
 	check(res.SetIcon(winres.ID(1), icon))

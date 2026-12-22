@@ -88,12 +88,12 @@ async (page) => {
       const sample = await choices
         .nth(i)
         .evaluate((el) => getComputedStyle(el.nextElementSibling).backgroundColor)
-      // All four elements transition independently, especially after switching light/dark.
+      // The mascot keeps its original colors, with the accent on its rim.
       await page.waitForFunction((expected) => {
         const bg = (s) => getComputedStyle(document.querySelector(s)).backgroundColor
         return (
           bg('.new') === expected &&
-          getComputedStyle(document.querySelector('.brand-mark .front')).fill === expected &&
+          getComputedStyle(document.querySelector('.brand-mark #boardRim stop:last-child')).stopColor === expected &&
           bg('.entry .send') === expected &&
           bg('.settings .primary') === expected
         )

@@ -80,7 +80,7 @@ Ctrl + N 新建，Ctrl + K 查历史，Ctrl + B 折叠侧栏。
 
 - 首次使用和“全部恢复默认”时采用鸢紫主题。已保存的主题色保持不变，早期未记录主题色的会话设置沿用青柠。首页和空白会话的插画、Geist 和 Geist Mono 字体均随应用打包。
 - “主题色”有青柠、薄荷、晴空、靛蓝、鸢紫、蔷薇、珊瑚和琥珀八款预设。点击色块或用方向键切换可即时预览。右上角的深浅模式切换会保留选色，项目分组和状态提示各自保留原色。
-- 窗口和运行中的任务栏图标随选色预览，取消后恢复原色。点击“保存设置”或切换深浅模式后，面板会同步桌面快捷方式的图标。桌面上还没有快捷方式时，可以在色板下方点击“创建桌面快捷方式”，使用已保存的颜色。
+- 侧栏、窗口、托盘和任务栏都使用抱云猫图标。蓝云底部的光晕随主题色预览，取消后恢复原色。点击“保存设置”或切换深浅模式后，面板会同步桌面快捷方式的图标。桌面上还没有快捷方式时，可以在色板下方点击“创建桌面快捷方式”，使用已保存的颜色。
 - 仅同步当前用户桌面和任务栏中直接指向当前程序的快捷方式，不会自动固定应用。Windows 可能会暂时保留固定图标的旧颜色。资源管理器中 `CodexBoard.exe` 文件本身使用内置的默认图标。
 
 ### 外部编辑器
@@ -206,7 +206,7 @@ npm run desktop
 
 `npm run desktop` 会生成图标、检查 TypeScript、构建界面，在 `build` 中生成 `CodexBoard.exe` 和更新清单 `CodexBoard-windows-amd64.json`。MyGo 依赖见 `go.mod`。`npm run dev` 只提供浏览器界面预览，没有桌面 IPC。
 
-图标源文件是 `src/board.svg`，颜色来自 `src/accents.json`。`npm run build` 在 `dist/icons` 中生成各主题的深浅两套 PNG 和多尺寸 ICO。面板会将快捷方式使用的图标缓存在 `%LOCALAPPDATA%\Codex Board\Icons`。单独运行 `npm run icon` 可重新生成 `public/board.png`、含 10 种尺寸的 `build/CodexBoard.ico` 和 Windows 嵌入资源。
+抱云猫原图位于 `tools/icon/kitten.png`。替换原图后先运行 `npm run icon`，生成 `public/board.png`、含 10 种尺寸的 `build/CodexBoard.ico` 和 Windows 嵌入资源。侧栏与桌面图标共用 `src/board.svg` 的光晕和 `src/accents.json` 的色板。`npm run build` 在 `dist/icons` 中生成各主题的深浅两套 PNG 和多尺寸 ICO。面板会将快捷方式使用的图标缓存在 `%LOCALAPPDATA%\Codex Board\Icons`。
 
 ## GitHub 构建和发布
 
