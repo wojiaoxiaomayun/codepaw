@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, nextTick, ref } from 'vue'
-import { ChevronDown, ChevronUp, Eraser, FolderOpen, Plus, RotateCw, Terminal, Trash2 } from 'lucide-vue-next'
+import { ChevronDown, ChevronUp, Copy, FolderOpen, Plus, RotateCw, Terminal, X } from 'lucide-vue-next'
 import { chooseFolder, nameOf, same } from './board'
 import ChoiceMenu from './ChoiceMenu.vue'
+import { useContextMenu } from './contextMenu'
 import { projectOptions } from './projectOptions'
 import TerminalAnalysis from './TerminalAnalysis.vue'
 const TerminalScreen = defineAsyncComponent(() => import('./TerminalScreen.vue'))
@@ -14,6 +15,8 @@ const selected = computed(() => tabs.value.find((t) => t.key === active.value))
 const expanded = ref(false)
 const picker = ref<InstanceType<typeof ChoiceMenu>>()
 const analysis = ref<InstanceType<typeof TerminalAnalysis>>()
+const { menu, position, keys } = useContextMenu()
+const actionTab = ref<Tab>()
 const confirm = ref<HTMLDialogElement>()
 const panel = ref<HTMLElement>()
 const screens = new Map<string, InstanceType<typeof TerminalScreen>>()
@@ -51,7 +54,7 @@ function select(key: string) {
   active.value = key
   nextTick(() => {
     panel.value
-      ?.querySelector('.terminal-tab[aria-pressed="true"]')
+      ?.querySelector('.terminal-item:has([aria-pressed="true"])')
       ?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
     screens.get(key)?.focus()
   })
@@ -62,27 +65,47 @@ function open(path: string, target?: string) {
   tabs.value.push(tab)
   select(tab.key)
 }
-async function add(path: string) {
-  if (path) return open(path)
-  expanded.value = true
-  if (!projectOptions.value.length) {
-    const picked = await chooseFolder()
-    if (picked) open(picked)
-    return
-  }
-  await nextTick()
-  await picker.value?.open()
+async function pickProject() {
+  if (projectOptions.value.length) return picker.value?.open()
+  const picked = await chooseFolder()
+  if (picked) open(picked)
 }
 function toggle() {
   if (expanded.value) expanded.value = false
   else if (selected.value) select(active.value)
-  else void add(props.cwd)
+  else if (props.cwd) open(props.cwd)
+  else {
+    expanded.value = true
+    void pickProject()
+  }
+}
+function tabMenu(event: MouseEvent, tab: Tab) {
+  actionTab.value = tab
+  const box = (event.currentTarget as HTMLElement).getBoundingClientRect()
+  position(event.clientX, event.clientY, box)
+}
+function duplicate() {
+  menu.value?.hidePopover()
+  const tab = actionTab.value
+  if (tab) open(tab.cwd, tab.target)
+}
+function requestClose(tab: Tab) {
+  menu.value?.hidePopover()
+  actionTab.value = tab
+  if (tab.exited) remove()
+  else confirm.value?.showModal()
 }
 function remove() {
   confirm.value?.close()
-  const i = tabs.value.findIndex((t) => t.key === active.value)
+  const key = actionTab.value?.key
+  const i = tabs.value.findIndex((t) => t.key === key)
   if (i < 0) return
   tabs.value.splice(i, 1)
+  actionTab.value = undefined
+  if (key !== active.value) {
+    screens.get(active.value)?.focus()
+    return
+  }
   const next = tabs.value[Math.min(i, tabs.value.length - 1)]
   if (next) select(next.key)
   else {
@@ -136,63 +159,66 @@ defineExpose({ open, toggle })
         <Terminal :size="16" />终端<span v-if="tabs.length && !expanded" class="count">{{
           tabs.length
         }}</span>
+        <ChevronDown v-if="expanded" :size="13" /><ChevronUp v-else :size="13" />
       </button>
       <div v-if="expanded && tabs.length" class="terminal-tabs row scroll">
-        <button
+        <div
           v-for="tab in tabs"
           :key="tab.key"
-          class="terminal-tab plain"
-          :title="'PowerShell · ' + tab.cwd"
-          :aria-pressed="active === tab.key"
-          @click="select(tab.key)"
+          class="terminal-item row"
+          :class="{ targeted: tab === actionTab }"
+          @contextmenu.prevent.stop="tabMenu($event, tab)"
         >
-          <span class="truncate">{{ caption(tab) }}</span><small v-if="tab.exited">已退出</small>
-        </button>
+          <button
+            class="terminal-tab"
+            :title="'PowerShell · ' + tab.cwd"
+            :aria-pressed="active === tab.key"
+            @click="select(tab.key)"
+          >
+            <span class="truncate">{{ caption(tab) }}</span><small v-if="tab.exited">已退出</small>
+          </button>
+          <button
+            class="tab-close"
+            :title="'关闭终端 · ' + caption(tab)"
+            :aria-label="'关闭终端 · ' + caption(tab)"
+            @click="requestClose(tab)"
+          >
+            <X :size="13" />
+          </button>
+        </div>
       </div>
       <span v-if="!expanded && selected" class="last-path truncate" :title="selected.cwd">{{
         nameOf(selected.cwd)
       }}</span>
       <div class="terminal-actions row ml">
         <span v-if="expanded && selected" class="shell-label">PowerShell</span>
-        <button class="icon" title="新建终端" @click="add(selected?.cwd || cwd)"><Plus /></button>
+        <button
+          v-if="expanded && selected?.exited"
+          class="icon"
+          title="重新启动终端"
+          @click="restart(selected)"
+        >
+          <RotateCw />
+        </button>
         <ChoiceMenu
           v-if="projectOptions.length"
           ref="picker"
           kind="project"
-          label="为项目新建终端"
-          trigger-class="icon terminal-picker"
+          label="新建终端"
+          trigger-class="icon"
           :options="projectOptions"
-          :value="selected?.cwd || cwd"
+          value=""
           @change="open"
         >
-          <ChevronDown :size="13" />
+          <Plus />
         </ChoiceMenu>
-        <button v-else class="icon" title="选择终端目录" @click="add('')"><FolderOpen /></button>
-        <template v-if="expanded && selected">
-          <span class="divider" />
-          <button v-if="selected.exited" class="icon" title="重新启动终端" @click="restart(selected)">
-            <RotateCw />
-          </button>
-          <button v-else class="icon" title="清空终端显示" @click="screens.get(active)?.clear()">
-            <Eraser />
-          </button>
-          <button
-            class="icon"
-            title="关闭当前终端"
-            @click="selected.exited ? remove() : confirm?.showModal()"
-          >
-            <Trash2 />
-          </button>
-        </template>
-        <button class="icon" :title="expanded ? '收起终端' : '展开终端'" @click="toggle">
-          <ChevronDown v-if="expanded" /><ChevronUp v-else />
-        </button>
+        <button v-else class="icon" title="新建终端" @click="pickProject"><Plus /></button>
       </div>
     </div>
     <div v-if="expanded && !tabs.length" class="terminal-empty">
       <Terminal :size="26" />
       <span>选择项目，在项目目录中启动 PowerShell</span>
-      <button class="secondary" @click="add('')"><FolderOpen :size="15" />选择项目</button>
+      <button class="secondary" @click="pickProject"><FolderOpen :size="15" />选择项目</button>
     </div>
     <TerminalScreen
       v-for="tab of tabs"
@@ -217,10 +243,23 @@ defineExpose({ open, toggle })
       v-model:target="selected.target"
       :cwd="selected.cwd"
       @sent="screens.get(active)?.clearSelection()"
+      @clear="screens.get(active)?.clear()"
     />
+    <div
+      ref="menu"
+      class="terminal-tab-menu context-menu menu-list"
+      popover="auto"
+      role="menu"
+      aria-label="终端标签操作"
+      @keydown.stop="keys"
+    >
+      <button role="menuitem" @click="duplicate"><Copy />复制标签页</button>
+      <button role="menuitem" @click="actionTab && requestClose(actionTab)"><X />关闭标签页</button>
+    </div>
     <dialog class="terminal-confirm modal" ref="confirm" aria-label="关闭终端">
-      <h3>关闭当前终端？</h3>
-      <p>将终止 {{ nameOf(selected?.cwd || '') }} 终端中运行的进程。只想隐藏终端时，可以收起面板。</p>
+      <h3 class="truncate">关闭终端「{{ actionTab && caption(actionTab) }}」？</h3>
+      <p>{{ actionTab?.cwd }}</p>
+      <p>将终止此终端中运行的进程。只想隐藏终端时，可以收起面板。</p>
       <div class="row">
         <button autofocus class="secondary ml" @click="confirm?.close()">取消</button>
         <button class="primary" @click="remove">关闭终端</button>
@@ -279,20 +318,49 @@ small {
   overflow-y: hidden;
   scrollbar-width: none;
 }
-.terminal-tab {
-  max-width: 180px;
+.terminal-item {
+  max-width: 200px;
   flex: none;
-  gap: 6px;
-  font-size: 12px;
+  gap: 0;
   height: 100%;
-  padding: 2px 12px 0;
+  padding: 2px 6px 0 0;
+  color: var(--muted);
   border-bottom: 2px solid transparent;
-  border-radius: 0;
 }
-.terminal-tab[aria-pressed='true'] {
+.terminal-item:hover,
+.terminal-panel:has(.terminal-tab-menu:popover-open) .terminal-item.targeted {
+  background: var(--hover);
+}
+.terminal-item:has([aria-pressed='true']) {
   color: var(--text);
   background: var(--raised);
   border-bottom-color: var(--accent);
+}
+.terminal-tab {
+  gap: 6px;
+  padding: 0 6px 0 11px;
+  height: 100%;
+  min-width: 0;
+  font-size: 12px;
+  border-radius: 0;
+  outline-offset: -2px;
+}
+.terminal-tab:not(:disabled):hover {
+  background: transparent;
+}
+.tab-close {
+  flex: none;
+  width: 21px;
+  height: 21px;
+  color: var(--dim);
+  border-radius: 6px;
+}
+.tab-close:not(:disabled):hover {
+  background: var(--edge);
+  color: var(--text);
+}
+.terminal-tab-menu {
+  width: 154px;
 }
 .terminal-actions {
   gap: 1px;
@@ -305,14 +373,6 @@ small {
 .terminal-actions :deep(.icon svg) {
   width: 15px;
   height: 15px;
-}
-.terminal-actions :deep(.terminal-picker) {
-  width: 18px;
-  margin-left: -3px;
-}
-.terminal-actions .divider {
-  margin: 0 5px;
-  height: 14px;
 }
 .shell-label {
   margin-right: 8px;

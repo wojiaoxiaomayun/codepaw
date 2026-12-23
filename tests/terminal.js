@@ -1,5 +1,6 @@
 async (page) => {
   page.setDefaultTimeout(6000)
+  page.setDefaultNavigationTimeout(20000)
   await page.setViewportSize({ width: 1400, height: 880 })
   const errors = []
   page.on('pageerror', (err) => errors.push(err.message))
@@ -9,15 +10,19 @@ async (page) => {
   await page.addInitScript(() => {
     localStorage.clear()
     const dirs = ['D:\\Work\\Atlas', 'D:\\Work\\Northwind', 'D:\\Personal\\中文项目']
-    localStorage.setItem(
-      'codepaw.projectGroups.v1',
-      JSON.stringify({
-        collapsed: ['work'],
-        groups: [{ id: 'work', name: '产品研发', color: '#68c8a6', paths: dirs.slice(0, 2) }],
-      }),
-    )
+    if (location.hash !== '#empty') {
+      localStorage.setItem(
+        'codepaw.projectGroups.v1',
+        JSON.stringify({
+          collapsed: ['work'],
+          groups: [{ id: 'work', name: '产品研发', color: '#68c8a6', paths: dirs.slice(0, 2) }],
+        }),
+      )
+    }
     window.calls = []
+    window.ids = []
     const outputs = new Map()
+    window.exitTab = (id) => outputs.get(id).read('')
     const bytes = (t) => btoa(String.fromCharCode(...new TextEncoder().encode(t)))
     window.mygo = {
       on() {
@@ -26,7 +31,8 @@ async (page) => {
       async call(method, ...args) {
         window.calls.push([method, ...args])
         const [id, text] = args
-        if (method === 'Board.Projects') return dirs
+        if (method === 'Board.Projects') return location.hash === '#empty' ? [] : dirs
+        if (method === 'Board.ChooseFolder') return window.folder || ''
         if (method === 'Board.Request') {
           if (id === 'account/rateLimits/read') return '{"rateLimits":{}}'
           return '{"data":[]}'
@@ -34,10 +40,17 @@ async (page) => {
         if (method === 'Board.TerminalStyle') {
           // A fixed Windows Terminal scheme should survive changes to the app theme.
           const palette = { background: '#282c34', foreground: '#dcdfe4', green: '#98c379' }
-          return { font: 'Source Code Pro for Powerline', size: 12, cursor: 'underscore', light: palette, dark: palette }
+          return {
+            font: 'Source Code Pro for Powerline',
+            size: 12,
+            cursor: 'underscore',
+            light: palette,
+            dark: palette,
+          }
         }
         if (method === 'Board.TerminalStart') {
           const k = crypto.randomUUID()
+          window.ids.push(k)
           outputs.set(k, { first: true, title: id })
           return k
         }
@@ -66,6 +79,12 @@ async (page) => {
   const projects = page.locator('.project-row')
   const menu = page.locator('.project-menu:popover-open')
   const panel = page.locator('.terminal-panel')
+  const items = panel.locator('.terminal-item')
+  const tabs = panel.locator('.terminal-tab')
+  const actions = panel.getByRole('menu', { name: '终端标签操作' })
+  const confirm = panel.getByRole('dialog', { name: '关闭终端' })
+  const add = panel.getByRole('button', { name: '新建终端' })
+  const choices = panel.getByRole('listbox', { name: '新建终端' })
   const row = (title) => projects.filter({ hasText: title })
   const calls = (m) => page.evaluate((m) => window.calls.filter((x) => x[0] === 'Board.' + m), m)
   await row('中文项目').waitFor()
@@ -100,10 +119,13 @@ async (page) => {
     .waitFor()
   const main = await page.locator('main').boundingBox()
   const verifyStyle = async () => {
-    const styled = await screen.evaluate(el => {
+    const styled = await screen.evaluate((el) => {
       const row = getComputedStyle(el.querySelector('.xterm-rows'))
-      return getComputedStyle(el).backgroundColor === 'rgb(40, 44, 52)' &&
-        row.fontFamily.includes('Source Code Pro for Powerline') && row.fontSize === '16px'
+      return (
+        getComputedStyle(el).backgroundColor === 'rgb(40, 44, 52)' &&
+        row.fontFamily.includes('Source Code Pro for Powerline') &&
+        row.fontSize === '16px'
+      )
     })
     check(styled, 'PowerShell font or palette did not follow Windows Terminal')
   }
@@ -167,10 +189,10 @@ async (page) => {
     ),
     'narrow dock overflow',
   )
-  await page.getByTitle('关闭当前终端').click()
+  await items.first().locator('.tab-close').click()
   await page.locator('dialog.terminal-confirm').getByText('取消').click()
   check((await calls('TerminalClose')).length === 0, 'cancel close')
-  await page.getByTitle('关闭当前终端').click()
+  await items.first().locator('.tab-close').click()
   await page.locator('dialog.terminal-confirm').getByText('关闭终端', { exact: true }).click()
   await screen.getByText(/Northwind/).waitFor()
   check((await calls('TerminalClose')).length === 1, 'close selected terminal')
@@ -187,7 +209,10 @@ async (page) => {
   await openFromPane(personal, '在文件夹中打开')
   await openFromPane(atlas, '在文件夹中打开')
   check(
-    (await calls('OpenProjectFolder')).slice(-2).map(c => c[1]).join('|') === 'D:\\Personal\\中文项目|D:\\Work\\Atlas',
+    (await calls('OpenProjectFolder'))
+      .slice(-2)
+      .map((c) => c[1])
+      .join('|') === 'D:\\Personal\\中文项目|D:\\Work\\Atlas',
     'pane folder targets',
   )
   await openFromPane(atlas, '在终端中打开')
@@ -195,8 +220,11 @@ async (page) => {
   await openFromPane(personal, '在终端中打开')
   await screen.getByText(/中文项目/).waitFor()
   check(
-    (await calls('TerminalStart')).slice(-2).map(c => c[1]).join('|') === 'D:\\Work\\Atlas|D:\\Personal\\中文项目' &&
-      await panel.locator('.terminal-tab').count() === 3,
+    (await calls('TerminalStart'))
+      .slice(-2)
+      .map((c) => c[1])
+      .join('|') === 'D:\\Work\\Atlas|D:\\Personal\\中文项目' &&
+      (await panel.locator('.terminal-tab').count()) === 3,
     'pane terminal targets or previous terminal lost',
   )
   await page.setViewportSize({ width: 1376, height: 860 })
@@ -206,6 +234,85 @@ async (page) => {
   check((await calls('OpenProjectFolder')).at(-1)[1] === 'D:\\Personal\\中文项目', 'maximized folder target')
   await personal.getByTitle('恢复平铺').click()
   await atlas.waitFor()
+  check((await panel.locator('.terminal-actions button:visible').count()) === 1, 'extra toolbar controls')
+  check((await panel.locator('.tab-close').count()) === 3, 'missing tab close')
+  const before = await calls('TerminalStart')
+  await page.locator('.toast').waitFor({ state: 'hidden' })
+  await add.click()
+  await choices.waitFor()
+  check((await calls('TerminalStart')).length === before.length, 'plus started terminal without choosing')
+  await page.screenshot({ path: 'build/terminal-choose.png', animations: 'disabled' })
+  await page.keyboard.press('Escape')
+  await choices.waitFor({ state: 'hidden' })
+  check((await tabs.count()) === 3, 'cancel created tab')
+  await add.click()
+  await choices.getByRole('option').filter({ hasText: 'Northwind' }).click()
+  await screen.getByText(/Northwind/).waitFor()
+  check((await calls('TerminalStart')).at(-1)[1].endsWith('Northwind'), 'plus ignored choice')
+  await page.keyboard.type('whoami')
+  await page.keyboard.press('Enter')
+  await screen.getByText(/执行成功/).waitFor()
+  await tabs.nth(1).click({ button: 'right' })
+  await actions.waitFor()
+  check((await tabs.last().getAttribute('aria-pressed')) === 'true', 'right click switched terminal')
+  await panel.screenshot({ path: 'build/terminal-tabs.png', animations: 'disabled' })
+  await actions.getByRole('menuitem', { name: '复制标签页' }).click()
+  await screen.getByText(/Atlas/).waitFor()
+  check(
+    (await tabs.count()) === 5 && (await tabs.last().innerText()).includes('Atlas · 2'),
+    'wrong duplicate',
+  )
+  check((await calls('TerminalStart')).at(-1)[1].endsWith('Atlas'), 'duplicated current terminal instead')
+  const ids = await page.evaluate(() => window.ids)
+  check(!(await calls('TerminalWrite')).some((c) => c[1] === ids[5]), 'duplicate replayed commands')
+  await tabs.nth(2).click({ button: 'right' })
+  await actions.getByRole('menuitem', { name: '关闭标签页' }).click()
+  check((await confirm.innerText()).includes('中文项目'), 'prompt names wrong target')
+  await confirm.getByText('取消').click()
+  check((await calls('TerminalClose')).length === 1, 'dismissed background close')
+  await tabs.nth(2).click({ button: 'right' })
+  await actions.getByRole('menuitem', { name: '关闭标签页' }).click()
+  await confirm.locator('.primary').click()
+  check((await calls('TerminalClose')).at(-1)[1] === ids[3], 'closed wrong process via menu')
+  check((await tabs.last().getAttribute('aria-pressed')) === 'true', 'closing background switched tab')
+  await items.first().locator('.tab-close').click()
+  await confirm.locator('.primary').click()
+  check((await calls('TerminalClose')).at(-1)[1] === ids[1], 'closed wrong process via x')
+  check((await tabs.last().getAttribute('aria-pressed')) === 'true', 'background x switched tab')
+  await tabs.nth(1).click()
+  await screen.getByText(/执行成功/).waitFor()
+  await screen.click({ button: 'right' })
+  const screenMenu = panel.getByRole('menu', { name: '终端操作' })
+  await screenMenu.waitFor()
+  await panel.screenshot({ path: 'build/terminal-clear.png', animations: 'disabled' })
+  await screenMenu.getByRole('menuitem', { name: '清空终端显示' }).click()
+  await screen.getByText(/执行成功/).waitFor({ state: 'hidden' })
+  check((await calls('TerminalClose')).length === 3, 'clear stopped process')
+  await page.evaluate((id) => window.exitTab(id), ids[5])
+  await items.last().getByText('已退出').waitFor()
+  await items.last().locator('.tab-close').click()
+  check(!(await confirm.isVisible()) && (await tabs.count()) === 2, 'exited tab needs confirmation')
+  await panel.locator('.panel-toggle').click()
+  await add.click()
+  await choices.waitFor()
+  await page.keyboard.press('Escape')
+  check(
+    !(await screen.isVisible()) && (await calls('TerminalStart')).length === 6,
+    'collapsed plus started a shell',
+  )
+  await page.goto('http://127.0.0.1:51389/?empty#empty')
+  await add.click()
+  check(
+    (await calls('ChooseFolder')).length === 1 && !(await calls('TerminalStart')).length,
+    'empty folder cancelled',
+  )
+  await page.evaluate(() => (window.folder = 'D:\\Work\\Scratch'))
+  await add.click()
+  await screen.getByText(/Scratch/).waitFor()
+  check((await calls('TerminalStart')).length === 1, 'folder picker did not start one terminal')
+  await items.first().locator('.tab-close').click()
+  await confirm.locator('.primary').click()
+  check(!(await screen.count()) && (await calls('TerminalClose')).length === 1, 'last tab still running')
   check(!errors.length, errors.join('\n'))
   return 'Project filter, folders, new conversations, move, dock geometry, input, interrupt, resize, tabs, collapse and shutdown passed'
 }

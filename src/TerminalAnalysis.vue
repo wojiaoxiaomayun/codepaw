@@ -1,6 +1,15 @@
 <script setup lang="ts">
 import { computed, nextTick, ref } from 'vue'
-import { Check, ChevronRight, Copy, MessageSquare, MessageSquarePlus, Sparkles, X } from 'lucide-vue-next'
+import {
+  Check,
+  ChevronRight,
+  Copy,
+  Eraser,
+  MessageSquare,
+  MessageSquarePlus,
+  Sparkles,
+  X,
+} from 'lucide-vue-next'
 import {
   connected,
   enqueue,
@@ -22,7 +31,7 @@ import ChoiceMenu, { type Choice } from './ChoiceMenu.vue'
 import { terminalDraft, type TerminalExcerpt } from './terminalOutput'
 
 const props = defineProps<{ cwd: string }>()
-const emit = defineEmits<{ sent: [] }>()
+const emit = defineEmits<{ sent: []; clear: [] }>()
 const target = defineModel<string>('target')
 const dialog = ref<HTMLDialogElement>()
 const { menu, submenu, trigger, position, showSubmenu, closeSubmenu, leaveSubmenu, keys } = useContextMenu()
@@ -84,6 +93,11 @@ function copySelection() {
   if (!output?.selected) return
   menu.value?.hidePopover()
   void copy(output.text, '终端内容')
+}
+
+function clearScreen() {
+  menu.value?.hidePopover()
+  emit('clear')
 }
 
 async function analyze(key: string) {
@@ -155,6 +169,8 @@ defineExpose({ open })
         </button>
       </div>
     </div>
+    <hr />
+    <button role="menuitem" @click="clearScreen"><Eraser />清空终端显示</button>
   </div>
   <dialog
     class="terminal-analysis modal"
