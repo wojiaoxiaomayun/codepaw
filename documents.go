@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -11,15 +12,23 @@ import (
 
 // The project comes from the owning conversation. Markdown supplies only a
 // relative name. Use the same bounded, link-safe reader as change snapshots.
-func (b *Board) PreviewFile(cwd, name string) (string, error) {
+func previewRoot(cwd, name string) (*os.Root, error) {
 	cwd = filepath.FromSlash(strings.TrimPrefix(filepath.ToSlash(cwd), "//?/"))
 	if !filepath.IsAbs(cwd) || strings.HasPrefix(filepath.ToSlash(cwd), "//") ||
 		!filepath.IsLocal(name) || projectRelativePath(cwd, name) == "" {
-		return "", errors.New("只能预览当前项目内的文件")
+		return nil, errors.New("只能预览当前项目内的文件")
 	}
 	root, err := os.OpenRoot(cwd)
 	if err != nil {
-		return "", errors.New("项目目录不存在或无法访问")
+		return nil, errors.New("项目目录不存在或无法访问")
+	}
+	return root, nil
+}
+
+func (b *Board) PreviewFile(cwd, name string) (string, error) {
+	root, err := previewRoot(cwd, name)
+	if err != nil {
+		return "", err
 	}
 	defer root.Close()
 	v, err := readVersion(root, filepath.Clean(name))
@@ -30,6 +39,31 @@ func (b *Board) PreviewFile(cwd, name string) (string, error) {
 		return "", errors.New("文件不存在或已移动")
 	}
 	return strings.TrimPrefix(string(v.data), "\uFEFF"), nil
+}
+
+// Return a bounded snapshot, never a general-purpose URL to a path on disk.
+// SVG uses the text reader and is displayed only in an image element.
+func (b *Board) PreviewImage(cwd, name string) (object, error) {
+	media := imageTypes[strings.ToLower(filepath.Ext(name))]
+	if media == "" {
+		return nil, errors.New("不支持的图片格式")
+	}
+	root, err := previewRoot(cwd, name)
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	v, err := readProjectFile(root, filepath.Clean(name), 12<<20)
+	if err != nil {
+		return nil, err
+	}
+	if !v.exists {
+		return nil, errors.New("图片不存在或已移动")
+	}
+	if http.DetectContentType(v.data) != media {
+		return nil, errors.New("图片格式与文件扩展名不符")
+	}
+	return object{"type": media, "data": v.data, "size": len(v.data)}, nil
 }
 
 // Both file-change notifications and model-written paths are untrusted. Only

@@ -14,6 +14,7 @@ import {
   Folder,
   FolderPlus,
   History,
+  Image as ImageIcon,
   ListChecks,
   LoaderCircle,
   Maximize2,
@@ -49,7 +50,7 @@ import PasteEditor from './PasteEditor.vue'
 import ReplyQuotes from './ReplyQuotes.vue'
 import { foldPaste, outsidePastes } from './pastes'
 import { attachThread, threadChoices } from './threadReferences'
-import { fileToken, previewInputs, type InsertRange } from './fileRefs'
+import { fileToken, isMarkdown, isPreviewImage, previewInputs, type InsertRange } from './fileRefs'
 
 const props = defineProps<{
   draft: Draft
@@ -398,7 +399,7 @@ const fileRows = computed<Row[]>(() => {
       note: path.slice(0, -name.length),
       title: path,
       previewPath: dir ? undefined : path,
-      icon: dir ? Folder : FileCode2,
+      icon: dir ? Folder : isPreviewImage(path) ? ImageIcon : isMarkdown(path) ? FileText : FileCode2,
       run: () => {
         const p = path + (dir ? '/' : '')
         const token = fileToken(p)

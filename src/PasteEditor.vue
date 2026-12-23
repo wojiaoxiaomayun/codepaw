@@ -140,9 +140,9 @@ function chip(node: DocNode, _view: EditorView, getPos: () => number | undefined
     edit.dataset.source = path
     if (suffix) {
       edit.dataset.line = String(ref.line)
-      edit.dataset.column = String(ref.column)
-      edit.dataset.end = String(ref.end)
-      edit.dataset.endColumn = String(ref.endColumn)
+      if (ref.column) edit.dataset.column = String(ref.column)
+      if (ref.end) edit.dataset.end = String(ref.end)
+      if (ref.endColumn) edit.dataset.endColumn = String(ref.endColumn)
     }
     edit.className = 'source-link'
     edit.setAttribute('aria-label', '预览文件 ' + path + suffix)

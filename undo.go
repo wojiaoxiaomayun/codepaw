@@ -50,6 +50,15 @@ func projectRelativePath(cwd, name string) string {
 }
 
 func readVersion(root *os.Root, path string) (fileVersion, error) {
+	v, err := readProjectFile(root, path, projectTextLimit)
+	if err == nil && (!utf8.Valid(v.data) || bytes.IndexByte(v.data, 0) >= 0) {
+		return fileVersion{}, errors.New("仅支持 4 MB 以内的 UTF-8 文本文件")
+	}
+	return v, err
+}
+
+// Both snapshots and previews must reject links, including parent directories.
+func readProjectFile(root *os.Root, path string, limit int64) (fileVersion, error) {
 	var v fileVersion
 	if path == "" {
 		return v, errors.New("文件不在项目内")
@@ -70,17 +79,20 @@ func readVersion(root *os.Root, path string) (fileVersion, error) {
 	if err != nil || !info.Mode().IsRegular() {
 		return v, errors.New("仅支持项目内的普通文件")
 	}
-	if info.Size() > projectTextLimit {
-		return v, errors.New("文件超过 4 MB")
+	if info.Size() > limit {
+		return v, fmt.Errorf("文件超过 %d MB", limit>>20)
 	}
 	f, err := root.Open(path)
 	if err != nil {
 		return v, err
 	}
 	defer f.Close()
-	data, err := io.ReadAll(io.LimitReader(f, projectTextLimit+1))
-	if err != nil || len(data) > projectTextLimit || !utf8.Valid(data) || bytes.IndexByte(data, 0) >= 0 {
-		return v, errors.New("仅支持 4 MB 以内的 UTF-8 文本文件")
+	data, err := io.ReadAll(io.LimitReader(f, limit+1))
+	if err != nil {
+		return v, err
+	}
+	if int64(len(data)) > limit {
+		return v, fmt.Errorf("文件超过 %d MB", limit>>20)
 	}
 	return fileVersion{true, info.Mode().Perm(), data}, nil
 }

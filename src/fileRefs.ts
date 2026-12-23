@@ -5,6 +5,9 @@ import type { PasteRange } from './pastes'
 export type SourceRange = { line: number; column: number; end: number; endColumn: number }
 export type SourceRef = { path: string } & Partial<SourceRange>
 
+export const isPreviewImage = (path: string) => /\.(?:png|jpe?g|gif|webp|svg)$/i.test(path)
+export const isMarkdown = (path: string) => /\.(?:md|markdown|mdown|mkd|mdx)$/i.test(path)
+
 // Resolve the exact draft before opening the preview. A modal can unmount
 // the originating picker, and several panes can share the same project.
 export type InsertRange = (selection: SourceRange) => boolean
@@ -13,13 +16,15 @@ export const previewInputs = new WeakMap<HTMLElement, (anchor: HTMLElement) => I
 export function rangeSuffix(file: Partial<SourceRange>) {
   return file.line && file.column && file.end && file.endColumn
     ? ':' + file.line + ':' + file.column + '-' + file.end + ':' + file.endColumn
-    : ''
+    : file.line
+      ? ':' + file.line + (file.end ? '-' + file.end : '')
+      : ''
 }
 export function fileToken(path: string, range?: SourceRange) {
   return '@' + (/[\s"]/.test(path) ? JSON.stringify(path) : path) + (range ? rangeSuffix(range) : '')
 }
 
-function splitRange(value: string) {
+function splitRange(value: string): SourceRef {
   const match = /:(\d+):(\d+)-(\d+):(\d+)$/.exec(value)
   if (!match) return { path: value }
   const [line, column, end, endColumn] = match.slice(1).map(Number)
@@ -32,7 +37,11 @@ const sourceExt =
 const namedFile =
   /^(?:dockerfile|makefile|readme|license|gemfile|go\.mod|go\.sum|\.gitignore|\.env(?:\.\w+)?)$/i
 
-// Limit automatic detection in prose to source-like names. Explicit local links
+function knownFile(path: string) {
+  return sourceExt.test(path) || isMarkdown(path) || isPreviewImage(path)
+}
+
+// Limit automatic detection in prose to known file types. Explicit local links
 // can point at less common extensions. Never resolve a basename by scanning a repo.
 export function sourceRef(value: string, cwd: string, caption?: string): SourceRef | undefined {
   if (!cwd || !value || value.length > 4096) return
@@ -54,9 +63,8 @@ export function sourceRef(value: string, cwd: string, caption?: string): SourceR
   path = relative(path.replace(/^file:\/\/\/(?=[a-z]:\/)/i, '').replace(/^\/(?=[a-z]:\/)/i, ''), cwd)
   if (!path || /[:*?"<>|#\x00-\x1f]/.test(path) || /(?:^|\/)(?:\.{0,2}|\.git)(?:\/|$)/i.test(path)) return
   const name = path.split('/').pop()!
-  if (isDocument(name) || /\.(?:png|gif|jpe?g|webp|ico|zip|gz|dll|exe|woff2?|mp[34]|webm)$/i.test(name))
-    return
-  if (!link && !sourceExt.test(name) && !namedFile.test(name) && !(path.includes('/') && name.includes('.')))
+  if (isDocument(name) || /\.(?:ico|zip|gz|dll|exe|woff2?|mp[34]|webm)$/i.test(name)) return
+  if (!link && !knownFile(name) && !namedFile.test(name) && !(path.includes('/') && name.includes('.')))
     return
   if (!link && !path.includes('/') && /\s/.test(path)) return
   if (range.line) return { ...range, path }
@@ -68,6 +76,12 @@ export function sourceRef(value: string, cwd: string, caption?: string): SourceR
 
 export function mentionRef(text: string): SourceRef {
   const file = splitRange(text.slice(1))
+  const at = !file.line && file.path.match(/(?:#L?(\d+)(?:-L?(\d+))?|:(\d+)(?:-(\d+))?)$/i)
+  if (at) {
+    file.path = file.path.slice(0, at.index)
+    file.line = Number(at[1] || at[3]) || undefined
+    file.end = Number(at[2] || at[4]) || undefined
+  }
   if (file.path.startsWith('"')) {
     try {
       file.path = JSON.parse(file.path)
@@ -83,7 +97,7 @@ export function mentionRef(text: string): SourceRef {
 export function mentionsIn(text: string, pastes?: PasteRange[]) {
   const matches: (PasteRange & SourceRef)[] = []
   const pattern =
-    /(?<![a-zA-Z0-9_.+@-])@(?:"(?:[^"\\\n]|\\.)+"(?::\d+:\d+-\d+:\d+)?|[^\s@",;，。；：！？、（）()<>`]+)/gu
+    /(?<![a-zA-Z0-9_.+@-])@(?:"(?:[^"\\\n]|\\.)+"(?::\d+:\d+-\d+:\d+|:\d+(?:-\d+)?|#L?\d+(?:-L?\d+)?)?|[^\s@",;，。；：！？、（）()<>`]+)/gu
   for (const m of text.matchAll(pattern)) {
     const file = mentionRef(m[0])
     const path = file.path.replaceAll('\\', '/')
@@ -175,8 +189,7 @@ export function installFileRefs(md: MarkdownIt) {
     for (const match of value.matchAll(pattern)) {
       const raw = match[1]
       const file = sourceRef(raw, env.cwd)
-      if (!file || !sourceExt.test(file.path) || /^(?:node|vue|react|next|nuxt)\.js$/i.test(file.path))
-        continue
+      if (!file || !knownFile(file.path) || /^(?:node|vue|react|next|nuxt)\.js$/i.test(file.path)) continue
       const end = match.index + match[0].length
       html += escape(value.slice(pos, end - raw.length)) + button(file) + escape(raw) + '</button>'
       pos = end

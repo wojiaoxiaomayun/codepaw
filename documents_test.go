@@ -1,12 +1,52 @@
 package main
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 )
+
+func TestPreviewImage(t *testing.T) {
+	dir := t.TempDir()
+	project := filepath.Join(dir, "project")
+	if err := os.MkdirAll(filepath.Join(project, "images"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	png, err := os.ReadFile("public/codepaw.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, data := range map[string][]byte{
+		"images/猫 Cat.PNG": png, "bad.png": []byte("<html>text</html>"), "wrong.jpg": png,
+		"../private.png": png, "empty.png": nil, "huge.png": png,
+	} {
+		if err := os.WriteFile(filepath.Join(project, name), data, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Truncate(filepath.Join(project, "huge.png"), (12<<20)+1); err != nil {
+		t.Fatal(err)
+	}
+	b := new(Board)
+	got, err := b.PreviewImage(project, "images/猫 Cat.PNG")
+	if err != nil || got["type"] != "image/png" || got["size"] != len(png) || !bytes.Equal(got["data"].([]byte), png) {
+		t.Fatalf("unexpected PNG preview: %v", err)
+	}
+	for _, name := range []string{"bad.png", "wrong.jpg", "huge.png", "empty.png", "no.png", "../private.png",
+		"images/../bad.png", filepath.Join(dir, "private.png"), ".git/config.png", "image.txt", "bad.png:file.png"} {
+		if _, err := b.PreviewImage(project, name); err == nil {
+			t.Errorf("unexpected image preview of %q", name)
+		}
+	}
+	if os.Symlink(dir, filepath.Join(project, "link")) == nil {
+		if _, err := b.PreviewImage(project, "link/private.png"); err == nil {
+			t.Fatal("preview followed directory link")
+		}
+	}
+}
 
 func TestPreviewFile(t *testing.T) {
 	dir := t.TempDir()

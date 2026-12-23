@@ -143,7 +143,9 @@ Ctrl + N 新建，Ctrl + K 查历史，Ctrl + B 折叠侧栏。
 - UTF-8 文本和代码文件合计最多 128 KB，发送时会将文件名和完整内容附到消息中。图片和文本随消息交给当前 Codex 服务，可能保存在会话历史中。发送前请注意检查敏感信息。
 - 输入 `@` 同时搜索文件和会话，也可以切换到“文件”或“会话”。引用文件时先选项目，再输入文件名或相对路径。选中文件后，输入框中会出现可移除的文件块。发送时保留原始 `@相对路径`，不会自动附上预览内容。目录仍以路径文本显示。
 - 已发送的用户消息和历史消息也会把文件引用显示为文件块，只显示文件名和已有的行列范围。可悬停预览或单击打开全文。复制消息和编辑重发时会保留完整相对路径。
-- 将鼠标悬停在文件块或回复中的项目文件引用上可速览源码，单击可打开只读全文。支持 `src/submit.ts:167`、`src/submit.ts#L167-L198` 等行号写法。预览会定位并标出引用行，优先采用 Markdown 链接中的路径。
+- 将鼠标悬停在文件块或回复中的项目文件引用上可速览文件，单击可打开完整预览。支持 `src/submit.ts:167`、`src/submit.ts#L167-L198` 等行号写法。预览会定位并标出引用行，优先采用 Markdown 链接中的路径。
+- Markdown 默认显示排版后的文档，可搜索正文并切换到「源码」。文档中的相对路径图片按需从当前项目读取，不请求远程图片。带行号或选区的引用（如 `README.md#L7-L10`）直接显示源码，Ctrl + G 也会切到源码。选中源码后可右键引用。
+- 图片预览显示像素尺寸和文件大小。单击打开大图，滚轮缩放，拖动查看放大后的细节，点击缩放比例恢复原始大小，双击图片适应窗口。支持 12 MB 以内的 PNG、JPEG、GIF、WebP，以及可切换源码的 UTF-8 SVG（4 MB 以内）。
 - 全文预览中，Ctrl + F 搜索，Enter 和 Shift + Enter 切换到下一处和上一处匹配，Ctrl + G 输入行号后按 Enter 跳转，Esc 关闭。可复制全文或选中文本复制。
 - 从 `@` 候选列表的小眼睛打开速览，点击或选中代码会保留左侧筛选。速览和全文预览都可以选中代码后右键「发送到输入框」，将选区插为文件引用，例如 `submit.ts:7:8-9:20`。行列从 1 开始，结束位置为选区右边界。再次打开可看到高亮的选区。只在手动发送消息时提交相对路径和位置，预览不会附加源码。
 - 预览按需读取当前项目内不超过 4 MB 的 UTF-8 文本。历史消息中显示的是打开预览时的工作区文件。Shiki 在本地按需加载语言，未识别的文件按纯文本显示。
@@ -332,6 +334,12 @@ playwright-cli -s=cbquotes close
 playwright-cli -s=cbsentfiles open about:blank
 playwright-cli -s=cbsentfiles run-code --filename=tests/sent-files.js
 playwright-cli -s=cbsentfiles close
+playwright-cli -s=cbfiles open about:blank
+playwright-cli -s=cbfiles run-code --filename=tests/file-preview.js
+playwright-cli -s=cbfiles close
+playwright-cli -s=cbmedia open about:blank
+playwright-cli -s=cbmedia run-code --filename=tests/preview-media.js
+playwright-cli -s=cbmedia close
 playwright-cli -s=cbtimes open about:blank
 playwright-cli -s=cbtimes run-code --filename=tests/turn-times.js
 playwright-cli -s=cbtimes close

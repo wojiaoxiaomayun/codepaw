@@ -7,7 +7,7 @@ const height = 22
 </script>
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
-import { ArrowDown, ArrowUp, CornerDownLeft, Hash, Search, X } from 'lucide-vue-next'
+import FileTools from './FileTools.vue'
 import type { SourceRange, SourceRef } from './fileRefs'
 
 const props = defineProps<{ file: SourceRef; source: string; full: boolean; light: boolean }>()
@@ -15,12 +15,10 @@ const emit = defineEmits<{ selectionMenu: [event: MouseEvent, range: SourceRange
 const lines = computed(() => props.source.split(/\r\n?|\n/))
 const count = computed(() => lines.value.length)
 const viewport = ref<HTMLElement>()
-const search = ref<HTMLInputElement>()
-const jump = ref<HTMLInputElement>()
+const tools = ref<InstanceType<typeof FileTools>>()
 const row = ref(props.file.line)
 const end = ref(props.file.end)
 const query = ref('')
-const lineInput = ref('')
 const active = ref(0)
 const top = ref(0)
 const visible = ref(44)
@@ -115,31 +113,13 @@ watch(query, () => {
 watch(colors, () => {
   if (total.value) nextTick(reveal)
 })
-function go() {
-  const n = Number(lineInput.value)
-  if (!Number.isInteger(n) || n < 1 || n > count.value) {
-    jump.value?.select()
-    return
-  }
+function go(n: number) {
   row.value = n
   end.value = undefined
   locate(n)
   viewport.value?.focus({ preventScroll: true })
 }
-function clearSearch() {
-  query.value = ''
-  search.value?.focus()
-}
-function keys(event: KeyboardEvent) {
-  if (!(event.ctrlKey || event.metaKey) || !props.full) return
-  const key = event.key.toLowerCase()
-  if (key !== 'f' && key !== 'g') return
-  event.preventDefault()
-  const field = key === 'f' ? search.value : jump.value
-  field?.focus()
-  field?.select()
-}
-defineExpose({ keys })
+defineExpose({ keys: (event: KeyboardEvent) => tools.value?.keys(event) })
 
 // The browser normalizes backward selections. Measure the text before each
 // endpoint across all syntax/search spans. Line numbers are CSS, not text.
@@ -234,45 +214,16 @@ const rows = computed(() =>
 </script>
 
 <template>
-  <div v-if="full" class="source-tools row">
-    <div class="find row">
-      <Search :size="15" />
-      <input
-        ref="search"
-        v-model="query"
-        aria-label="搜索文件内容"
-        placeholder="搜索文件内容"
-        spellcheck="false"
-        @keydown.enter.prevent="step($event.shiftKey ? -1 : 1)"
-      />
-      <kbd v-if="!query">Ctrl F</kbd>
-      <span v-else class="matches">{{ total ? active + 1 + ' / ' + total : '无匹配' }}</span>
-      <button v-if="query" class="icon" title="清空搜索" @click="clearSearch">
-        <X />
-      </button>
-      <button class="icon" title="上一个匹配 (Shift + Enter)" :disabled="!total" @click="step(-1)">
-        <ArrowUp />
-      </button>
-      <button class="icon" title="下一个匹配 (Enter)" :disabled="!total" @click="step(1)">
-        <ArrowDown />
-      </button>
-    </div>
-    <form class="line-jump row" @submit.prevent="go">
-      <Hash :size="14" />
-      <input
-        ref="jump"
-        v-model="lineInput"
-        type="number"
-        required
-        min="1"
-        :max="count"
-        aria-label="跳转到行"
-        placeholder="行号"
-      />
-      <kbd v-if="!lineInput">Ctrl G</kbd>
-      <button class="icon" title="跳转到行"><CornerDownLeft /></button>
-    </form>
-  </div>
+  <FileTools
+    v-if="full"
+    ref="tools"
+    v-model="query"
+    :total="total"
+    :active="active"
+    :lines="count"
+    @step="step"
+    @go="go"
+  />
   <div
     class="source-code scroll"
     ref="viewport"
@@ -324,51 +275,6 @@ const rows = computed(() =>
 </template>
 
 <style scoped>
-.source-tools {
-  padding: 10px 16px;
-  border-bottom: 1px solid var(--border);
-  gap: 12px;
-}
-.find,
-.line-jump {
-  background: var(--raised);
-  border: 1px solid var(--border);
-  color: var(--muted);
-  padding: 3px 5px 3px 10px;
-  gap: 5px;
-  border-radius: 9px;
-  font-size: 13px;
-  min-width: 0;
-}
-.find:focus-within,
-.line-jump:focus-within {
-  border-color: var(--accent);
-}
-.find {
-  flex: 1;
-}
-.line-jump {
-  width: 170px;
-}
-input {
-  flex: 1;
-  width: 0;
-  color: var(--text);
-  padding-left: 3px;
-}
-input::-webkit-inner-spin-button {
-  appearance: none;
-}
-kbd,
-.matches {
-  font-size: 12px;
-  color: var(--muted);
-  white-space: nowrap;
-}
-.icon {
-  width: 26px;
-  height: 26px;
-}
 .source-code {
   flex: 1;
   min-height: 0;

@@ -1,32 +1,49 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef } from 'vue'
-import { call } from 'mygo-runtime'
 import {
   Check,
   Copy,
   Expand,
   FileCode2,
+  FileText,
   FileWarning,
+  Image as ImageIcon,
   LoaderCircle,
   MessageSquarePlus,
   X,
 } from 'lucide-vue-next'
 import { message, nameOf, toast } from './board'
-import { previewInputs, rangeSuffix, type InsertRange, type SourceRange, type SourceRef } from './fileRefs'
+import {
+  isMarkdown,
+  isPreviewImage,
+  previewInputs,
+  rangeSuffix,
+  type InsertRange,
+  type SourceRange,
+  type SourceRef,
+} from './fileRefs'
+import { readImage, readText, type PreviewImage } from './previewFiles'
 import { useContextMenu } from './contextMenu'
 import { copy } from './messageActions'
 import SourceView from './SourceView.vue'
+import MarkdownView from './MarkdownView.vue'
+import ImageView from './ImageView.vue'
 
 defineProps<{ light: boolean }>()
 type Target = SourceRef & { cwd: string; anchor: HTMLElement; picker?: string; insert?: InsertRange }
 const file = shallowRef<Target>()
 const code = ref<string>()
+const image = shallowRef<PreviewImage>()
+const raw = ref(false)
+const markdown = computed(() => !!file.value && isMarkdown(file.value.path))
+const picture = computed(() => !!file.value && isPreviewImage(file.value.path))
+const switchable = computed(() => !!code.value && (markdown.value || picture.value))
 const error = ref('')
 const full = ref(false)
 const copied = ref(false)
 const copyFailed = ref(false)
 const panel = ref<HTMLElement>()
-const view = ref<InstanceType<typeof SourceView>>()
+const view = ref<InstanceType<typeof SourceView | typeof MarkdownView>>()
 const { menu, position, keys } = useContextMenu()
 const excerpt = shallowRef<{ range: SourceRange; text: string }>()
 const parentDialog = computed(() => file.value?.anchor.closest('dialog[open]'))
@@ -50,6 +67,8 @@ function dismiss() {
   clearTimeout(reset)
   file.value = undefined
   code.value = undefined
+  image.value = undefined
+  raw.value = false
   error.value = ''
   copied.value = false
   copyFailed.value = false
@@ -111,6 +130,8 @@ async function open(anchor: HTMLElement, expand: boolean) {
       end: Number(anchor.dataset.end) || undefined,
       endColumn: Number(anchor.dataset.endColumn) || undefined,
     }
+    // Preserve line and column accuracy for references into Markdown and SVG.
+    raw.value = !!file.value.line
   }
   const current = file.value!
   full.value = expand
@@ -125,13 +146,27 @@ async function open(anchor: HTMLElement, expand: boolean) {
   }
   if (existing) return
   try {
-    const result = await call<string>('Board.PreviewFile', current.cwd, current.path)
-    if (file.value !== current) return
-    if (typeof result !== 'string') throw Error('请在桌面版中预览文件')
-    code.value = result
+    if (picture.value) {
+      const result = await readImage(current.cwd, current.path)
+      if (file.value !== current) return
+      image.value = result
+      code.value = result.source
+    } else {
+      const result = await readText(current.cwd, current.path)
+      if (file.value === current) code.value = result
+    }
   } catch (e) {
     if (file.value === current) error.value = message(e)
   }
+}
+async function viewKey(event: KeyboardEvent) {
+  if (!full.value) return
+  if (switchable.value && !raw.value && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'g') {
+    event.preventDefault()
+    raw.value = true
+    await nextTick()
+  }
+  view.value?.keys(event)
 }
 function reference(event: Event) {
   return (event.target as Element)?.closest?.<HTMLElement>('[data-source-root] button[data-source]')
@@ -140,8 +175,10 @@ function hover(event: PointerEvent) {
   if (event.pointerType === 'touch' || full.value || menu.value?.matches(':popover-open')) return
   const anchor = reference(event)
   if (!anchor || anchor.contains(event.relatedTarget as Node | null)) return
+  // Leaving another reference must not cancel this one's pending hover.
+  keep()
   clearTimeout(delay)
-  if (file.value?.anchor === anchor) return keep()
+  if (file.value?.anchor === anchor) return
   if (file.value) dismiss()
   delay = window.setTimeout(() => void open(anchor, false), 300)
 }
@@ -244,25 +281,54 @@ onUnmounted(() => {
       @pointerleave="!full && later()"
       @click.self="close"
       @close="dismiss"
-      @keydown.stop="view?.keys($event)"
+      @keydown.stop="viewKey"
     >
       <header class="row">
-        <span class="type-icon"><FileCode2 :size="19" /></span>
+        <span class="type-icon"
+          ><component :is="picture ? ImageIcon : markdown ? FileText : FileCode2" :size="19"
+        /></span>
         <div class="identity">
           <strong class="truncate">{{ nameOf(file.path) }}</strong>
           <bdi class="truncate" :title="file.path">{{ folder }}</bdi>
         </div>
+        <div v-if="switchable" class="segments" role="group" aria-label="文件显示方式">
+          <button :class="{ chosen: !raw }" :aria-pressed="!raw" @click="raw = false">预览</button>
+          <button :class="{ chosen: raw }" :aria-pressed="raw" @click="raw = true">源码</button>
+        </div>
         <small v-if="copyFailed" role="status">复制失败，请手动复制</small>
-        <button v-if="code" class="icon" :title="copied ? '已复制' : '复制全文'" @click="copyFile">
+        <button
+          v-if="code"
+          class="icon"
+          :title="copied ? '已复制' : switchable && !raw ? '复制源码' : '复制全文'"
+          @click="copyFile"
+        >
           <Check v-if="copied" class="accent" /><Copy v-else />
         </button>
-        <button v-if="!full" class="expand" @click="open(file.anchor, true)">
+        <button v-if="!full" class="expand" title="查看完整文件" @click="open(file.anchor, true)">
           <Expand :size="14" />查看完整文件
         </button>
         <button class="icon" title="关闭文件预览" @click="close"><X /></button>
       </header>
+      <ImageView
+        v-if="image && !(code && raw)"
+        :key="file.path"
+        :image="image"
+        :name="nameOf(file.path)"
+        :full="full"
+        @expand="open(file.anchor, true)"
+      />
+      <MarkdownView
+        v-else-if="markdown && code && !raw"
+        :key="file.path"
+        ref="view"
+        :source="code"
+        :path="file.path"
+        :cwd="file.cwd"
+        :full="full"
+      />
       <SourceView
-        v-if="code"
+        v-else-if="code"
+        :key="file.path"
         ref="view"
         :file="file"
         :full="full"
@@ -351,6 +417,7 @@ button.source-link:not(:disabled):hover {
   font-variant-numeric: tabular-nums;
 }
 .source-panel {
+  container-type: inline-size;
   border: 1px solid var(--edge);
   background: var(--surface);
   color: var(--text);
@@ -418,5 +485,23 @@ header {
   justify-content: center;
   color: var(--muted);
   font-size: 13px;
+}
+@container (max-width: 500px) {
+  header {
+    padding-inline: 10px;
+    gap: 5px;
+  }
+  .type-icon {
+    display: none;
+  }
+  .segments button {
+    padding: 4px 7px;
+  }
+  .expand {
+    width: 28px;
+    height: 28px;
+    font-size: 0;
+    gap: 0;
+  }
 }
 </style>
