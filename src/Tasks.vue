@@ -45,6 +45,7 @@ import {
 } from './tasks'
 import { writeStore, schedulerError, nativeStore } from './store'
 import TaskEditor from './TaskEditor.vue'
+import ChoiceMenu from './ChoiceMenu.vue'
 import { createMarkdown } from './markdown'
 const md = createMarkdown()
 md.disable('image')
@@ -58,6 +59,11 @@ const showRoot = ref(false)
 const selected = ref('')
 const tab = ref('执行记录')
 const source = ref('')
+const sources = [
+  { value: '', label: '全部来源' },
+  { value: 'manual', label: '手动' },
+  { value: 'scheduled', label: '定时' },
+]
 const day = ref('')
 const preview = ref<HTMLDialogElement>()
 const content = ref('')
@@ -104,9 +110,23 @@ const filtered = computed(() => {
   )
 })
 const current = computed(() => filtered.value.find((r) => r.id === selected.value) || filtered.value[0])
-const columns = computed(() =>
-  Array.from(new Set(history.value.flatMap((r) => Object.keys(r.result?.metrics || {})))),
+const tabs = computed(() =>
+  active.value?.structured || history.value.some((r) => r.result)
+    ? ['执行记录', '任务产出', '结果对比']
+    : ['执行记录', '任务产出'],
 )
+watch(tabs, (options) => {
+  if (!options.includes(tab.value)) tab.value = '执行记录'
+})
+const withLevel = computed(() => history.value.some((r) => r.result && r.level))
+const fields = (r: Run) => ({ ...r.result?.metrics, ...r.result?.fields })
+const columns = computed(() => Array.from(new Set(history.value.flatMap((r) => Object.keys(fields(r))))))
+function fieldValue(r: Run, key: string) {
+  const data = r.result?.fields
+  if (data && Object.hasOwn(data, key)) return data[key] ?? '—'
+  const metrics = r.result?.metrics
+  return metrics && Object.hasOwn(metrics, key) ? metrics[key] : '—'
+}
 const byTask = computed(() => {
   const map = new Map<string, Run>()
   for (const r of runs.value) if (!map.has(r.taskId) || live(r)) map.set(r.taskId, r)
@@ -220,7 +240,7 @@ async function viewFile(r: Run, path: string) {
 }
 function ask(t: Task) {
   const s = make(t.workspace, sessionDefaults.value)
-  s.draft.text = '请结合选中的任务报告，'
+  s.draft.text = '请结合选中的文件，'
   s.draft.files = selectedFiles.value.map((path) => ({
     name: path.split(/[\\/]/).pop()!,
     data: path,
@@ -281,7 +301,7 @@ function ask(t: Task) {
               <template v-if="byTask.get(t.id)">
                 <div v-for="r of [byTask.get(t.id)!]" :key="r.id" class="row">
                   <span :class="['state', r.status, r.level]">{{ runStates[r.status] }}</span>
-                  <span v-if="r.result" :class="['state', r.level]">{{ levels[r.level] }}</span>
+                  <span v-if="r.result && r.level" :class="['state', r.level]">{{ levels[r.level] }}</span>
                   <span
                     v-if="r.error || (r.status === 'done' && t.structured && r.level === 'unknown')"
                     class="state warning"
@@ -291,7 +311,7 @@ function ask(t: Task) {
                 </div>
                 <p>{{ result(byTask.get(t.id)!) }}</p>
               </template>
-              <p v-else>尚未执行 · 报告将保存在独立目录中</p>
+              <p v-else>尚未执行</p>
               <small v-if="t.next">下次执行　{{ formatTime(t.next, t.zone) }} · {{ t.zone }}</small>
             </div>
             <div class="row card-footer">
@@ -326,7 +346,7 @@ function ask(t: Task) {
           <CalendarClock :size="44" />
           <h3>{{ taskList.length ? '没有匹配的任务' : '创建可重复执行的任务' }}</h3>
           <p v-if="!taskList.length">
-            工作周报、日常巡检或文档整理都可以独立运行。每个任务有自己的目录和历史报告。
+            保存要重复执行的工作，随时运行或设置计划。每次执行都有独立的记录和产出目录。
           </p>
           <button v-if="taskList.length" class="secondary" @click="clearFilters">清除筛选</button>
           <button v-else class="secondary" @click="edit = { duplicate: false }">
@@ -387,7 +407,7 @@ function ask(t: Task) {
         </div>
         <div class="row tools">
           <button
-            v-for="option in ['执行记录', '任务产出', '数据报表']"
+            v-for="option in tabs"
             :key="option"
             :class="['plain', { picked: tab === option }]"
             @click="tab = option"
@@ -402,18 +422,22 @@ function ask(t: Task) {
             aria-label="按执行日期筛选"
             :title="'执行日期 · ' + active.zone"
           />
-          <select v-model="source" v-if="tab === '执行记录'" class="lib-select" aria-label="按触发来源筛选">
-            <option value="">全部来源</option>
-            <option value="manual">手动</option>
-            <option value="scheduled">定时</option>
-          </select>
+          <div v-if="tab === '执行记录'" class="source-picker">
+            <ChoiceMenu
+              kind="field"
+              label="按触发来源筛选"
+              :value="source"
+              :options="sources"
+              @change="source = $event"
+            />
+          </div>
           <button
             v-if="tab === '任务产出'"
             class="secondary ml"
             :disabled="!selectedFiles.length"
             @click="ask(active)"
           >
-            <MessageCircle :size="14" />选中报告后追问
+            <MessageCircle :size="14" />结合所选文件追问
           </button>
         </div>
         <div v-if="tab === '执行记录' && current" class="history-panels">
@@ -442,7 +466,7 @@ function ask(t: Task) {
                 :size="18"
               /><TriangleAlert v-else :size="18" />
               <b>{{ runStates[current.status] }}</b>
-              <span v-if="current.result || active.structured" :class="['state', current.level]">{{
+              <span v-if="current.result && current.level" :class="['state', current.level]">{{
                 levels[current.level]
               }}</span>
               <button v-if="current.threadId" class="plain ml" @click="conversation(current)">
@@ -472,7 +496,7 @@ function ask(t: Task) {
                 }}</small
               >
               <small v-if="current.from"
-                >分析区间　{{ formatTime(current.from, active.zone) }} 至
+                >会话范围　{{ formatTime(current.from, active.zone) }} 至
                 {{ formatTime(current.until, active.zone) }}</small
               >
               <small v-if="current.start"
@@ -481,9 +505,9 @@ function ask(t: Task) {
                 }}　{{ current.tokens ? current.tokens.toLocaleString() + ' tokens' : '' }}</small
               >
             </div>
-            <div v-if="current.result?.metrics" class="row wrap">
-              <span v-for="(v, k) in current.result.metrics" :key="k" class="lib-chip"
-                >{{ k }} · {{ v }}</span
+            <div v-if="current.result" class="row wrap">
+              <span v-for="(v, k) in fields(current)" :key="k" class="lib-chip"
+                >{{ k }} · {{ v ?? '—' }}</span
               >
             </div>
             <button
@@ -523,13 +547,14 @@ function ask(t: Task) {
             </div>
           </div>
         </div>
-        <div class="scroll" v-else-if="tab === '数据报表' && history.length">
+        <div class="scroll" v-else-if="tab === '结果对比' && history.length">
           <table>
             <thead>
               <tr>
                 <th>时间</th>
                 <th>执行状态</th>
-                <th>业务结果</th>
+                <th>摘要</th>
+                <th v-if="withLevel">结果等级</th>
                 <th v-for="k in columns" :key="k">{{ k }}</th>
               </tr>
             </thead>
@@ -537,8 +562,11 @@ function ask(t: Task) {
               <tr v-for="r in history" :key="r.id">
                 <td>{{ formatTime(r.created, active.zone) }}</td>
                 <td>{{ runStates[r.status] }}</td>
-                <td>{{ levels[r.level] }}</td>
-                <td v-for="k in columns" :key="k">{{ r.result?.metrics?.[k] ?? '—' }}</td>
+                <td class="truncate brief" :title="r.error || r.summary">
+                  {{ r.error || r.summary || '—' }}
+                </td>
+                <td v-if="withLevel">{{ r.result ? levels[r.level] : '—' }}</td>
+                <td v-for="k in columns" :key="k">{{ fieldValue(r, k) }}</td>
               </tr>
             </tbody>
           </table>
@@ -555,7 +583,7 @@ function ask(t: Task) {
     />
     <dialog ref="confirm" class="lib-dialog" @close="remove = ''">
       <h2>删除「{{ active?.name }}」？</h2>
-      <p>将移除任务及其计划，保留原工作目录、报告与 Codex 会话。</p>
+      <p>将移除任务及其计划，保留原工作目录、产出文件与 Codex 会话。</p>
       <div class="row footbar">
         <button class="plain ml" @click="confirm?.close()">取消</button
         ><button class="secondary lib-danger" v-if="active" @click="manage(active, 'delete')">
@@ -572,7 +600,7 @@ function ask(t: Task) {
             rows="10"
             v-model="memory.text"
             :readonly="!!start(memoryTask)"
-            placeholder="例如，每次沿用的统计口径或上次处理到的位置"
+            placeholder="记录下次执行需要了解的背景、偏好或进度"
           />
         </label>
         <small>保存在任务目录，后续执行可读取和更新。请勿存放密码或密钥。</small>
@@ -739,7 +767,11 @@ function ask(t: Task) {
 .tools {
   padding: 16px 0;
 }
-.tools .lib-select {
+.brief {
+  max-width: 300px;
+}
+.tools .lib-select,
+.source-picker :deep(.choice-trigger.field) {
   width: auto;
   font-size: 12px;
   padding: 6px 10px;

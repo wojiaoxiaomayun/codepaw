@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { call } from 'mygo-runtime'
-import { CalendarClock, FolderOpen, Play, ShieldCheck, X } from 'lucide-vue-next'
+import { CalendarClock, FolderOpen, MessagesSquare, Play, ShieldCheck, X } from 'lucide-vue-next'
 import { connected, message, projects, listThreads, type Thread } from './board'
+import ChoiceMenu from './ChoiceMenu.vue'
 import SessionOptions from './SessionOptions.vue'
 import ResourceLinks from './ResourceLinks.vue'
 import { expandResources, matches, resourceDocs } from './resources'
@@ -23,7 +24,45 @@ const enabled = ref(!!form.value.plan.kind)
 const times = ref<number[]>([])
 const scheduleError = ref('')
 const targets = ref<Thread[]>([])
-const scope = ref(form.value.paths.length ? 'selected' : 'all')
+const scope = ref(form.value.history && !form.value.paths.length ? 'all' : 'selected')
+const days = ref(Number.parseInt(form.value.history) || 7)
+const range = computed(() => (/^\d+d$/.test(form.value.history) ? 'rolling' : form.value.history))
+const ranges = [
+  { value: 'today', label: '今天' },
+  { value: 'yesterday', label: '昨天' },
+  { value: 'week', label: '本周' },
+  { value: 'month', label: '本月' },
+  { value: 'rolling', label: '自定义最近天数' },
+]
+function setRange(value: string) {
+  form.value.history = value === 'rolling' ? `${days.value}d` : (value as Task['history'])
+}
+const scopes = [
+  { value: 'selected', label: '仅选中的项目' },
+  { value: 'all', label: '全部可读项目' },
+]
+const sessionChoices = computed(() => [
+  { value: 'new', label: '每次新建' },
+  { value: 'previous', label: '延续上次会话' },
+  ...(form.value.workspace ? [{ value: 'target', label: '指定目录中的会话' }] : []),
+])
+const targetChoices = computed(() =>
+  targets.value.map((t) => ({ value: t.id, label: t.name || t.preview || t.id })),
+)
+const planChoices = Object.entries(schedulerKinds)
+  .filter(([kind]) => kind)
+  .map(([value, label]) => ({ value, label }))
+const notifications = computed(() => [
+  { value: 'all', label: '每次完成' },
+  { value: 'failed', label: '仅失败' },
+  ...(form.value.structured || form.value.notify === 'issue'
+    ? [{ value: 'issue', label: '仅异常或提醒' }]
+    : []),
+  { value: 'silent', label: '静默' },
+])
+function toggleStructured() {
+  if (!form.value.structured && form.value.notify === 'issue') form.value.notify = 'all'
+}
 const weekdays = ['日', '一', '二', '三', '四', '五', '六']
 const ready = ref(false)
 const context = computed(() => {
@@ -35,7 +74,9 @@ const context = computed(() => {
 })
 const endpoints = computed(() => context.value.entries.filter((r) => r.endpoint))
 const production = computed(() =>
-  context.value.entries.filter((r) => /生产|\bprod(?:uction)?\b/i.test(r.environment)),
+  context.value.entries.filter((r) =>
+    /生产|\bprod(?:uction)?\b/i.test([r.environment, ...r.fields.map((f) => f.value)].join(' ')),
+  ),
 )
 const mention = computed(() => text.value.match(/@([^\s@]*)$/))
 function addRef(id: string) {
@@ -158,6 +199,17 @@ watch(
 async function save(start = false) {
   const t = form.value
   if (saving.value || !ready.value || !t.name.trim() || !text.value.trim()) return
+  if (range.value === 'rolling') {
+    if (!Number.isInteger(days.value) || days.value < 1 || days.value > 365) {
+      problem.value = '请输入 1 至 365 天'
+      return
+    }
+    t.history = `${days.value}d`
+  }
+  if (t.session === 'target' && !t.target) {
+    problem.value = '请选择目标会话'
+    return
+  }
   if (t.history && scope.value === 'selected' && !t.paths.length) {
     problem.value = '请至少选择一个项目'
     return
@@ -205,28 +257,7 @@ async function save(start = false) {
       <button class="icon ml" title="关闭" @click="emit('close')"><X /></button>
     </div>
     <form class="lib-form" @submit.prevent="save()">
-      <label>任务名称<input autofocus v-model="form.name" required placeholder="例如，每周工作总结" /></label>
-      <div class="lib-label">
-        工作目录
-        <div class="row">
-          <code class="lib-grow truncate" :title="form.workspace || root">{{
-            form.workspace || root + ' / ' + (form.name || '任务名称')
-          }}</code>
-          <button type="button" class="plain" @click="pick"><FolderOpen :size="15" />选择目录</button>
-          <button
-            type="button"
-            v-if="form.workspace && !form.revision"
-            class="plain"
-            @click="useDefaultDirectory"
-          >
-            自动创建
-          </button>
-        </div>
-        <small v-if="!form.workspace">保存时创建独立目录，报告保存在 outputs 下。</small>
-        <small v-if="original && form.workspace !== original.workspace && !duplicate"
-          >原目录与历史文件保留在原位置。</small
-        >
-      </div>
+      <label>任务名称<input autofocus v-model="form.name" required placeholder="输入任务名称" /></label>
       <p v-if="external" class="lib-error">已载入目录中的 TASK.md。请先核对内容，保存后使用当前版本。</p>
       <div v-if="conflicting">
         <b>磁盘中的 TASK.md</b>
@@ -242,7 +273,7 @@ async function save(start = false) {
           v-model="text"
           rows="5"
           required
-          placeholder="要完成什么、如何检查结果、需要生成哪些报告？输入 @ 引用资源。"
+          placeholder="描述要完成的工作和期望的结果，输入 @ 可引用资源。"
         />
       </label>
       <div v-if="mention" class="inline">
@@ -256,7 +287,12 @@ async function save(start = false) {
           {{ r.name }}
         </button>
       </div>
-      <ResourceLinks v-model="form.refs" />
+      <div class="inline">
+        <ResourceLinks v-model="form.refs" />
+        <button v-if="!form.history" type="button" class="plain lib-add" @click="setRange('today')">
+          <MessagesSquare :size="15" />添加会话记录
+        </button>
+      </div>
       <p v-if="production.length" class="lib-error">
         涉及生产环境 · {{ production.map((r) => r.name).join('、') }}
       </p>
@@ -274,63 +310,74 @@ async function save(start = false) {
           {{ r.name }} · {{ r.endpoint }} {{ r.credential ? ' · 已绑定凭据' : '' }}
         </p>
       </div>
-      <div class="pair">
-        <label
-          >读取 Codex 历史<select v-model="form.history">
-            <option value="">不读取</option>
-            <option value="week">本周至执行时</option>
-            <option value="yesterday">昨天</option>
-            <option value="7d">最近 7 天</option>
-          </select></label
-        >
-        <label
-          >会话策略<select v-model="form.session">
-            <option value="new">每次新建</option>
-            <option value="previous">延续上次会话</option>
-            <option value="target" :disabled="!form.workspace">指定目录中的会话</option>
-          </select></label
+      <div class="lib-form extra-input" v-if="form.history">
+        <div class="row">
+          <MessagesSquare :size="16" />会话记录
+          <button class="icon ml" type="button" title="移除会话记录" @click="setRange('')"><X /></button>
+        </div>
+        <div class="pair">
+          <div class="lib-label">
+            时间范围
+            <ChoiceMenu kind="field" label="时间范围" :value="range" :options="ranges" @change="setRange" />
+          </div>
+          <div class="lib-label">
+            授权范围
+            <ChoiceMenu
+              kind="field"
+              label="授权范围"
+              :value="scope"
+              :options="scopes"
+              @change="scope = $event"
+            />
+          </div>
+        </div>
+        <label v-if="range === 'rolling'"
+          >最近天数<input type="number" required min="1" max="365" v-model.number="days"
+        /></label>
+        <div v-if="scope === 'selected'" class="targets scroll">
+          <label v-for="path in projects" :key="path" class="inline">
+            <input type="checkbox" :value="path" v-model="form.paths" />{{ path }}
+          </label>
+          <small v-if="!projects.length">请先添加项目，或更改授权范围。</small>
+        </div>
+        <small>将所选范围的提问和正式回复提供给本次 Codex 会话，排除本任务生成的会话。</small>
+      </div>
+      <div class="lib-label">
+        工作目录
+        <div class="row">
+          <code class="lib-grow truncate" :title="form.workspace || root">{{
+            form.workspace || root + ' / ' + (form.name || '任务名称')
+          }}</code>
+          <button type="button" class="plain" @click="pick"><FolderOpen :size="15" />选择目录</button>
+          <button
+            type="button"
+            v-if="form.workspace && !form.revision"
+            class="plain"
+            @click="useDefaultDirectory"
+          >
+            自动创建
+          </button>
+        </div>
+        <small v-if="!form.workspace">保存时创建独立目录，每次产出会分开保存。</small>
+        <small v-if="original && form.workspace !== original.workspace && !duplicate"
+          >原目录与历史文件保留在原位置。</small
         >
       </div>
-      <label v-if="form.session === 'target'"
-        >目标会话<select v-model="form.target" required>
-          <option value="">请选择</option>
-          <option v-for="thread of targets" :key="thread.id" :value="thread.id">
-            {{ thread.name || thread.preview || thread.id }}
-          </option>
-        </select></label
-      >
-      <template v-if="form.history">
-        <label
-          >授权范围<select v-model="scope">
-            <option value="all">全部可读项目的会话</option>
-            <option value="selected">仅选中的项目</option>
-          </select></label
-        >
-        <div v-if="scope === 'selected'" class="targets scroll">
-          <label v-for="path in projects" :key="path" class="inline"
-            ><input type="checkbox" :value="path" v-model="form.paths" />{{ path }}</label
-          >
-        </div>
-        <small
-          >会将所选范围的提问和正式回复提供给本次 Codex
-          会话，排除本任务生成的会话。请确认范围内不含敏感资料。</small
-        >
-      </template>
-      <label class="inline"
-        ><input type="checkbox" v-model="form.structured" />要求生成结构化结果（result.json）</label
-      >
       <label class="inline timer"
         ><input type="checkbox" v-model="enabled" /><CalendarClock :size="16" />定时执行</label
       >
       <template v-if="enabled">
         <div class="pair">
-          <label
-            >重复规则<select v-model="form.plan.kind">
-              <option v-for="kind in Object.keys(schedulerKinds).filter(Boolean)" :key="kind" :value="kind">
-                {{ schedulerKinds[kind as keyof typeof schedulerKinds] }}
-              </option>
-            </select></label
-          >
+          <div class="lib-label">
+            重复规则
+            <ChoiceMenu
+              kind="field"
+              label="重复规则"
+              :options="planChoices"
+              :value="form.plan.kind"
+              @change="form.plan.kind = $event as Task['plan']['kind']"
+            />
+          </div>
           <label v-if="form.plan.kind === 'interval'"
             >间隔分钟<input type="number" min="1" max="525600" required v-model.number="form.plan.minutes"
           /></label>
@@ -351,17 +398,57 @@ async function save(start = false) {
             : '预计执行 · ' + times.map((d) => formatTime(d, form.zone)).join('、')
         }}</small>
       </template>
-      <div class="pair">
-        <label>时区<input v-model.trim="form.zone" required placeholder="Asia/Shanghai" /></label>
-        <label
-          >通知<select v-model="form.notify">
-            <option value="all">每次完成</option>
-            <option value="issue">仅异常或提醒</option>
-            <option value="failed">仅失败</option>
-            <option value="silent">静默</option>
-          </select></label
-        >
-      </div>
+      <label v-if="enabled || form.history"
+        >时区<input v-model.trim="form.zone" required placeholder="Asia/Shanghai"
+      /></label>
+      <details
+        class="lib-section"
+        :open="!!original && (form.structured || form.session !== 'new' || form.notify !== 'all')"
+      >
+        <summary>会话、通知与输出</summary>
+        <div class="lib-form">
+          <div class="pair">
+            <div class="lib-label">
+              会话策略
+              <ChoiceMenu
+                kind="field"
+                label="会话策略"
+                :options="sessionChoices"
+                :value="form.session"
+                @change="form.session = $event as Task['session']"
+              />
+            </div>
+            <div class="lib-label">
+              通知
+              <ChoiceMenu
+                kind="field"
+                label="通知"
+                :options="notifications"
+                :value="form.notify"
+                @change="form.notify = $event as Task['notify']"
+              />
+            </div>
+          </div>
+          <div class="lib-label" v-if="form.session === 'target'">
+            目标会话
+            <ChoiceMenu
+              kind="field"
+              label="目标会话"
+              search-placeholder="搜索当前目录中的会话"
+              :value="form.target"
+              :options="targetChoices"
+              @change="form.target = $event"
+            />
+          </div>
+          <small v-if="!form.workspace">选择已有目录后，也可以指定该目录中的会话。</small>
+          <label class="inline">
+            <input type="checkbox" v-model="form.structured" @change="toggleStructured" />附加结构化结果
+          </label>
+          <small v-if="form.structured"
+            >额外生成 result.json，方便跨次对比。可在任务说明中指定要保留的字段。</small
+          >
+        </div>
+      </details>
       <div class="inline opts">
         <ShieldCheck :size="16" /><SessionOptions
           v-model:model="form.model"
@@ -392,6 +479,12 @@ async function save(start = false) {
   </dialog>
 </template>
 <style scoped>
+.extra-input {
+  padding: 14px;
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+  font-size: 13px;
+}
 .timer {
   border-top: 1px solid var(--border);
   padding-top: 16px;

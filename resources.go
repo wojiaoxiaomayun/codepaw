@@ -37,7 +37,7 @@ type resource struct {
 	Name        string          `json:"name"`
 	Kind        string          `json:"kind"`
 	Text        string          `json:"text"`
-	Environment string          `json:"environment"`
+	Environment string          `json:"environment,omitempty"` // Kept for records created with the old templates.
 	Fields      []resourceField `json:"fields"`
 	Refs        []string        `json:"refs"`
 	Tags        string          `json:"tags"`
@@ -60,13 +60,16 @@ func (b *Board) SaveResource(item resource, secret string) error {
 		return err
 	}
 	item.Name = strings.TrimSpace(item.Name)
+	if item.Kind == "" {
+		item.Kind = "资源"
+	}
 	if item.Refs == nil {
 		item.Refs = []string{}
 	}
 	if item.Fields == nil {
 		item.Fields = []resourceField{}
 	}
-	if item.Name == "" || item.ID == "" || item.Kind == "" || len(item.Text) > 500000 {
+	if item.Name == "" || item.ID == "" || len(item.Text) > 500000 {
 		return errors.New("请填写资源名称，正文不能超过 500 KB")
 	}
 	if item.Endpoint != "" {

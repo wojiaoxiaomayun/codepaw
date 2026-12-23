@@ -13,6 +13,7 @@ import {
   Zap,
 } from 'lucide-vue-next'
 import { now } from './board'
+import ChoiceMenu from './ChoiceMenu.vue'
 import { useContextMenu } from './contextMenu'
 import {
   active,
@@ -40,6 +41,12 @@ const target = ref('')
 const selected = ref('')
 const task = computed(() => entries.value.find((c) => c.id === target.value))
 const instances = computed(() => history(props.cwd, target.value))
+const instanceChoices = computed(() =>
+  instances.value.map((r) => ({
+    value: r.key,
+    label: new Date(r.started).toLocaleTimeString() + ' · ' + states[r.state],
+  })),
+)
 const run = computed(
   () => instances.value.find((r) => r.key === selected.value) || current(props.cwd, target.value),
 )
@@ -237,16 +244,15 @@ function action(
           <code class="truncate" :title="run?.task.command || task.command">{{
             run?.task.command || task.command
           }}</code>
-          <select
-            v-if="instances.length > 1"
-            :value="run?.key"
-            aria-label="运行实例"
-            @change="selected = ($event.target as HTMLSelectElement).value"
-          >
-            <option v-for="r in instances" :key="r.key" :value="r.key">
-              {{ new Date(r.started).toLocaleTimeString() }} · {{ states[r.state] }}
-            </option>
-          </select>
+          <div v-if="instances.length > 1" class="instances">
+            <ChoiceMenu
+              kind="field"
+              label="运行实例"
+              :options="instanceChoices"
+              :value="run?.key || ''"
+              @change="selected = $event"
+            />
+          </div>
         </div>
         <div v-if="run" class="output">
           <Screen :key="run.key" :cwd="cwd" :task="run" :light="light" active preview />
@@ -403,13 +409,9 @@ code {
   display: block;
   margin-top: 7px;
 }
-select {
+.instances {
   margin-top: 8px;
-  background: var(--side);
-  color: var(--normal);
-  border: 1px solid var(--edge);
-  border-radius: 6px;
-  padding: 3px;
+  max-width: 220px;
 }
 .output {
   height: min(218px, 40vh);

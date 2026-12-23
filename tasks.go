@@ -261,8 +261,14 @@ func (b *Board) SaveTask(t taskDefinition, body, expected string) error {
 	if t.Session == "target" && t.Target == "" {
 		return errors.New("请选择目标会话")
 	}
-	if t.History != "" && t.History != "week" && t.History != "yesterday" && t.History != "7d" {
-		return errors.New("无效的历史范围")
+	switch t.History {
+	case "":
+		t.Paths = []string{}
+	case "today", "yesterday", "week", "month":
+	default:
+		if recentDays(t.History) == 0 {
+			return errors.New("会话记录的时间范围无效")
+		}
 	}
 	if _, err := time.LoadLocation(t.Zone); err != nil || t.Zone == "" {
 		return errors.New("无效时区")

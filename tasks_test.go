@@ -14,6 +14,46 @@ func testTask(t *testing.T, b *Board) taskDefinition {
 	t.Helper()
 	return taskDefinition{ID: "task", Name: "周报", Zone: "Asia/Shanghai", Access: "workspace", Notify: "all", Session: "new", Structured: true, Refs: []string{}, Paths: []string{}}
 }
+func TestTaskOutputFormats(t *testing.T) {
+	b := testBoard(t, t.TempDir())
+	task := testTask(t, b)
+	task.Structured = false
+	task.History = "12d"
+	mustOK(t, b.SaveTask(task, "整理文件", ""))
+	task, err := getTask(b.store.db, task.ID)
+	mustOK(t, err)
+	doc, err := b.TaskDocument(task.ID)
+	mustOK(t, err)
+	for _, structured := range []bool{false, true} {
+		task.Structured = structured
+		mustOK(t, b.SaveTask(task, doc.Text, doc.Hash))
+		task, err = getTask(b.store.db, task.ID)
+		mustOK(t, err)
+		id, err := b.QueueTask(task.ID, "")
+		mustOK(t, err)
+		c, err := b.ClaimTask(t.Context(), id, task.Revision)
+		mustOK(t, err)
+		if c.Run.Until-c.Run.From != (12 * 24 * time.Hour).Milliseconds() {
+			t.Fatalf("wrong rolling window: %+v", c.Run)
+		}
+		file := filepath.Join(task.Workspace, c.Run.Output, "result.json")
+		raw := `{"summary":"已整理","fields":{"目录":"素材","已发布":false,"新增":0,"作者":null}}`
+		mustOK(t, os.WriteFile(file, []byte(raw), 0600))
+		run, err := b.RecordTask(id, runProgress{Status: "done", Summary: "执行完成"})
+		mustOK(t, err)
+		if run.Error != "" || len(run.Files) != 1 {
+			t.Fatal(run)
+		}
+		if structured {
+			if run.Level != "" || run.Summary != "已整理" || !strings.Contains(string(run.Result), `"已发布":false`) {
+				t.Fatal(run)
+			}
+		} else if len(run.Result) > 0 || run.Summary != "执行完成" {
+			t.Fatal("interpreted ordinary user file as metadata")
+		}
+	}
+}
+
 func TestTaskCalendar(t *testing.T) {
 	p := schedule{Zone: "Asia/Shanghai", Kind: "weekly", Days: []int{5}, Time: "18:00"}
 	start := time.Date(2026, 12, 24, 4, 30, 0, 0, time.UTC)

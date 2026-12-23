@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -79,17 +80,32 @@ type claim struct {
 	Data      []string   `json:"data"`
 }
 
+// Windows like "7d" remain valid for existing tasks. Day offsets use the
+// task's local clock, including across daylight saving transitions.
+func recentDays(window string) int {
+	n, err := strconv.Atoi(strings.TrimSuffix(window, "d"))
+	if err != nil || n < 1 || n > 365 || strconv.Itoa(n)+"d" != window {
+		return 0
+	}
+	return n
+}
+
 func historyWindow(t taskDefinition, at int64) (int64, int64) {
 	loc, _ := time.LoadLocation(t.Zone)
 	now := time.UnixMilli(at).In(loc)
 	midnight := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, loc)
 	switch t.History {
+	case "today":
+		return midnight.UnixMilli(), at
+	case "month":
+		return midnight.AddDate(0, 0, 1-now.Day()).UnixMilli(), at
 	case "week":
 		return midnight.AddDate(0, 0, -(int(now.Weekday())+6)%7).UnixMilli(), at
 	case "yesterday":
 		return midnight.AddDate(0, 0, -1).UnixMilli(), midnight.UnixMilli()
-	case "7d":
-		return now.AddDate(0, 0, -7).UnixMilli(), at
+	}
+	if days := recentDays(t.History); days > 0 {
+		return now.AddDate(0, 0, -days).UnixMilli(), at
 	}
 	return 0, 0
 }
@@ -341,41 +357,50 @@ func collectOutput(r *taskRun, structured bool) error {
 	if err != nil {
 		return err
 	}
-	if r.Status != "done" {
+	// In a free-form task, result.json can be an ordinary user artifact.
+	if r.Status != "done" || !structured {
 		return nil
 	}
 	if !names["result.json"] {
-		if structured {
-			return errors.New("未生成必需的 result.json，结果未知")
-		}
-		return nil
+		return errors.New("缺少约定的 result.json")
 	}
 	raw, err := limitedText(root, "result.json", 128<<10)
 	if err != nil {
 		return err
 	}
 	var data struct {
-		Level     string              `json:"level"`
+		Level     string              `json:"level,omitempty"`
 		Summary   string              `json:"summary"`
+		Fields    map[string]any      `json:"fields,omitempty"`
 		Metrics   map[string]*float64 `json:"metrics,omitempty"`
 		Artifacts []string            `json:"artifacts,omitempty"`
 	}
 	if json.Unmarshal([]byte(raw), &data) != nil || strings.TrimSpace(data.Summary) == "" {
-		return errors.New("result.json 内容无效，结果未知")
+		return errors.New("请检查 result.json 的格式和摘要")
 	}
 	switch data.Level {
-	case "normal", "warning", "abnormal", "unknown":
+	case "", "normal", "warning", "abnormal", "unknown":
 	default:
 		return errors.New("无法识别结果等级")
 	}
 	for _, p := range data.Artifacts {
 		if !names[filepath.ToSlash(p)] {
-			return errors.New("报告声明的产出文件不存在或越界")
+			return errors.New("结果中列出的文件不存在或超出本次目录")
 		}
 	}
 	for name, metric := range data.Metrics {
 		if strings.TrimSpace(name) == "" || metric == nil {
 			return errors.New("result.json 的指标名称或数值无效")
+		}
+	}
+	for name, value := range data.Fields {
+		if strings.TrimSpace(name) == "" || data.Metrics[name] != nil {
+			return errors.New("结果字段名不能为空或与指标重名")
+		}
+		switch value.(type) {
+		case string, float64, bool, nil:
+		default:
+			return errors.New("结果字段只支持文本、数字、布尔值或空值")
 		}
 	}
 	// Keep extra output fields in the original report only.

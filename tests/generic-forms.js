@@ -1,0 +1,178 @@
+;async (page) => {
+  page.setDefaultTimeout(12000)
+  page.setDefaultNavigationTimeout(35000)
+  const check = (ok, reason) => {
+    if (!ok) throw Error(reason)
+  }
+  const errors = []
+  page.on('pageerror', (e) => errors.push(e.message))
+  await page.setViewportSize({ width: 1280, height: 850 })
+  await page.addInitScript(() => {
+    const folder = {
+      id: 'f',
+      name: '写作资料',
+      kind: '分组',
+      parent: '',
+      refs: [],
+      fields: [],
+      revision: '1',
+    }
+    const records = { resources: [folder], tasks: [], runs: [], todos: [] }
+    let version = 1
+    window.saves = []
+    window.mygo = {
+      platform: 'win32',
+      window: { isMaximized: async () => false },
+      on(_, cb) {
+        window.emit = (method, params) => cb(JSON.stringify({ method, params }))
+        return () => {}
+      },
+      async call(method, ...args) {
+        const [name, body] = JSON.parse(JSON.stringify(args))
+        switch (method) {
+          case 'Board.WorkspaceChanges':
+            return structuredClone({ version, records, state: { todosImported: '1', concurrency: '3' } })
+          case 'Board.Projects':
+            return ['D:\\素材']
+          case 'Board.TaskRoot':
+            return 'D:\\Tasks'
+          case 'Board.SchedulePreview':
+            return [Date.now() + 3600000]
+          case 'Board.SaveResource':
+            records.resources.push({ ...name, revision: '1' })
+            version++
+            return
+          case 'Board.SaveTask':
+            window.saves.push({ ...name, text: body })
+            records.tasks.push({ ...name, revision: '1', workspace: 'D:\\Tasks\\素材整理' })
+            version++
+            return
+          case 'Board.QueueTask':
+            records.runs.push({
+              id: 'r',
+              taskId: name,
+              status: 'queued',
+              source: 'manual',
+              created: Date.now(),
+              files: [],
+            })
+            version++
+            return 'r'
+          case 'Board.ReserveSlot':
+            return true
+          case 'Board.ClaimTask':
+            version++
+            return {
+              run: Object.assign(records.runs[0], { output: 'outputs\\files', status: 'running' }),
+              text: window.saves[0].text,
+              resources: [records.resources[1]],
+              data: [],
+            }
+          case 'Board.RecordTask':
+            version++
+            return Object.assign(records.runs[0], body)
+          case 'Board.Request': {
+            const p = JSON.parse(body)
+            if (name === 'thread/turns/list') throw Error('unexpected history read')
+            if (name === 'thread/start')
+              return JSON.stringify({
+                thread: { id: 'session', cwd: p.cwd },
+                sandbox: { type: 'workspaceWrite' },
+                approvalPolicy: 'on-request',
+              })
+            if (name === 'turn/start') {
+              const turn = { id: 'turn', status: 'completed' }
+              window.sent = p.input[0].text
+              window.emit('turn/started', { threadId: p.threadId, turn })
+              setTimeout(() => window.emit('turn/completed', { threadId: p.threadId, turn }), 100)
+              return JSON.stringify({ turn })
+            }
+            return JSON.stringify({ data: [], rateLimits: {} })
+          }
+          default:
+            return false
+        }
+      },
+    }
+  })
+  const modal = page.locator('dialog[open]')
+  const button = (name, parent = modal) =>
+    parent.getByRole('button', { name, exact: typeof name === 'string' })
+  const noNative = async () => check(!(await page.locator('select').count()), 'native select')
+  await page.goto('http://127.0.0.1:51389/?desktop')
+  await page.locator('.resources-nav').click()
+  await button('新建资源', page).first().click()
+  await noNative()
+  const form = await modal.innerText()
+  check(!/ES |环境|服务器|类型模板|索引模式/.test(form), 'scenario preset on generic resource')
+  await modal.getByLabel('名称').fill('命名约定')
+  await modal.getByLabel(/正文/).fill('按主题建立子目录')
+  await button('添加字段').click()
+  await modal.getByPlaceholder('字段名').fill('分隔符')
+  await modal.getByPlaceholder('字段值').fill('-')
+  await button(/所属分组/).click()
+  await page.getByRole('option', { name: '写作资料' }).waitFor()
+  await page.screenshot({ path: 'build/generic-resource.png' })
+  await page.keyboard.press('ArrowDown')
+  await page.keyboard.press('Enter')
+  await button('保存').click()
+  await page.locator('.detail h1').filter({ hasText: '命名约定' }).waitFor()
+  await page.locator('.tasks-nav').click()
+  await button('新建任务', page).first().click()
+  await noNative()
+  check(
+    !/日报|周报|巡检|报告|统计|本周|ES |result\.json/.test(await modal.innerText()),
+    'domain assumptions visible by default',
+  )
+  await modal.getByLabel('任务名称').fill('整理素材')
+  await modal.getByLabel('任务说明').fill('将素材按主题分类并建立目录。')
+  await button(/引用资源/).click()
+  await page.getByRole('combobox').fill('写作资料')
+  await page.keyboard.press('Enter')
+  await modal.getByTitle('移除引用').waitFor()
+  await page.screenshot({ path: 'build/generic-task.png' })
+  await button('保存并运行').click()
+  await page.waitForFunction(() => !!window.sent)
+  const sent = await page.evaluate(() => window.sent)
+  check(
+    sent.includes('分隔符 = -') && !/巡检|报告|统计|result\.json|授权会话资料/.test(sent),
+    'unexpected task instructions',
+  )
+  await page.locator('.run-info').getByText('已完成').waitFor()
+  check((await button('结果对比', page).count()) === 0, 'comparison tab visible without structured output')
+  await page.getByTitle('返回全部任务').click()
+  await page.setViewportSize({ width: 840, height: 630 })
+  await button('新建任务', page).first().click()
+  await button('添加会话记录').click()
+  await button(/时间范围/).click()
+  await page.getByRole('option', { name: '自定义最近天数' }).click()
+  await modal.getByRole('spinbutton', { name: '最近天数' }).fill('12')
+  await modal.getByRole('checkbox', { name: 'D:\\素材' }).click()
+  await modal.getByLabel('定时执行').click()
+  await button(/重复规则/).click()
+  await page.getByRole('option', { name: '每周' }).click()
+  await modal.getByText('会话、通知与输出', { exact: true }).click()
+  await button(/通知 ·/).click()
+  await page.getByRole('option', { name: '静默' }).waitFor()
+  await page.screenshot({ path: 'build/generic-options.png' })
+  await page.keyboard.press('Escape')
+  await button(/通知 ·/).click()
+  await page.getByRole('option', { name: '静默' }).click()
+  await modal.getByLabel('附加结构化结果').click()
+  await modal.getByLabel('任务名称').fill('带上下文的任务')
+  await modal.getByLabel('任务说明').fill('按说明处理')
+  await button('保存').click()
+  await modal.waitFor({ state: 'hidden' })
+  const [simple, advanced] = await page.evaluate(() => window.saves)
+  check(!simple.history && !simple.structured && !simple.fetch && !simple.plan.kind, 'non-generic defaults')
+  check(
+    advanced.history === '12d' &&
+      advanced.paths.length === 1 &&
+      advanced.notify === 'silent' &&
+      advanced.structured &&
+      advanced.plan.kind === 'weekly',
+    'optional settings lost',
+  )
+  check(!errors.length, errors.join('\n'))
+  return 'Passed generic defaults, custom fields, prompt, searchable menu, keyboard navigation and optional inputs'
+}

@@ -13,7 +13,8 @@ export type Choice = {
 }
 const props = defineProps<{
   label: string
-  kind: 'model' | 'effort' | 'access' | 'thread' | 'branch' | 'project' | 'concurrency'
+  kind: 'model' | 'effort' | 'access' | 'thread' | 'branch' | 'project' | 'concurrency' | 'field'
+  searchPlaceholder?: string
   triggerClass?: string
   options: Choice[]
   value: string
@@ -35,12 +36,14 @@ const shown = ref(false),
 const selected = computed(() => props.options.find((o) => o.value === props.value))
 const searchable = computed(
   () =>
+    !!props.searchPlaceholder ||
     props.kind === 'thread' ||
     props.kind === 'branch' ||
     props.kind === 'project' ||
     (props.kind === 'model' && props.options.length > 5),
 )
 const searchLabel = computed(() => {
+  if (props.searchPlaceholder) return props.searchPlaceholder
   if (props.kind === 'thread') return '搜索本项目会话'
   if (props.kind === 'project') return '搜索分组、项目或路径'
   if (props.kind === 'branch') return '搜索分支'
@@ -50,7 +53,11 @@ const choices = computed(() => {
   if (props.kind === 'thread') return props.options
   const q = query.value.trim().toLowerCase()
   return props.options.filter(
-    (o) => !q || [o.label, o.value, o.group?.name].some((v) => v?.toLowerCase().includes(q)),
+    (o) =>
+      !q ||
+      [o.label, props.kind === 'field' ? o.hint : o.value, o.group?.name, o.tag].some((v) =>
+        v?.toLowerCase().includes(q),
+      ),
   )
 })
 const caption = computed(() => props.caption || selected.value?.label || props.value || props.label)
@@ -58,6 +65,7 @@ function place() {
   if (!trigger.value || !menu.value || !menu.value.matches(':popover-open')) return
   const box = trigger.value.getBoundingClientRect(),
     panel = menu.value
+  if (props.kind === 'field') panel.style.width = Math.min(innerWidth - 20, Math.max(box.width, 216)) + 'px'
   const above = box.top - 18,
     below = innerHeight - box.bottom - 18
   const upward = above > below && (props.form || props.compact || below < panel.offsetHeight)
@@ -159,7 +167,7 @@ watch([shown, query], ([visible, value]) => {
 watch(
   [() => props.options, () => props.status, () => props.more],
   () => {
-    if (!shown.value || !['thread', 'branch', 'project'].includes(props.kind)) return
+    if (!shown.value || !['thread', 'branch', 'project', 'field'].includes(props.kind)) return
     if (cursor.value >= choices.value.length) setCursor(0)
     place()
   },
@@ -212,7 +220,7 @@ defineExpose({ open })
     @toggle="!menu?.matches(':popover-open') && cleanup()"
     @keydown="keys"
   >
-    <template v-if="shown || !['thread', 'branch', 'project'].includes(kind)">
+    <template v-if="shown || !['thread', 'branch', 'project', 'field'].includes(kind)">
       <div v-if="searchable" class="choice-search">
         <Search :size="15" />
         <input
@@ -253,7 +261,7 @@ defineExpose({ open })
             :title="
               kind === 'project'
                 ? opt.value || opt.label
-                : kind === 'thread' || kind === 'branch'
+                : kind === 'thread' || kind === 'branch' || kind === 'field'
                   ? opt.label
                   : undefined
             "
@@ -274,6 +282,9 @@ defineExpose({ open })
           </button>
         </template>
         <div class="no-rows" v-if="kind === 'project' && !options.length">请先从侧栏添加项目文件夹</div>
+        <div class="no-rows" v-else-if="kind === 'field' && !choices.length && !status">
+          {{ query ? '没有匹配项' : '暂无可选项' }}
+        </div>
         <div class="no-rows" v-else-if="!choices.length && !status">
           没有匹配的{{
             kind === 'project' ? '项目' : kind === 'thread' ? '会话' : kind === 'branch' ? '分支' : '模型'
@@ -297,6 +308,32 @@ button.choice-trigger {
 }
 button.choice-trigger.model {
   flex-shrink: 1;
+}
+button.choice-trigger.field {
+  width: 100%;
+  min-width: 0;
+  justify-content: flex-start;
+  border: 1px solid var(--edge);
+  color: var(--text);
+  background: var(--side);
+  padding: 9px 11px;
+  border-radius: 9px;
+  line-height: 1.55;
+  font-size: 13px;
+  gap: 8px;
+}
+button.choice-trigger.field:hover {
+  background: var(--hover);
+}
+button.choice-trigger.field:focus-visible,
+button.choice-trigger.field.expanded {
+  border-color: var(--accent);
+}
+.field .arrow {
+  margin-left: auto;
+}
+.field-panel .choice-note {
+  overflow-wrap: anywhere;
 }
 button.choice-trigger.branch {
   flex-shrink: 1;

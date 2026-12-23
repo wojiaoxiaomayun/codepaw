@@ -28,7 +28,6 @@ import {
   resourceDocs,
   folderPath,
   byId,
-  presets,
   pickedText,
   matches,
   blankResource,
@@ -36,6 +35,7 @@ import {
   type Resource,
 } from './resources'
 import ResourceLinks from './ResourceLinks.vue'
+import ChoiceMenu from './ChoiceMenu.vue'
 import { createMarkdown } from './markdown'
 const group = ref('')
 const query = ref('')
@@ -141,7 +141,25 @@ const context = computed(() => {
 })
 const editorActive = ref(false)
 const folder = computed(() => byId(group.value))
-function edit(r?: Resource, kind = '文本资料', duplicate = false) {
+const groupChoices = computed(() => [
+  { value: '', label: '未分组' },
+  ...folders.value
+    .filter((f) => !below(f.id, draft.value.id))
+    .map((f) => ({
+      value: f.id,
+      label: folderPath(f.id),
+      icon: Folder,
+    })),
+])
+const credentialChoices = computed(() => {
+  const choices = new Map<string, string>()
+  for (const r of resourceDocs.value) {
+    if (r.endpoint === draft.value.endpoint && r.credential && !choices.has(r.credential))
+      choices.set(r.credential, '沿用 ' + r.name + ' 的凭据')
+  }
+  return [{ value: '', label: '无绑定' }, ...Array.from(choices, ([value, label]) => ({ value, label }))]
+})
+function edit(r?: Resource, kind = '资源', duplicate = false) {
   const copy: Resource = r ? JSON.parse(JSON.stringify(r)) : blankResource(folder.value?.id, kind)
   if (duplicate)
     Object.assign(copy, { id: crypto.randomUUID(), revision: '', name: copy.name + ' 副本', credential: '' })
@@ -159,11 +177,6 @@ function edit(r?: Resource, kind = '文本资料', duplicate = false) {
   preview.value = false
   editorActive.value = true
   nextTick(() => editor.value?.showModal())
-}
-function setTemplate() {
-  const r = draft.value
-  if (r.fields.some((f) => f.value)) return
-  r.fields = presets[r.kind].map((name) => ({ name, value: '' }))
 }
 const suspicious = computed(() =>
   /(?:api[_-]?key|密码|password|authorization|token|secret)\s*[:=：]\s*\S{4,}/i.test(
@@ -277,7 +290,7 @@ if (pickedText.value) edit()
             {{ folded.has(r.id) ? '＋' : '−' }}
           </button>
         </div>
-        <small v-if="!tree.length" class="tree-hint">按项目、用途或环境分组</small>
+        <small v-if="!tree.length" class="tree-hint">按自己的习惯整理资源</small>
       </section>
       <section class="index scroll">
         <div class="row index-head">
@@ -300,14 +313,14 @@ if (pickedText.value) edit()
         >
           <FileText :size="17" /><span class="lib-grow"
             ><strong class="truncate">{{ r.name }}</strong
-            ><small class="truncate">{{ [r.kind, r.environment].filter(Boolean).join(' · ') }}</small></span
+            ><small class="truncate">{{ r.tags || folderPath(r.parent) || r.text || r.kind }}</small></span
           ><Star v-if="r.favorite" :size="13" fill="currentColor" />
         </button>
         <div v-if="!list.length" class="tree-hint">{{ query ? '没有匹配的资源' : '暂无资源' }}</div>
       </section>
       <section v-if="item" class="detail scroll">
         <div class="row actions">
-          <span class="lib-chip">{{ item.kind }}</span>
+          <span class="lib-muted truncate">{{ folderPath(item.parent) || '未分组' }}</span>
           <button
             class="icon ml"
             :class="{ accent: item.favorite }"
@@ -324,7 +337,7 @@ if (pickedText.value) edit()
         </div>
         <h1>{{ item.name }}</h1>
         <small>{{
-          [folderPath(item.parent), item.environment, item.tags].filter(Boolean).join(' · ')
+          [item.kind !== '资源' && item.kind, item.environment, item.tags].filter(Boolean).join(' · ')
         }}</small>
         <div class="row tabs">
           <button :class="['plain', { lit: !showContext }]" @click="showContext = false">资源详情</button
@@ -363,73 +376,73 @@ if (pickedText.value) edit()
       <div v-else class="lib-empty">
         <Library :size="42" />
         <h3>{{ resourceDocs.length ? '当前范围没有资源' : '保存第一份可复用的资料' }}</h3>
-        <p>把常用提示词、开发规范或服务器信息放在这里，在输入框用 @ 随时引用。</p>
+        <p>把常用内容保存一次，之后在会话、待办或任务里输入 @ 就能引用。</p>
         <button class="secondary" @click="edit()"><Plus :size="15" />新建资源</button>
       </div>
     </div>
     <dialog ref="editor" class="lib-dialog scroll" @close="clearEditor">
       <h2>{{ draft.revision ? '编辑' : '新建' }}{{ draft.kind === '分组' ? '分组' : '资源' }}</h2>
       <form class="lib-form" @submit.prevent="save">
-        <label>名称<input v-model="draft.name" autofocus required placeholder="例如，项目开发规范" /></label>
-        <div class="pair">
-          <label
-            >所属分组<select v-model="draft.parent">
-              <option value="">未分组</option>
-              <option v-for="f in folders.filter((x) => !below(x.id, draft.id))" :key="f.id" :value="f.id">
-                {{ folderPath(f.id) }}
-              </option>
-            </select></label
-          >
+        <label>名称<input v-model="draft.name" autofocus required placeholder="输入名称" /></label>
+        <div :class="{ pair: draft.kind !== '分组' }">
+          <div class="lib-label">
+            所属分组
+            <ChoiceMenu
+              kind="field"
+              label="所属分组"
+              :value="draft.parent"
+              :options="groupChoices"
+              :search-placeholder="groupChoices.length > 5 ? '搜索分组' : undefined"
+              @change="draft.parent = $event"
+            />
+          </div>
           <label v-if="draft.kind !== '分组'"
-            >类型模板<select v-model="draft.kind" @change="setTemplate">
-              <option v-for="(_, kind) in presets" :value="kind" :key="kind">{{ kind }}</option>
-            </select></label
-          >
+            >标签<input v-model="draft.tags" placeholder="用空格分隔"
+          /></label>
         </div>
         <template v-if="draft.kind !== '分组'">
-          <div class="pair">
-            <label>环境<input v-model="draft.environment" placeholder="例如，生产环境" /></label
-            ><label>标签<input v-model="draft.tags" placeholder="用空格分隔" /></label>
-          </div>
           <label
             >正文 · Markdown<textarea
               rows="6"
-              placeholder="输入可复用的提示词、说明或模板"
+              placeholder="写下希望在其他地方复用的内容"
               v-model="draft.text"
             />
           </label>
+          <label v-if="draft.environment !== undefined">环境<input v-model="draft.environment" /></label>
           <div v-for="(f, i) in draft.fields" :key="i" class="row">
             <input v-model="f.name" placeholder="字段名" required /><input
               v-model="f.value"
               placeholder="字段值"
-            /><button type="button" class="icon" @click="draft.fields.splice(i, 1)"><X /></button>
+            /><button type="button" title="移除字段" class="icon" @click="draft.fields.splice(i, 1)">
+              <X />
+            </button>
           </div>
-          <button type="button" class="plain" @click="draft.fields.push({ name: '', value: '' })">
-            <Plus :size="14" />添加自定义字段
-          </button>
-          <ResourceLinks v-model="draft.refs" :exclude="draft.id" />
-          <details>
-            <summary>只读数据源与凭据 {{ draft.credential ? ' · 已绑定' : '' }}</summary>
+          <div class="inline">
+            <button type="button" class="plain lib-add" @click="draft.fields.push({ name: '', value: '' })">
+              <Plus :size="14" />添加字段
+            </button>
+            <ResourceLinks v-model="draft.refs" :exclude="draft.id" />
+          </div>
+          <details :key="draft.id" class="lib-section">
+            <summary>外部来源 {{ draft.endpoint ? ' · 已配置' : '' }}</summary>
             <div class="lib-form">
               <label
                 >固定 HTTPS GET 地址<input
                   v-model.trim="draft.endpoint"
-                  placeholder="https://example.com/report"
+                  placeholder="https://example.com/data"
                   @input="draft.credential = ''"
               /></label>
+              <div v-if="draft.endpoint && credentialChoices.length > 1" class="lib-label">
+                授权凭据
+                <ChoiceMenu
+                  kind="field"
+                  label="授权凭据"
+                  :options="credentialChoices"
+                  :value="draft.credential"
+                  @change="draft.credential = $event"
+                />
+              </div>
               <label v-if="draft.endpoint"
-                >授权凭据<select v-model="draft.credential">
-                  <option value="">无绑定</option>
-                  <option
-                    v-for="r of resourceDocs.filter((x) => x.endpoint === draft.endpoint && x.credential)"
-                    :key="r.id"
-                    :value="r.credential"
-                  >
-                    沿用 {{ r.name }} 的凭据
-                  </option>
-                </select></label
-              >
-              <label
                 >新 Authorization 值<input
                   type="password"
                   v-model.trim="secret"

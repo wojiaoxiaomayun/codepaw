@@ -8,7 +8,7 @@ export type Resource = {
   kind: string
   parent: string
   text: string
-  environment: string
+  environment?: string
   tags: string
   favorite: boolean
   fields: { name: string; value: string }[]
@@ -17,20 +17,6 @@ export type Resource = {
   credential: string
 }
 
-export const presets: Record<string, string[]> = {
-  文本资料: [],
-  提示词: [],
-  角色: [],
-  开发规范: [],
-  输出模板: [],
-  服务器: ['地址', '端口', '用户名', '操作系统'],
-  数据库: ['地址', '端口', '数据库名'],
-  'ES 集群': ['地址', '版本'],
-  'ES 索引': ['索引模式', '时间字段', '时区'],
-  API: ['用途', '返回格式'],
-  本地目录: ['路径'],
-  自定义: [],
-}
 export const resources = computed(() => collection<Resource>('resources'))
 export const resourceDocs = computed(() => resources.value.filter((r) => r.kind !== '分组'))
 export const folders = computed(() => resources.value.filter((r) => r.kind === '分组'))
@@ -49,7 +35,9 @@ export function folderPath(id: string) {
   return names.join(' / ')
 }
 export function label(r: Resource) {
-  return [folderPath(r.parent), r.kind, r.environment].filter(Boolean).join(' · ')
+  return [folderPath(r.parent), r.kind !== '资源' ? r.kind : '', r.tags, r.environment]
+    .filter(Boolean)
+    .join(' · ')
 }
 export function matches(r: Resource, q: string) {
   return [r.name, r.tags, r.text, label(r), r.endpoint, ...r.fields.map((f) => f.name + ' ' + f.value)]
@@ -57,7 +45,7 @@ export function matches(r: Resource, q: string) {
     .toLowerCase()
     .includes(q.trim().toLowerCase())
 }
-export function blankResource(parent = '', kind = '文本资料'): Resource {
+export function blankResource(parent = '', kind = '资源'): Resource {
   return {
     id: crypto.randomUUID(),
     name: '',
@@ -65,7 +53,6 @@ export function blankResource(parent = '', kind = '文本资料'): Resource {
     parent,
     text: '',
     fields: [],
-    environment: '',
     revision: '',
     refs: [],
     tags: '',
