@@ -9,7 +9,7 @@ import { Eye, X } from 'lucide-vue-next'
 import type { Draft } from './draft'
 import { pasteLabel, validPastes, type PasteRange } from './pastes'
 import { textStats } from './textPreview'
-import { mentionPath } from './fileRefs'
+import { mentionRef, rangeSuffix } from './fileRefs'
 
 const props = defineProps<{
   draft: Draft
@@ -91,6 +91,10 @@ function selection() {
   const left = view.state.doc.textBetween(Math.max(0, start - 513), start, '', ' ')
   return { start, end, left }
 }
+const filePositions = new WeakMap<HTMLElement, () => number | undefined>()
+function filePosition(anchor: HTMLElement) {
+  return filePositions.get(anchor)?.()
+}
 function replace(start: number, end: number, text: string, kind?: 'paste' | 'file') {
   const tr = closeHistory(view.state.tr)
   let caret = start + text.length
@@ -98,8 +102,12 @@ function replace(start: number, end: number, text: string, kind?: 'paste' | 'fil
     const file = kind === 'file'
     tr.replaceWith(start, end, schema.node('paste', { text, file }))
     caret = start + 1
+    if (file && start === end && start && /\S/.test(view.state.doc.textBetween(start - 1, start))) {
+      tr.insertText(' ', start)
+      caret++
+    }
     if (file) {
-      tr.insertText(' ', caret)
+      if (!view.state.doc.resolve(end).nodeAfter?.text?.startsWith(' ')) tr.insertText(' ', caret)
       caret++
     }
   } else tr.insertText(text, start, end)
@@ -107,7 +115,7 @@ function replace(start: number, end: number, text: string, kind?: 'paste' | 'fil
   if (kind) view.dispatch(closeHistory(view.state.tr))
   view.focus()
 }
-defineExpose({ focus: () => view.focus(), focused: () => view.hasFocus(), selection, replace })
+defineExpose({ focus: () => view.focus(), focused: () => view.hasFocus(), selection, replace, filePosition })
 
 function chip(node: DocNode, _view: EditorView, getPos: () => number | undefined) {
   const dom = document.createElement('span')
@@ -117,14 +125,27 @@ function chip(node: DocNode, _view: EditorView, getPos: () => number | undefined
   const edit = document.createElement('button')
   edit.type = 'button'
   if (file) {
-    const path = mentionPath(node.attrs.text)
+    const ref = mentionRef(node.attrs.text)
+    const { path } = ref
+    const suffix = rangeSuffix(ref)
+    filePositions.set(edit, getPos)
     render(
-      h(Fragment, [h('span', { class: 'truncate' }, path.split('/').pop() || path), h(Eye, { size: 14 })]),
+      h(Fragment, [
+        h('span', { class: 'truncate' }, path.split('/').pop() || path),
+        suffix && h('span', { class: 'file-location' }, suffix),
+        h(Eye, { size: 14 }),
+      ]),
       edit,
     )
     edit.dataset.source = path
+    if (suffix) {
+      edit.dataset.line = String(ref.line)
+      edit.dataset.column = String(ref.column)
+      edit.dataset.end = String(ref.end)
+      edit.dataset.endColumn = String(ref.endColumn)
+    }
     edit.className = 'source-link'
-    edit.setAttribute('aria-label', '预览文件 ' + path)
+    edit.setAttribute('aria-label', '预览文件 ' + path + suffix)
   } else {
     edit.textContent = pasteLabel(node.attrs.text)
     edit.title = '查看和编辑粘贴文本'
@@ -326,6 +347,11 @@ onBeforeUnmount(() => view.destroy())
   font-size: 12px;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+.file-location {
+  flex: none;
+  margin-left: -5px;
+  font-variant-numeric: tabular-nums;
 }
 .paste-block button:last-child {
   width: 22px;

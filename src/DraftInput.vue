@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref, useId, watch, type Component } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch, type Component } from 'vue'
 import {
   AtSign,
   Brain,
@@ -48,6 +48,7 @@ import { longText } from './textPreview'
 import PasteEditor from './PasteEditor.vue'
 import { foldPaste, outsidePastes } from './pastes'
 import { attachThread, threadChoices } from './threadReferences'
+import { fileToken, previewInputs, type InsertRange } from './fileRefs'
 
 const props = defineProps<{
   draft: Draft
@@ -249,6 +250,38 @@ function close() {
   match.value = undefined
   filter.value = '全部'
 }
+function blur() {
+  // Let the preview take focus for native text selection and its context menu.
+  if (document.querySelector<HTMLElement>('.source-peek:popover-open')?.dataset.picker !== id) close()
+}
+function captureInsertion(anchor: HTMLElement): InsertRange | undefined {
+  const { draft, cwd } = props
+  const before = draft.text
+  const path = anchor.dataset.source
+  const picker = menu.value?.contains(anchor)
+  const chip = rich.value?.filePosition(anchor)
+  const caret = selection()?.end
+  if (!path || caret === undefined) return
+  const range = picker
+    ? match.value
+    : chip !== undefined
+      ? { start: chip, end: chip + 1 }
+      : { start: caret, end: caret }
+  if (!range) return
+  return (selected) => {
+    if (!root.value?.isConnected || props.draft !== draft || props.cwd !== cwd || before !== draft.text)
+      return false
+    close()
+    insertBlock(range, fileToken(path, selected), 'file')
+    return true
+  }
+}
+onMounted(() => {
+  previewInputs.set(root.value!, captureInsertion)
+})
+onBeforeUnmount(() => {
+  if (root.value) previewInputs.delete(root.value)
+})
 function replace(text: string, again = false) {
   const range = match.value ?? selection()
   if (!range) return
@@ -367,7 +400,7 @@ const fileRows = computed<Row[]>(() => {
       icon: dir ? Folder : FileCode2,
       run: () => {
         const p = path + (dir ? '/' : '')
-        const token = '@' + (/[\s"]/.test(p) ? JSON.stringify(p) : p)
+        const token = fileToken(p)
         if (dir) return replace(token + ' ')
         if (match.value) insertBlock(match.value, token, 'file')
         close()
@@ -490,7 +523,8 @@ function place() {
   el.style.top = (up ? box.top - el.offsetHeight - 6 : box.bottom + 6) + 'px'
 }
 function outside(e: Event) {
-  if (e.target instanceof Element && e.target.closest('.source-peek')) return
+  if (e.target instanceof Element && e.target.closest<HTMLElement>('.source-peek')?.dataset.picker === id)
+    return
   if (e.target instanceof Node && !root.value?.contains(e.target)) close()
 }
 function cleanup() {
@@ -547,6 +581,7 @@ function keys(e: KeyboardEvent) {
 <template>
   <div
     ref="root"
+    :data-draft-input="id"
     :class="[session ? 'composer' : 'entry', { receiving: dragging }]"
     @dragover.prevent="dragging = !!$event.dataTransfer?.types.includes('Files')"
     @dragleave="dragging = false"
@@ -623,7 +658,7 @@ function keys(e: KeyboardEvent) {
       :enlarged="enlarged"
       @paste="paste"
       @inspect="inspect"
-      @blur="close"
+      @blur="blur"
       @key-action="keys"
     />
     <textarea
@@ -641,7 +676,7 @@ function keys(e: KeyboardEvent) {
       @paste="paste"
       @input="inspect"
       @click="inspect"
-      @blur="close"
+      @blur="blur"
       @keydown="keys"
       @keyup.left="inspect"
       @keyup.right="inspect"

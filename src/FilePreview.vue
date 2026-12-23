@@ -1,13 +1,24 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef } from 'vue'
 import { call } from 'mygo-runtime'
-import { Check, Copy, Expand, FileCode2, FileWarning, LoaderCircle, X } from 'lucide-vue-next'
-import { message, nameOf } from './board'
-import type { SourceRef } from './fileRefs'
+import {
+  Check,
+  Copy,
+  Expand,
+  FileCode2,
+  FileWarning,
+  LoaderCircle,
+  MessageSquarePlus,
+  X,
+} from 'lucide-vue-next'
+import { message, nameOf, toast } from './board'
+import { previewInputs, rangeSuffix, type InsertRange, type SourceRange, type SourceRef } from './fileRefs'
+import { useContextMenu } from './contextMenu'
+import { copy } from './messageActions'
 import SourceView from './SourceView.vue'
 
 defineProps<{ light: boolean }>()
-type Target = SourceRef & { cwd: string; anchor: HTMLElement }
+type Target = SourceRef & { cwd: string; anchor: HTMLElement; picker?: string; insert?: InsertRange }
 const file = shallowRef<Target>()
 const code = ref<string>()
 const error = ref('')
@@ -16,6 +27,8 @@ const copied = ref(false)
 const copyFailed = ref(false)
 const panel = ref<HTMLElement>()
 const view = ref<InstanceType<typeof SourceView>>()
+const { menu, position, keys } = useContextMenu()
+const excerpt = shallowRef<{ range: SourceRange; text: string }>()
 const parentDialog = computed(() => file.value?.anchor.closest('dialog[open]'))
 const folder = computed(() => {
   const f = file.value!
@@ -26,6 +39,12 @@ let leave: number | undefined
 let reset: number | undefined
 
 function dismiss() {
+  const returnFocus =
+    !full.value && file.value?.picker && panel.value?.contains(document.activeElement)
+      ? file.value.anchor.closest('[data-draft-input]')?.querySelector<HTMLElement>('textarea, .ProseMirror')
+      : null
+  menu.value?.hidePopover()
+  excerpt.value = undefined
   clearTimeout(delay)
   clearTimeout(leave)
   clearTimeout(reset)
@@ -35,6 +54,7 @@ function dismiss() {
   copied.value = false
   copyFailed.value = false
   full.value = false
+  returnFocus?.focus({ preventScroll: true })
 }
 function hide() {
   if (!full.value) dismiss()
@@ -43,6 +63,7 @@ function keep() {
   clearTimeout(leave)
 }
 function later() {
+  if (menu.value?.matches(':popover-open')) return
   clearTimeout(delay)
   keep()
   leave = window.setTimeout(hide, 180)
@@ -68,20 +89,27 @@ async function open(anchor: HTMLElement, expand: boolean) {
   if (full.value) return
   clearTimeout(delay)
   keep()
-  // Selecting code can blur the input and unmount the @ option. The visible
-  // preview still owns its file and can expand without re-reading the option.
+  // Expanding keeps the original draft and insertion point even when the
+  // picker closes as the modal takes focus.
   const existing = expand && file.value?.anchor === anchor
   if (!existing) {
     const cwd = anchor.closest<HTMLElement>('[data-source-root]')?.dataset.sourceRoot
     const path = anchor.dataset.source
     if (!cwd || !path || !anchor.isConnected) return
     dismiss()
+    const input =
+      anchor.closest<HTMLElement>('[data-draft-input]') ??
+      anchor.closest('.pane')?.querySelector<HTMLElement>(':scope > [data-draft-input]')
     file.value = {
       anchor,
       cwd,
       path,
+      picker: anchor.closest('.suggest') ? input?.dataset.draftInput : undefined,
+      insert: input ? previewInputs.get(input)?.(anchor) : undefined,
       line: Number(anchor.dataset.line) || undefined,
+      column: Number(anchor.dataset.column) || undefined,
       end: Number(anchor.dataset.end) || undefined,
+      endColumn: Number(anchor.dataset.endColumn) || undefined,
     }
   }
   const current = file.value!
@@ -109,7 +137,7 @@ function reference(event: Event) {
   return (event.target as Element)?.closest?.<HTMLElement>('[data-source-root] button[data-source]')
 }
 function hover(event: PointerEvent) {
-  if (event.pointerType === 'touch' || full.value) return
+  if (event.pointerType === 'touch' || full.value || menu.value?.matches(':popover-open')) return
   const anchor = reference(event)
   if (!anchor || anchor.contains(event.relatedTarget as Node | null)) return
   clearTimeout(delay)
@@ -130,12 +158,12 @@ function scroll(event: Event) {
   if (file.value && !full.value && !panel.value?.contains(event.target as Node)) hide()
 }
 function escape(event: KeyboardEvent) {
-  if (full.value || !file.value) return
+  if (full.value || !file.value || menu.value?.matches(':popover-open')) return
   if (event.key === 'Escape') {
     event.preventDefault()
     event.stopPropagation()
     hide()
-  } else if (file.value.anchor.closest('.suggest')) hide()
+  } else if (file.value.picker && !panel.value?.contains(event.target as Node)) hide()
 }
 function keepSuggestionFocus(event: MouseEvent) {
   // The @ picker closes on blur. Keep it mounted for actions in the hover card.
@@ -145,6 +173,24 @@ function keepSuggestionFocus(event: MouseEvent) {
 function close() {
   if (full.value) (panel.value as HTMLDialogElement)?.close()
   else dismiss()
+}
+async function selectionMenu(event: MouseEvent, range: SourceRange, text: string) {
+  keep()
+  excerpt.value = { range, text }
+  await nextTick()
+  position(event.clientX, event.clientY)
+}
+function sendSelection() {
+  const insert = file.value?.insert
+  const range = excerpt.value?.range
+  if (!insert || !range) return
+  menu.value?.hidePopover()
+  close()
+  if (!insert(range)) toast('草稿已变化，请重新选择代码')
+}
+function copySelection() {
+  if (excerpt.value) void copy(excerpt.value.text, '选中代码')
+  menu.value?.hidePopover()
 }
 async function copyFile() {
   if (!code.value) return
@@ -191,6 +237,7 @@ onUnmounted(() => {
       class="source-panel"
       :class="full ? 'source-full' : 'source-peek'"
       :popover="full ? undefined : 'manual'"
+      :data-picker="file.picker"
       :aria-label="full ? '文件预览' : '文件速览'"
       @pointerenter="keep"
       @mousedown="keepSuggestionFocus"
@@ -214,11 +261,36 @@ onUnmounted(() => {
         </button>
         <button class="icon" title="关闭文件预览" @click="close"><X /></button>
       </header>
-      <SourceView v-if="code" ref="view" :file="file" :full="full" :source="code" :light="light" />
+      <SourceView
+        v-if="code"
+        ref="view"
+        :file="file"
+        :full="full"
+        :source="code"
+        :light="light"
+        @selection-menu="selectionMenu"
+      />
       <div v-else class="empty-source row">
         <FileWarning v-if="error" :size="19" />
         <LoaderCircle v-else-if="code === undefined" class="spin" :size="18" />
         {{ error || (code === undefined ? '正在读取文件…' : '空文件') }}
+      </div>
+      <div
+        ref="menu"
+        class="context-menu menu-list source-actions"
+        role="menu"
+        aria-label="选中代码"
+        popover="auto"
+        @keydown.stop="keys"
+        @mousedown.prevent
+      >
+        <div v-if="excerpt" class="truncate" dir="rtl">
+          <bdi>{{ nameOf(file.path) }}{{ rangeSuffix(excerpt.range) }}</bdi>
+        </div>
+        <button role="menuitem" :disabled="!file.insert" @click="sendSelection">
+          <MessageSquarePlus />发送到输入框
+        </button>
+        <button role="menuitem" @click="copySelection"><Copy />复制</button>
       </div>
     </component>
   </Teleport>
@@ -271,6 +343,13 @@ button.source-link:not(:disabled):hover {
 }
 </style>
 <style scoped>
+.source-actions .truncate {
+  padding: 6px 10px;
+  text-align: left;
+  font-size: 12px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
 .source-panel {
   border: 1px solid var(--edge);
   background: var(--surface);

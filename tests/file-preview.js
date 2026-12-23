@@ -216,6 +216,7 @@ async (page) => {
   await page.waitForTimeout(230)
   check((await menu.isVisible()) && (await popup.isVisible()), 'pointer could not reach preview')
   await popup.locator('code').first().click()
+  check(await menu.isVisible(), 'clicking code dismissed the file picker')
   await popup.getByText('查看完整文件').click()
   await full.getByText('共 242 行').waitFor()
   await page.keyboard.press('Escape')
@@ -268,6 +269,95 @@ async (page) => {
   await full.getByText('共 6 行').waitFor()
   await page.keyboard.press('Escape')
   await edit.getByText('取消', { exact: true }).click()
+  const actions = page.getByRole('menu', { name: '选中代码', exact: true })
+  const insert = actions.getByRole('menuitem', { name: '发送到输入框' })
+  async function selectCode(view, a, b, inside) {
+    await view.evaluate((el) => Promise.all(el.getAnimations().map((animation) => animation.finished)))
+    const point = async ([row, col]) =>
+      line(view, row)
+        .locator('code')
+        .evaluate((el, column) => {
+          const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
+          let node
+          let offset = column - 1
+          while ((node = walker.nextNode())) {
+            if (!node.length) continue
+            if (offset <= node.length) {
+              const range = document.createRange()
+              range.setStart(node, offset)
+              range.collapse(true)
+              const box = range.getBoundingClientRect()
+              return { x: box.left + 0.5, y: box.top + box.height / 2 }
+            }
+            offset -= node.length
+          }
+          throw Error('Missing column ' + column)
+        }, col)
+    const start = await point(a),
+      end = await point(b),
+      click = await point(inside)
+    await page.mouse.move(start.x, start.y)
+    await page.mouse.down()
+    await page.mouse.move(end.x, end.y, { steps: 8 })
+    await page.mouse.up()
+    await page.mouse.click(click.x, click.y, { button: 'right' })
+    await actions.waitFor({ timeout: 2500 }).catch(async () => {
+      await page.screenshot({ path: 'build/file-range-error.png', animations: 'disabled' })
+      throw Error(
+        JSON.stringify({
+          a,
+          b,
+          start,
+          end,
+          click,
+          errors,
+          selection: await page.evaluate(() => String(window.getSelection())),
+        }),
+      )
+    })
+    check(await insert.isEnabled(), 'preview has no input target')
+  }
+  await input.fill('保留草稿，@sub')
+  await eye.hover()
+  await colored(popup)
+  await selectCode(popup, [7, 8], [9, 20], [8, 10])
+  check(await menu.isVisible(), 'selection or context menu dismissed the picker')
+  check(
+    (await actions.innerText()).includes('submit.ts:7:8-9:20'),
+    'wrong multi-line selection: ' + (await actions.innerText()),
+  )
+  await page.screenshot({ path: 'build/file-range-menu.png', animations: 'disabled' })
+  await insert.click()
+  await rich.getByLabel('预览文件 src/services/submit.ts:7:8-9:20').waitFor()
+  check(
+    (await rich.innerText()).startsWith('保留草稿，') && !(await rich.innerText()).includes('@sub'),
+    'lost prompt or kept filter',
+  )
+  await file.click()
+  await colored(full)
+  check(
+    (await line(full, 7).locator('.referenced').allTextContents()).join('').startsWith('function'),
+    'missing start column',
+  )
+  await selectCode(full, [1, 7], [1, 1], [1, 3])
+  await insert.click()
+  await rich.getByLabel('预览文件 src/services/submit.ts:1:1-1:7').waitFor()
+  check((await file.count()) === 1, 'range duplicated the original chip')
+  await target.click()
+  await colored(full)
+  await selectCode(full, [172, 18], [172, 28], [172, 20])
+  await insert.click()
+  await rich.getByLabel('预览文件 src/services/submit.ts:172:18-172:28').waitFor()
+  await rich.press('End')
+  await page.keyboard.insertText('和 @form')
+  await menu.getByRole('button', { name: '预览文件 src/Survey Form.vue' }).hover()
+  await colored(popup)
+  await selectCode(popup, [2, 11], [2, 16], [2, 13])
+  check(await menu.isVisible(), 'the rich input lost its picker while selecting')
+  await insert.click()
+  await rich.getByLabel('预览文件 src/Survey Form.vue:2:11-2:16').waitFor()
+  check(await page.evaluate(() => window.sent.length === 1), 'insertion sent a message automatically')
+  await page.screenshot({ path: 'build/file-range-input.png', animations: 'disabled' })
   await page.setViewportSize({ width: 820, height: 590 })
   await page.getByTitle('浅色主题').click()
   await target.hover()
@@ -281,6 +371,15 @@ async (page) => {
   check(Math.abs(findBox.y - lineBox.y) < 5, 'misaligned toolbar')
   await page.screenshot({ path: 'build/file-light.png', animations: 'disabled' })
   await page.keyboard.press('Escape')
+  await rich.press('Enter')
+  await page.waitForFunction(() => window.sent.length === 2)
+  const token = await page.evaluate(() => window.sent[1][0].text)
+  check(
+    token ===
+      '保留草稿，@src/services/submit.ts:1:1-1:7 @src/services/submit.ts:172:18-172:28 和 @"src/Survey Form.vue":2:11-2:16',
+    token,
+  )
+  await page.locator('.user-message [data-source="src/Survey Form.vue"][data-column="11"]').waitFor()
   check(!errors.length, errors.join('\n'))
-  return 'File chips, hover, syntax, Markdown paths, scope, search, line range, jump, large file, error, undo, send and history passed'
+  return 'File chips, picker focus, selection menu, range insertion, backward selection, Markdown, search, line navigation, send and history passed'
 }

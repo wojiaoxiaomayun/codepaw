@@ -2,15 +2,16 @@
 let worker: Worker | undefined
 let job = 0
 type Token = { content: string; color?: string }
-type Piece = Token & { hit?: number }
+type Piece = Token & { hit?: number; referenced?: boolean }
 const height = 22
 </script>
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { ArrowDown, ArrowUp, CornerDownLeft, Hash, Search, X } from 'lucide-vue-next'
-import type { SourceRef } from './fileRefs'
+import type { SourceRange, SourceRef } from './fileRefs'
 
 const props = defineProps<{ file: SourceRef; source: string; full: boolean; light: boolean }>()
+const emit = defineEmits<{ selectionMenu: [event: MouseEvent, range: SourceRange, text: string] }>()
 const lines = computed(() => props.source.split(/\r\n?|\n/))
 const count = computed(() => lines.value.length)
 const viewport = ref<HTMLElement>()
@@ -140,6 +141,29 @@ function keys(event: KeyboardEvent) {
 }
 defineExpose({ keys })
 
+// The browser normalizes backward selections. Measure the text before each
+// endpoint across all syntax/search spans. Line numbers are CSS, not text.
+function sourcePoint(node: Node, offset: number) {
+  const element = node instanceof Element ? node : node.parentElement
+  const parent = element?.closest<HTMLElement>('.source-row')
+  if (!parent || !viewport.value?.contains(parent)) return
+  const prefix = document.createRange()
+  prefix.selectNodeContents(parent)
+  prefix.setEnd(node, offset)
+  return { line: Number(parent.dataset.line), column: prefix.toString().length + 1 }
+}
+function selectionMenu(event: MouseEvent) {
+  const selection = window.getSelection()
+  if (!selection?.rangeCount || selection.isCollapsed) return
+  const range = selection.getRangeAt(0)
+  const a = sourcePoint(range.startContainer, range.startOffset)
+  const b = sourcePoint(range.endContainer, range.endOffset)
+  if (!a || !b) return
+  const text = selection.toString()
+  if (!text) return
+  emit('selectionMenu', event, { line: a.line, column: a.column, end: b.line, endColumn: b.column }, text)
+}
+
 // A search term may cross several Shiki tokens. Split at both boundaries
 // without injecting HTML or changing the text copied from the code pane.
 function pieces(text: string, index: number): Piece[] {
@@ -175,10 +199,36 @@ function pieces(text: string, index: number): Piece[] {
   }
   return result
 }
+function rowParts(text: string, index: number): Piece[] {
+  const parts = pieces(text, index)
+  const { line, column, end, endColumn } = props.file
+  const n = index + 1
+  if (!line || !column || !end || !endColumn || n < line || n > end || row.value !== line) return parts
+  const from = n === line ? column - 1 : 0
+  const to = n === end ? endColumn - 1 : text.length
+  let offset = 0
+  const result: Piece[] = []
+  for (const part of parts) {
+    const start = offset
+    offset += part.content.length
+    if (offset <= from || start >= to) {
+      result.push(part)
+      continue
+    }
+    if (start < from) result.push({ ...part, content: text.slice(start, from) })
+    result.push({
+      ...part,
+      content: text.slice(Math.max(start, from), Math.min(offset, to)),
+      referenced: true,
+    })
+    if (offset > to) result.push({ ...part, content: text.slice(to, offset) })
+  }
+  return result
+}
 const rows = computed(() =>
   lines.value.slice(first.value, last.value).map((line, i) => ({
     n: first.value + i + 1,
-    parts: pieces(line, first.value + i),
+    parts: rowParts(line, first.value + i),
   })),
 )
 </script>
@@ -227,6 +277,7 @@ const rows = computed(() =>
     class="source-code scroll"
     ref="viewport"
     @scroll="scroll"
+    @contextmenu.prevent.stop="selectionMenu"
     tabindex="0"
     aria-label="文件内容"
     :style="{ '--digits': String(count).length + 'ch', '--row-height': height + 'px' }"
@@ -239,8 +290,10 @@ const rows = computed(() =>
         v-for="line in rows"
         :key="line.n"
         class="source-row"
+        :data-line="line.n"
         :class="{
-          located: row && line.n >= row && line.n <= (end || row),
+          located:
+            row && line.n >= row && line.n <= (end || row) && !(line.n === end && file.endColumn === 1),
           found: line.n === matchLine + 1,
         }"
       >
@@ -251,6 +304,7 @@ const rows = computed(() =>
             :key="i"
             :style="{ color: part.color }"
             :class="{
+              referenced: part.referenced,
               hit: part.hit !== undefined,
               'current-hit': part.hit === active,
             }"
@@ -377,6 +431,9 @@ code {
   font: inherit;
   white-space: pre;
   padding-left: 7px;
+}
+.referenced {
+  background: color-mix(in srgb, var(--accent) 25%, transparent);
 }
 .hit {
   color: var(--text) !important;

@@ -215,7 +215,15 @@ function copyCode(event: MouseEvent) {
         <template v-else-if="section.mentions.length">
           <template v-for="(m, j) in section.mentions" :key="m.from">
             {{ section.text.slice(section.mentions[j - 1]?.to || 0, m.from)
-            }}<button type="button" class="source-link" :data-source="m.path">
+            }}<button
+              type="button"
+              class="source-link"
+              :data-source="m.path"
+              :data-line="m.line"
+              :data-column="m.column"
+              :data-end="m.end"
+              :data-end-column="m.endColumn"
+            >
               {{ section.text.slice(m.from, m.to) }}
             </button>
           </template>
