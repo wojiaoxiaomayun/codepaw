@@ -242,7 +242,7 @@ onUnmounted(() => window.removeEventListener('keydown', key))
 <template>
   <div
     class="app"
-    :class="{ light, collapsed, compact }"
+    :class="{ light, collapsed }"
     :data-markdown-theme="settings?.markdownTheme ?? savedSettings.markdownTheme"
     :style="{ '--accent': light ? accent.light : accent.dark }"
   >
@@ -350,6 +350,7 @@ onUnmounted(() => window.removeEventListener('keydown', key))
               class="icon"
               v-if="current.length"
               :class="{ lit: compact }"
+              :aria-pressed="compact"
               title="精简执行细节"
               @click="compact = !compact"
             >

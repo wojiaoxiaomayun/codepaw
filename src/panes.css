@@ -474,10 +474,6 @@ main:has(.terminal-panel.expanded) .workspace {
   max-height: 240px;
   margin: 6px 0;
 }
-.compact .trace:not(.working),
-.compact .comment {
-  display: none;
-}
 .plan {
   font-size: 12.5px;
   line-height: 1.9;
@@ -497,6 +493,9 @@ main:has(.terminal-panel.expanded) .workspace {
 }
 .progress svg {
   color: var(--accent);
+}
+.progress > :not(.truncate) {
+  flex-shrink: 0;
 }
 .error {
   font-size: 12.5px;

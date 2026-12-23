@@ -43,6 +43,7 @@ import ReplySelection from './ReplySelection.vue'
 import GitBranchPicker from './GitBranchPicker.vue'
 import ProjectPicker from './ProjectPicker.vue'
 import { formatTurnTime } from './turnTiming'
+import { stepTitle } from './execution'
 import DraftInput from './DraftInput.vue'
 import MessageQueue from './MessageQueue.vue'
 import { hasDraft, reading } from './draft'
@@ -55,6 +56,11 @@ const props = defineProps<{ s: Session; solo: boolean; canZoom: boolean; compact
 const stream = ref<InstanceType<typeof MessageStream>>(),
   dragging = ref(false)
 const changes = computed(() => turnReviewEdits(props.s))
+const progressLabel = computed(() => {
+  if (!props.s.turnId) return '正在连接会话…'
+  const step = props.compact && props.s.items.findLast((i) => i.live && i.turnId === props.s.turnId)
+  return step ? stepTitle(step) : '正在执行…'
+})
 function zoom() {
   if (props.canZoom) focus.value = props.solo ? '' : props.s.key
 }
@@ -171,7 +177,8 @@ function drop(event: DragEvent) {
           <MessageCircleQuestion :size="15" />回复这个问题
         </button>
         <div class="progress row" v-if="s.active && !s.prompts.length">
-          <LoaderCircle class="spin" :size="13" />{{ s.turnId ? '正在执行…' : '正在连接会话…' }}
+          <LoaderCircle class="spin" :size="13" />
+          <span class="truncate">{{ progressLabel }}</span>
           <span v-if="now - s.started >= 1000">已用时 {{ formatTurnTime(now - s.started) }}</span>
         </div>
         <div v-if="s.problem" class="error">

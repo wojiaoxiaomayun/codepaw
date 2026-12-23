@@ -90,7 +90,6 @@ const records = computed(() => {
       continue
     }
     if (item.type === 'reasoning' && (props.compact || !(item.summary?.length || item.text))) continue
-    if (props.compact && item.phase === 'commentary') continue
     steps = undefined
     items.push(item)
   }
@@ -106,7 +105,26 @@ const records = computed(() => {
 function timedReply(item: Item) {
   return item.turnId ? records.value.timedReplies.get(item.turnId) : undefined
 }
-const messages = computed(() => records.value.items)
+const messages = computed(() => {
+  const { items, replies } = records.value
+  if (!props.compact) return items
+
+  // A turn can contain several user messages (steering or question replies).
+  // Only fold updates that a finished answer to the same prompt supersedes.
+  const kept: Item[] = []
+  let answeredTurn: string | undefined
+  for (let i = items.length - 1; i >= 0; i--) {
+    const item = items[i]
+    if (item.type === 'userMessage' || item.turnId !== answeredTurn) answeredTurn = undefined
+    if (item.type === 'agentMessage' && item.delivery !== 'async' && !item.questions?.length) {
+      if (answeredTurn && item.phase === 'commentary') continue
+      if (replies.has(item) && !(props.s.active && item.turnId === props.s.turnId) && item.text?.trim())
+        answeredTurn = item.turnId
+    }
+    kept.push(item)
+  }
+  return kept.reverse()
+})
 const turns = computed(() =>
   messages.value.flatMap((item, index) => (item.type === 'userMessage' ? [{ item, index }] : [])),
 )

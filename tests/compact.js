@@ -1,0 +1,139 @@
+async (page) => {
+  page.setDefaultTimeout(10000)
+  const errors = []
+  const check = (ok, why) => {
+    if (!ok) throw Error(why)
+  }
+  page.on('pageerror', (e) => errors.push(e.message))
+  await page.setViewportSize({ width: 1300, height: 990 })
+  await page.addInitScript(() => {
+    localStorage.clear()
+    const thread = { id: 'demo', cwd: 'D:\\Studio', name: '精简对话', updatedAt: Date.now() / 1000 }
+    const user = (id, text) => ({ type: 'userMessage', id, content: [{ type: 'text', text }] })
+    const note = (id, text) => ({ type: 'agentMessage', id, text, phase: 'commentary' })
+    const history = [
+      {
+        id: 'second',
+        status: 'completed',
+        items: [
+          user('u2', '检查界面'),
+          { ...note('q', '先检查哪个页面？'), delivery: 'async', questions: [{ title: '选择页面' }] },
+          note('n2', '先检查布局。'),
+          { id: 'r', type: 'reasoning', summary: ['检查布局'] },
+          { id: 'c', type: 'commandExecution', status: 'completed', command: 'npm test' },
+          { id: 'a2', type: 'agentMessage', text: '布局已修复。', phase: 'final_answer' },
+        ],
+      },
+      {
+        id: 'first',
+        status: 'completed',
+        items: [
+          user('u1', '现在是什么主题？'),
+          note('n1', '当前是深色主题。'),
+          user('guide', '调一下颜色'),
+          note('n3', '正在读取颜色。'),
+          { id: 'a1', type: 'agentMessage', text: '已调整配色。' },
+        ],
+      },
+      {
+        id: 'older',
+        status: 'interrupted',
+        items: [user('u0', '准备项目'), note('n0', '依赖已经安装。')],
+      },
+    ]
+    window.mygo = {
+      on(_, cb) {
+        window.fire = (method, params) =>
+          cb(JSON.stringify({ method, params: { threadId: thread.id, turnId: 'live', ...params } }))
+        return () => {}
+      },
+      async call(name, method) {
+        if (name === 'Board.Projects') return [thread.cwd]
+        if (name !== 'Board.Request') return false
+        if (method === 'account/rateLimits/read') return '{"rateLimits":{}}'
+        if (method === 'thread/list') return JSON.stringify({ data: [thread] })
+        if (method === 'thread/turns/list') return JSON.stringify({ data: history })
+        return '{"data":[]}'
+      },
+    }
+  })
+  await page.goto('http://127.0.0.1:51389/')
+  await page.locator('.history-item').first().click()
+  const stream = page.locator('.stream')
+  const toggle = page.getByTitle('精简执行细节')
+  const expectText = async (...texts) => {
+    const content = await stream.innerText()
+    const missing = texts.filter((t) => !content.includes(t))
+    check(!missing.length, 'missing ' + missing.join(', ') + ' in ' + content)
+  }
+  await stream.getByText('布局已修复。').waitFor()
+  await toggle.click()
+  await expectText(
+    '依赖已经安装。',
+    '当前是深色主题。',
+    '调一下颜色',
+    '已调整配色。',
+    '先检查哪个页面？',
+    '布局已修复。',
+  )
+  check(!(await stream.locator('.trace, .execution').count()), 'details still mounted')
+  check(!(await stream.getByText(/先检查布局。|正在读取颜色。/).count()), 'completed updates still visible')
+  await page.evaluate(() => {
+    window.fire('turn/started', { turn: { id: 'live' } })
+    window.fire('item/completed', {
+      item: { id: 'u3', type: 'userMessage', content: [{ type: 'text', text: '继续检查' }] },
+    })
+    window.fire('item/started', {
+      item: { id: 'update', type: 'agentMessage', phase: 'commentary', text: '' },
+    })
+    window.fire('item/agentMessage/delta', { itemId: 'update', delta: '正在检查**按钮**。' })
+    window.fire('item/started', { item: { id: 'check', type: 'commandExecution', command: 'npm test' } })
+  })
+  await stream.locator('.answer strong').getByText('按钮').waitFor()
+  await expectText('继续检查', '正在检查按钮。', '布局已修复。', '执行命令')
+  check(!(await stream.locator('.execution').count()), 'command log visible')
+  await toggle.click()
+  await stream.locator('.execution-summary').last().waitFor()
+  await toggle.click()
+  await page.evaluate(() => {
+    window.fire('item/completed', { item: { id: 'check', type: 'commandExecution', status: 'completed' } })
+    window.fire('item/started', { item: { id: 'a3', type: 'agentMessage', phase: 'final_answer', text: '' } })
+    window.fire('item/agentMessage/delta', { itemId: 'a3', delta: '按钮已通过检查。' })
+  })
+  await expectText('正在检查按钮。', '按钮已通过检查。')
+  await page.evaluate(() => window.fire('turn/completed', { turn: { id: 'live', status: 'completed' } }))
+  await expectText('继续检查', '按钮已通过检查。', '布局已修复。')
+  check(!(await stream.getByText('正在检查按钮。').count()), 'finished update still visible')
+  await toggle.click()
+  await expectText('正在检查按钮。', '先检查布局。', '正在读取颜色。')
+
+  // Folding a long tail can put the old scroll anchor past the new bottom.
+  const settle = () =>
+    page.evaluate(async () => {
+      for (let n = 0; n < 8; n++) await new Promise(requestAnimationFrame)
+    })
+  await page.setViewportSize({ width: 1300, height: 1250 })
+  await page.evaluate(() => {
+    window.fire('turn/started', { turn: { id: 'tail' } })
+    const add = (item) => window.fire('item/completed', { turnId: 'tail', item })
+    for (let n = 0; n < 40; n++) {
+      add({ id: 'prior' + n, type: 'agentMessage', phase: 'final_answer', text: '上面的答复 ' + n })
+    }
+    add({ id: 'last-user', type: 'userMessage', content: [{ type: 'text', text: '再检查一次' }] })
+    add({ id: 'long', type: 'agentMessage', phase: 'commentary', text: '正在处理中。\n'.repeat(130) })
+    add({ id: 'end', type: 'agentMessage', phase: 'final_answer', text: '检查通过。' })
+    window.fire('turn/completed', { turn: { id: 'tail', status: 'completed' } })
+  })
+  await settle()
+  await stream.evaluate((el) => (el.scrollTop -= el.clientHeight + 30))
+  await settle()
+  await toggle.click()
+  await settle()
+  await expectText('再检查一次', '检查通过。')
+  const gap = await stream.evaluate(
+    (el) => el.querySelector('.message-row').getBoundingClientRect().top - el.getBoundingClientRect().top,
+  )
+  check(gap < 2, 'blank space above messages after folding: ' + gap)
+  check(!errors.length, errors.join('\n'))
+  return 'compact history, follow-ups, questions, live updates, completion and restore passed'
+}
