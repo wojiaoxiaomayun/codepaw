@@ -1,7 +1,7 @@
 <script lang="ts">
 import MarkdownIt from 'markdown-it'
 import { isDiagram } from './diagrams'
-import { installFileRefs, mentionsIn } from './fileRefs'
+import { installFileRefs } from './fileRefs'
 const md = new MarkdownIt({ html: false, linkify: true, breaks: true })
 md.disable('image')
 // Require an explicit scheme so filenames and package names stay local.
@@ -36,7 +36,6 @@ const expanded = new WeakMap<Item, Set<number>>()
 import { computed, onBeforeUnmount, reactive, ref, shallowRef, watch, watchPostEffect } from 'vue'
 import {
   ArrowUpRight,
-  ChevronDown,
   ChevronRight,
   Copy,
   FileCode2,
@@ -54,7 +53,7 @@ import DocumentFile from './DocumentFile.vue'
 import { preview } from './draft'
 import { copy } from './messageActions'
 import { messageText, userImages, userSections, userText } from './messageContent'
-import { longText } from './textPreview'
+import SentText from './SentText.vue'
 import { pasteLabel } from './pastes'
 import { openReference } from './threadReferences'
 import DiagramBlock from './DiagramBlock.vue'
@@ -76,9 +75,7 @@ const prompt = computed(() => userText(it.value))
 const sections = computed(() =>
   userSections(it.value, prompt.value).map((part) => ({
     ...part,
-    mentions: !part.name && !part.paste ? mentionsIn(part.text) : [],
     name: part.paste ? pasteLabel(part.text) : part.name,
-    summary: part.name || part.paste ? undefined : longText(part.text),
   })),
 )
 const open = computed(() => {
@@ -221,37 +218,12 @@ function markdownAction(event: MouseEvent | KeyboardEvent) {
             <pre v-else>{{ section.text }}</pre>
           </template>
         </details>
-        <div v-else-if="section.summary" class="long-message">
-          <div v-if="open.has(i)" class="long-body scroll" tabindex="0">{{ section.text }}</div>
-          <div v-else class="long-excerpt">{{ section.summary.excerpt }}</div>
-          <button
-            class="long-toggle"
-            :aria-expanded="open.has(i)"
-            @click="open.has(i) ? open.delete(i) : open.add(i)"
-          >
-            <span class="truncate">{{ section.summary.label }}</span>
-            <span class="ml">{{ open.has(i) ? '收起' : '展开全文' }}</span>
-            <ChevronDown :size="14" />
-          </button>
-        </div>
-        <template v-else-if="section.mentions.length">
-          <template v-for="(m, j) in section.mentions" :key="m.from">
-            {{ section.text.slice(section.mentions[j - 1]?.to || 0, m.from)
-            }}<button
-              type="button"
-              class="source-link"
-              :data-source="m.path"
-              :data-line="m.line"
-              :data-column="m.column"
-              :data-end="m.end"
-              :data-end-column="m.endColumn"
-            >
-              {{ section.text.slice(m.from, m.to) }}
-            </button>
-          </template>
-          {{ section.text.slice(section.mentions.at(-1)!.to) }}
-        </template>
-        <span v-else>{{ section.text }}</span>
+        <SentText
+          v-else
+          :text="section.text"
+          :expanded="open.has(i)"
+          @toggle="open.has(i) ? open.delete(i) : open.add(i)"
+        />
       </template>
     </div>
     <div class="row message-actions">

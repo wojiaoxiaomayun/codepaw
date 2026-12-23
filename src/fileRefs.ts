@@ -86,13 +86,23 @@ export function mentionsIn(text: string, pastes?: PasteRange[]) {
     /(?<![a-zA-Z0-9_.+@-])@(?:"(?:[^"\\\n]|\\.)+"(?::\d+:\d+-\d+:\d+)?|[^\s@",;，。；：！？、（）()<>`]+)/gu
   for (const m of text.matchAll(pattern)) {
     const file = mentionRef(m[0])
-    const path = file.path
+    const path = file.path.replaceAll('\\', '/')
     const name = path.split('/').pop()
     const from = m.index,
       to = from + m[0].length
-    if (!name || (!path.includes('/') && !sourceExt.test(name) && !namedFile.test(name))) continue
+    // Explicit @ references include dotfiles and extensions outside the
+    // narrower list used to detect source files in ordinary Markdown.
+    if (!name || name === '.' || name === '..') continue
+    if (
+      !path.includes('/') &&
+      !/\.[^.]+$/.test(name) &&
+      !namedFile.test(name) &&
+      !m[0].startsWith('@"') &&
+      !file.line
+    )
+      continue
     if (pastes?.some((p) => p.from < to && from < p.to)) continue
-    matches.push({ from, to, ...file })
+    matches.push({ from, to, ...file, path })
   }
   return matches
 }

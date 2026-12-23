@@ -142,6 +142,7 @@ Ctrl + N 新建，Ctrl + K 查历史，Ctrl + B 折叠侧栏。
 - 历史会话中的图片按原比例显示，点击缩略图可查看原图。面板只读取 Codex 标记为图片附件的本机文件。原图被移动或清理后，会显示文件名和“图片不可用”。
 - UTF-8 文本和代码文件合计最多 128 KB，发送时会将文件名和完整内容附到消息中。图片和文本随消息交给当前 Codex 服务，可能保存在会话历史中。发送前请注意检查敏感信息。
 - 输入 `@` 同时搜索文件和会话，也可以切换到“文件”或“会话”。引用文件时先选项目，再输入文件名或相对路径。选中文件后，输入框中会出现可移除的文件块。发送时保留原始 `@相对路径`，不会自动附上预览内容。目录仍以路径文本显示。
+- 已发送的用户消息和历史消息也会把文件引用显示为文件块，只显示文件名和已有的行列范围。可悬停预览或单击打开全文。复制消息和编辑重发时会保留完整相对路径。
 - 将鼠标悬停在文件块或回复中的项目文件引用上可速览源码，单击可打开只读全文。支持 `src/submit.ts:167`、`src/submit.ts#L167-L198` 等行号写法。预览会定位并标出引用行，优先采用 Markdown 链接中的路径。
 - 全文预览中，Ctrl + F 搜索，Enter 和 Shift + Enter 切换到下一处和上一处匹配，Ctrl + G 输入行号后按 Enter 跳转，Esc 关闭。可复制全文或选中文本复制。
 - 从 `@` 候选列表的小眼睛打开速览，点击或选中代码会保留左侧筛选。速览和全文预览都可以选中代码后右键「发送到输入框」，将选区插为文件引用，例如 `submit.ts:7:8-9:20`。行列从 1 开始，结束位置为选区右边界。再次打开可看到高亮的选区。只在手动发送消息时提交相对路径和位置，预览不会附加源码。
@@ -328,6 +329,9 @@ playwright-cli -s=cbmessages close
 playwright-cli -s=cbquotes open about:blank
 playwright-cli -s=cbquotes run-code --filename=tests/reply-quotes.js
 playwright-cli -s=cbquotes close
+playwright-cli -s=cbsentfiles open about:blank
+playwright-cli -s=cbsentfiles run-code --filename=tests/sent-files.js
+playwright-cli -s=cbsentfiles close
 playwright-cli -s=cbtimes open about:blank
 playwright-cli -s=cbtimes run-code --filename=tests/turn-times.js
 playwright-cli -s=cbtimes close
