@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"io/fs"
 	"os"
@@ -78,7 +77,6 @@ type claim struct {
 	Run       taskRun    `json:"run"`
 	Text      string     `json:"text"`
 	Resources []resource `json:"resources"`
-	Data      []string   `json:"data"`
 }
 
 // Windows like "7d" remain valid for existing tasks. Day offsets use the
@@ -147,7 +145,7 @@ func (b *Board) ClaimTask(ctx context.Context, id, revision string) (out claim, 
 	if err != nil {
 		return
 	}
-	// The claim is durable before any file I/O or remote access. A crash can
+	// The claim is durable before any file I/O. A crash can
 	// interrupt this run, but another worker cannot dispatch it a second time.
 	err = s.prepare(ctx, t, &out)
 	if err != nil {
@@ -179,9 +177,13 @@ func (b *Board) ClaimTask(ctx context.Context, id, revision string) (out claim, 
 	return
 }
 
-var errConfirmTask = errors.New("任务正文或访问范围已变化，请打开任务核对后重新保存")
+var errConfirmTask = errors.New("任务说明或引用内容已变化，请核对后重新保存任务")
+var errReviewTask = errors.New("此任务原先会自动读取外部数据，请核对任务说明和引用资源后重新保存")
 
 func (s *workspaceStore) prepare(ctx context.Context, t taskDefinition, out *claim) error {
+	if t.Approval == "" {
+		return errReviewTask
+	}
 	doc, err := readTaskDocument(t.Workspace)
 	if err != nil {
 		return err
@@ -215,26 +217,7 @@ func (s *workspaceStore) prepare(ctx context.Context, t taskDefinition, out *cla
 		return err
 	}
 	out.Text = doc.Text
-	out.Resources = []resource{}
-	out.Data = []string{}
-	for _, r := range refs {
-		if t.Fetch && r.Endpoint != "" {
-			data, err := s.readSource(ctx, r.ID, r.Revision)
-			if err != nil {
-				return fmt.Errorf("%s · %w", r.Name, err)
-			}
-			size += len(data)
-			if size > 512<<10 {
-				return errors.New("数据源返回内容过长，请缩小范围")
-			}
-			out.Data = append(out.Data, r.Name+"\n"+data)
-		}
-		r.Credential = ""
-		out.Resources = append(out.Resources, r)
-	}
-	if t.Fetch && len(out.Data) == 0 {
-		return errors.New("没有已授权的只读数据源")
-	}
+	out.Resources = refs
 	snapshot, err := json.Marshal(struct {
 		Text      string         `json:"text"`
 		Resources []resource     `json:"resources"`
@@ -243,7 +226,7 @@ func (s *workspaceStore) prepare(ctx context.Context, t taskDefinition, out *cla
 	if err != nil {
 		return err
 	}
-	return changed(s.db.Exec("UPDATE task_runs SET snapshot=? WHERE id=? AND status='running'", string(snapshot), out.Run.ID))
+	return changed(s.db.ExecContext(ctx, "UPDATE task_runs SET snapshot=? WHERE id=? AND status='running'", string(snapshot), out.Run.ID))
 }
 
 type runProgress struct {

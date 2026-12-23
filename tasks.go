@@ -49,7 +49,6 @@ type taskDefinition struct {
 	Refs       []string `json:"refs"`
 	History    string   `json:"history"`
 	Paths      []string `json:"paths"`
-	Fetch      bool     `json:"fetch"`
 	Structured bool     `json:"structured"`
 	Notify     string   `json:"notify"`
 }
@@ -83,10 +82,9 @@ func updateTask(tx *sql.Tx, t taskDefinition) error {
 }
 func digest(data []byte) string { return fmt.Sprintf("%x", sha256.Sum256(data)) }
 
-// The confirmation covers the transitive set of access targets. Reordering,
-// renaming or editing explanatory text does not change permission grants.
+// Check the fields of all referenced resources, including nested references.
 func taskInputs(q queryOne, t taskDefinition) ([]resource, string, error) {
-	var all []resource
+	all := []resource{}
 	visited := map[string]bool{}
 	var visit func(string) error
 	visit = func(id string) error {
@@ -114,7 +112,8 @@ func taskInputs(q queryOne, t taskDefinition) ([]resource, string, error) {
 	}
 	h := sha256.New()
 	for _, r := range all {
-		json.NewEncoder(h).Encode([]any{r.ID, r.Environment, r.Fields, r.Endpoint, r.Credential})
+		// Preserve the v5 signature of ordinary resources so existing schedules keep running.
+		json.NewEncoder(h).Encode([]any{r.ID, r.Environment, r.Fields, "", ""})
 	}
 	return all, fmt.Sprintf("%x", h.Sum(nil)), nil
 }
@@ -415,6 +414,9 @@ func (b *Board) ManageTask(id, revision, action string) error {
 		case "cancel":
 			t.Plan = schedule{}
 		case "resume":
+			if t.Approval == "" {
+				return errReviewTask
+			}
 			t.Plan.Paused = false
 			loc, err := workspaceLocation(tx)
 			if err != nil {

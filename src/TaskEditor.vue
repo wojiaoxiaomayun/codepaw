@@ -99,7 +99,6 @@ const context = computed(() => {
     return { text: '', entries: [], error: message(e) }
   }
 })
-const endpoints = computed(() => context.value.entries.filter((r) => r.endpoint))
 const production = computed(() =>
   context.value.entries.filter((r) =>
     /生产|\bprod(?:uction)?\b/i.test([r.environment, ...r.fields.map((f) => f.value)].join(' ')),
@@ -119,7 +118,6 @@ if (props.duplicate) {
     name: form.value.name + ' 副本',
     session: 'new',
     target: '',
-    fetch: false,
   })
   enabled.value = false
 }
@@ -258,7 +256,6 @@ async function save(start = false) {
       plan: enabled.value ? t.plan : newPlan(),
       target: t.session === 'target' ? t.target : '',
       paths: t.history && scope.value === 'selected' ? t.paths : [],
-      fetch: !!endpoints.value.length && t.fetch,
     }
     await writeStore('SaveTask', task, text.value, hash.value)
     emit('saved', task.id, start)
@@ -283,6 +280,9 @@ async function save(start = false) {
     <form @submit.prevent="save()">
       <div class="scroll lib-form editor-body">
         <label>任务名称<input autofocus v-model="form.name" required placeholder="输入任务名称" /></label>
+        <p v-if="original?.approval === ''" class="lib-error">
+          此任务原先会自动读取外部数据。请核对任务说明和引用资源，保存后再执行。
+        </p>
         <p v-if="external" class="lib-error">已载入目录中的 TASK.md。请先核对内容，保存后使用当前版本。</p>
         <div v-if="conflicting">
           <b>磁盘中的 TASK.md</b>
@@ -330,15 +330,6 @@ async function save(start = false) {
           <summary>预览引用内容 · {{ context.text.length }} 字符</summary>
           <pre class="lib-preview">{{ context.text }}</pre>
         </details>
-        <div v-if="endpoints.length">
-          <label class="inline"
-            ><input type="checkbox" v-model="form.fetch" />允许任务执行时读取以下 HTTPS GET 数据并发送给
-            Codex</label
-          >
-          <p class="lib-muted" v-for="r in endpoints" :key="r.id">
-            {{ r.name }} · {{ r.endpoint }} {{ r.credential ? ' · 已绑定凭据' : '' }}
-          </p>
-        </div>
         <div class="lib-form extra-input" v-if="form.history">
           <div class="row">
             <MessagesSquare :size="16" />会话记录

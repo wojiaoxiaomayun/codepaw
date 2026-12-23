@@ -36,6 +36,7 @@ var schema = []string{
 	// Back up existing workspaces before replacing per-task zones. The first
 	// WebView supplies the system IANA name before the scheduler starts.
 	`INSERT OR IGNORE INTO state VALUES ('timeZone','');`,
+	retireResourceSources,
 }
 
 // Queries below are compiled into the application. No SQL or table name is

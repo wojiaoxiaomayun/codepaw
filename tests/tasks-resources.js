@@ -12,9 +12,7 @@
       kind: '提示词',
       fields: [],
       parent: '',
-      credential: '',
       environment: '',
-      endpoint: '',
       favorite: false,
       tags: '',
       refs: [],
@@ -136,7 +134,7 @@
             output: 'outputs\\new',
           })
           version++
-          return structuredClone({ run, zone: timeZone, text: '整理报告', resources, data: [] })
+          return structuredClone({ run, zone: timeZone, text: '整理报告', resources })
         }
         if (name === 'Board.RecordTask') {
           const r = Object.assign(runs[0], body)

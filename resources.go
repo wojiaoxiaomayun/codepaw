@@ -1,27 +1,44 @@
 package main
 
 import (
-	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"fmt"
-	"io"
-	"net/http"
-	"net/url"
 	"strings"
-	"time"
-	"unicode/utf8"
 
 	"github.com/google/uuid"
 )
 
 // A folder is a node in the same hierarchy as a document. Stable IDs keep
-// references independent of display names. Only metadata goes to WebView.
+// references independent of display names.
 const resourceSchema = `
 CREATE TABLE resources(id TEXT PRIMARY KEY,revision TEXT NOT NULL,parent TEXT REFERENCES resources(id),body TEXT NOT NULL CHECK(json_valid(body)));
 CREATE TABLE resource_relations(source TEXT NOT NULL REFERENCES resources ON DELETE CASCADE, target TEXT NOT NULL REFERENCES resources, PRIMARY KEY(source,target));
 CREATE TABLE credentials(id TEXT PRIMARY KEY, endpoint TEXT NOT NULL, protected BLOB NOT NULL);
+`
+
+// v6. The URL was already in the text of a resource. Retain it as an editable
+// field, never the protected value or its binding. Historical runs stay intact.
+const retireResourceSources = `
+UPDATE resources SET body=json_set(body,'$.fields',json('[]'))
+WHERE body->>'endpoint'<>'' AND body->>'fields' IS NULL;
+UPDATE resources SET body=json_insert(body, '$.fields[#]', json_object(
+    'name', CASE WHEN EXISTS (SELECT 1 FROM json_each(resources.body,'$.fields') f
+                               WHERE f.value->>'name'='地址') THEN '原地址' ELSE '地址' END,
+    'value',body->>'endpoint'))
+WHERE body->>'endpoint'<>''
+  AND NOT EXISTS (SELECT 1 FROM json_each(resources.body,'$.fields') f
+                  WHERE f.value->>'value'=resources.body->>'endpoint');
+UPDATE resources SET body=json_remove(body,'$.endpoint','$.credential')
+WHERE json_type(body,'$.endpoint') IS NOT NULL OR json_type(body,'$.credential') IS NOT NULL;
+
+-- An empty approval blocks manual starts, retries and resume until SaveTask
+-- confirms the new inputs. Do not turn manual tasks into paused schedules.
+UPDATE tasks SET next=0,body=json_set(body,'$.next',0,'$.plan.paused',json('true'))
+WHERE body->>'fetch'=1 AND json_extract(body,'$.plan.kind')<>'';
+UPDATE tasks SET body=json_set(body,'$.approval','') WHERE body->>'fetch'=1;
+UPDATE tasks SET body=json_remove(body,'$.fetch') WHERE json_type(body,'$.fetch') IS NOT NULL;
+DROP TABLE IF EXISTS credentials;
 `
 
 func init() { snapshotQueries["resources"] = "SELECT body FROM resources ORDER BY rowid" }
@@ -42,19 +59,9 @@ type resource struct {
 	Refs        []string        `json:"refs"`
 	Tags        string          `json:"tags"`
 	Favorite    bool            `json:"favorite"`
-	Endpoint    string          `json:"endpoint"`
-	Credential  string          `json:"credential"`
 }
 
-func validateEndpoint(addr string) error {
-	u, e := url.Parse(addr)
-	if e != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.Fragment != "" || u.RawQuery != "" {
-		return errors.New("请输入固定 HTTPS 地址，不含账号、查询参数或片段")
-	}
-	return nil
-}
-
-func (b *Board) SaveResource(item resource, secret string) error {
+func (b *Board) SaveResource(item resource) error {
 	s, err := b.library()
 	if err != nil {
 		return err
@@ -72,22 +79,6 @@ func (b *Board) SaveResource(item resource, secret string) error {
 	if item.Name == "" || item.ID == "" || len(item.Text) > 500000 {
 		return errors.New("请填写资源名称，正文不能超过 500 KB")
 	}
-	if item.Endpoint != "" {
-		if err = validateEndpoint(item.Endpoint); err != nil {
-			return err
-		}
-	}
-	var encrypted []byte
-	if secret != "" {
-		if item.Endpoint == "" || strings.ContainsAny(secret, "\r\n") {
-			return errors.New("凭据需要绑定一个固定 HTTPS 地址")
-		}
-		encrypted, err = protectCredential([]byte(secret), false)
-		if err != nil {
-			return errors.New("无法保护凭据")
-		}
-		item.Credential = uuid.NewString()
-	}
 	return s.write(func(tx *sql.Tx) error {
 		prev := item.Revision
 		item.Revision = uuid.NewString()
@@ -101,7 +92,7 @@ func (b *Board) SaveResource(item resource, secret string) error {
 				return errors.New("分组类型不能更改")
 			}
 		}
-		if item.Kind == "分组" && (len(item.Refs) > 0 || item.Endpoint != "") {
+		if item.Kind == "分组" && len(item.Refs) > 0 {
 			return errors.New("分组只能用于组织资源")
 		}
 		if item.Parent != "" {
@@ -112,17 +103,6 @@ func (b *Board) SaveResource(item resource, secret string) error {
 			}
 			if n != 1 || item.Parent == item.ID {
 				return errors.New("分组不存在或产生了循环")
-			}
-		}
-		if secret != "" {
-			if _, err := tx.Exec("INSERT INTO credentials VALUES(?,?,?)", item.Credential, item.Endpoint, encrypted); err != nil {
-				return err
-			}
-		} else if item.Credential != "" {
-			// Explicitly reusing another binding is only valid for the same URL.
-			var endpoint string
-			if tx.QueryRow("SELECT endpoint FROM credentials WHERE id=?", item.Credential).Scan(&endpoint) != nil || endpoint != item.Endpoint {
-				return errors.New("访问地址已变化，请重新绑定凭据")
 			}
 		}
 		raw, err := json.Marshal(item)
@@ -156,12 +136,8 @@ func (b *Board) SaveResource(item resource, secret string) error {
 				return err
 			}
 		}
-		return dropUnboundCredentials(tx)
+		return nil
 	})
-}
-func dropUnboundCredentials(tx *sql.Tx) error {
-	_, err := tx.Exec("DELETE FROM credentials WHERE NOT EXISTS (SELECT 1 FROM resources WHERE body->>'credential'=credentials.id)")
-	return err
 }
 
 func (b *Board) DeleteResource(id, revision string) error {
@@ -184,60 +160,6 @@ func (b *Board) DeleteResource(id, revision string) error {
 		if err = changed(result, nil); err != nil {
 			return err
 		}
-		return dropUnboundCredentials(tx)
+		return nil
 	})
-}
-
-// A fixed, explicitly bound, read-only source. No direct credential getter,
-// arbitrary URL override, redirects or shell interpolation.
-func (s *workspaceStore) readSource(ctx context.Context, id, revision string) (string, error) {
-	var endpoint, credential string
-	var sealed []byte
-	err := s.db.QueryRow(`SELECT body->>'endpoint',body->>'credential',protected
-		FROM resources r LEFT JOIN credentials c
-		ON c.id=r.body->>'credential' AND c.endpoint=r.body->>'endpoint'
-		WHERE r.id=? AND revision=?`, id, revision).Scan(&endpoint, &credential, &sealed)
-	if err != nil {
-		return "", errConflict
-	}
-	if credential != "" && len(sealed) == 0 {
-		return "", errors.New("本机凭据缺失，请重新绑定")
-	}
-	if err = validateEndpoint(endpoint); err != nil {
-		return "", err
-	}
-	req, err := http.NewRequestWithContext(ctx, "GET", endpoint, nil)
-	if err != nil {
-		return "", err
-	}
-	var key []byte
-	if len(sealed) > 0 {
-		key, err = protectCredential(sealed, true)
-		if err != nil {
-			return "", errors.New("本机凭据不可用，请重新配置")
-		}
-		req.Header.Set("Authorization", string(key))
-	}
-	client := http.Client{Timeout: 25 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	res, err := client.Do(req)
-	if err != nil {
-		return "", errors.New("读取只读数据源失败，请检查连接和授权")
-	}
-	defer res.Body.Close()
-	if res.StatusCode != 200 {
-		return "", fmt.Errorf("只读数据源返回 HTTP %d", res.StatusCode)
-	}
-	const limit = 128 << 10
-	p, err := io.ReadAll(io.LimitReader(res.Body, limit+1))
-	if err != nil || len(p) > limit || !utf8.Valid(p) || strings.TrimSpace(string(p)) == "" {
-		return "", errors.New("数据为空、非文本或超出 128 KiB，请缩小数据范围")
-	}
-	text := string(p)
-	if len(key) > 0 {
-		parts := strings.Fields(string(key))
-		if len(parts) == 0 || strings.Contains(text, parts[len(parts)-1]) {
-			return "", errors.New("响应包含凭据，已拦截")
-		}
-	}
-	return text, nil
 }

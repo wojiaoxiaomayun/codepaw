@@ -13,8 +13,6 @@ export type Resource = {
   favorite: boolean
   fields: { name: string; value: string }[]
   refs: string[]
-  endpoint: string
-  credential: string
 }
 
 export const resources = computed(() => collection<Resource>('resources'))
@@ -40,7 +38,7 @@ export function label(r: Resource) {
     .join(' · ')
 }
 export function matches(r: Resource, q: string) {
-  return [r.name, r.tags, r.text, label(r), r.endpoint, ...r.fields.map((f) => f.name + ' ' + f.value)]
+  return [r.name, r.tags, r.text, label(r), ...r.fields.map((f) => f.name + ' ' + f.value)]
     .join(' ')
     .toLowerCase()
     .includes(q.trim().toLowerCase())
@@ -57,8 +55,6 @@ export function blankResource(parent = '', kind = '资源'): Resource {
     refs: [],
     tags: '',
     favorite: false,
-    endpoint: '',
-    credential: '',
   }
 }
 
@@ -66,7 +62,6 @@ export function resourceText(r: Resource) {
   const lines = [
     r.environment ? '环境 · ' + r.environment : '',
     ...r.fields.filter((f) => f.name.trim()).map((f) => f.name + ' = ' + f.value),
-    r.endpoint,
     r.text,
   ].filter(Boolean)
   return '## ' + (r.name || '未命名资源') + '\n' + lines.join('\n')

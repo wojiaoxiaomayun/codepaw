@@ -17,7 +17,6 @@ import {
   Link2,
   X,
   Eye,
-  ShieldCheck,
   Clock3,
 } from 'lucide-vue-next'
 import { message, toast } from './board'
@@ -45,7 +44,6 @@ const editor = ref<HTMLDialogElement>()
 const draft = ref<Resource>(blankResource())
 const saving = ref(false)
 const problem = ref('')
-const secret = ref('')
 const confirmDelete = ref('')
 const markdown = createMarkdown()
 markdown.disable('image')
@@ -125,10 +123,6 @@ function openReference(id: string) {
   changeGroup('')
   select(id)
 }
-function clearEditor() {
-  secret.value = ''
-  editorActive.value = false
-}
 const showContext = ref(false)
 const context = computed(() => {
   const r = editorActive.value ? draft.value : item.value
@@ -151,18 +145,9 @@ const groupChoices = computed(() => [
       icon: Folder,
     })),
 ])
-const credentialChoices = computed(() => {
-  const choices = new Map<string, string>()
-  for (const r of resourceDocs.value) {
-    if (r.endpoint === draft.value.endpoint && r.credential && !choices.has(r.credential))
-      choices.set(r.credential, '沿用 ' + r.name + ' 的凭据')
-  }
-  return [{ value: '', label: '无绑定' }, ...Array.from(choices, ([value, label]) => ({ value, label }))]
-})
 function edit(r?: Resource, kind = '资源', duplicate = false) {
   const copy: Resource = r ? JSON.parse(JSON.stringify(r)) : blankResource(folder.value?.id, kind)
-  if (duplicate)
-    Object.assign(copy, { id: crypto.randomUUID(), revision: '', name: copy.name + ' 副本', credential: '' })
+  if (duplicate) Object.assign(copy, { id: crypto.randomUUID(), revision: '', name: copy.name + ' 副本' })
   if (pickedText.value) {
     copy.text = pickedText.value
     copy.name = copy.text
@@ -172,7 +157,6 @@ function edit(r?: Resource, kind = '资源', duplicate = false) {
     pickedText.value = ''
   }
   draft.value = copy
-  secret.value = ''
   problem.value = ''
   editorActive.value = true
   nextTick(() => editor.value?.showModal())
@@ -194,12 +178,11 @@ const suspicious = computed(() =>
 )
 async function save() {
   const r = draft.value
-  if (saving.value || !r.name.trim()) return
+  if (saving.value || !r.name.trim() || suspicious.value) return
   saving.value = true
   try {
     expandResources([r.id], r)
-    if (suspicious.value) throw Error('检测到可能的密钥，请移出正文和普通字段，改用下方凭据绑定。')
-    await writeStore('SaveResource', r, secret.value)
+    await writeStore('SaveResource', r)
     editor.value?.close()
     changeGroup(r.kind === '分组' ? r.id : r.parent)
     if (r.kind !== '分组') select(r.id)
@@ -207,7 +190,6 @@ async function save() {
     problem.value = message(e)
   } finally {
     saving.value = false
-    secret.value = ''
   }
 }
 async function remove(r: Resource) {
@@ -225,7 +207,7 @@ async function remove(r: Resource) {
 }
 async function favorite(r: Resource) {
   try {
-    await writeStore('SaveResource', { ...r, favorite: !r.favorite }, '')
+    await writeStore('SaveResource', { ...r, favorite: !r.favorite })
   } catch (e) {
     toast(message(e))
   }
@@ -234,7 +216,7 @@ async function move(e: DragEvent, parent: string) {
   const r = byId(e.dataTransfer?.getData('application/codepaw-resource') || '')
   if (!r || r.parent === parent) return
   try {
-    await writeStore('SaveResource', { ...r, parent }, '')
+    await writeStore('SaveResource', { ...r, parent })
   } catch (e) {
     toast(message(e))
   }
@@ -376,7 +358,7 @@ if (pickedText.value) edit()
           </button>
         </div>
         <div v-if="showContext" class="context-view">
-          <div class="row"><ShieldCheck :size="17" />{{ context.length }} 字符 · 不含凭据</div>
+          <div class="row"><Eye :size="17" />{{ context.length }} 字符</div>
           <pre class="lib-preview">{{ context }}</pre>
         </div>
         <div v-else class="resource-content">
@@ -389,14 +371,6 @@ if (pickedText.value) edit()
                 <dd>{{ field.value || '—' }}</dd>
               </div>
             </dl>
-          </section>
-          <section v-if="item.endpoint">
-            <h2 class="row">
-              外部来源<span class="row credential"
-                ><ShieldCheck :size="16" />{{ item.credential ? '已绑定凭据' : '只读' }}</span
-              >
-            </h2>
-            <p>{{ item.endpoint }}</p>
           </section>
           <section v-if="item.refs.length">
             <h2>关联资源</h2>
@@ -426,7 +400,7 @@ if (pickedText.value) edit()
       class="lib-dialog lib-editor resource-editor"
       :class="{ 'folder-editor': draft.kind === '分组' }"
       aria-labelledby="resource-editor-title"
-      @close="clearEditor"
+      @close="editorActive = false"
       @cancel.prevent="!saving && editor?.close()"
     >
       <div class="row editor-head">
@@ -494,40 +468,6 @@ if (pickedText.value) edit()
             <div class="settings-list">
               <details class="advanced" @toggle="revealSection">
                 <summary class="setting">
-                  <Link2 :size="17" />外部来源<span class="lib-muted" v-if="draft.endpoint">已配置</span
-                  ><ChevronRight class="ml" :size="18" />
-                </summary>
-                <div class="lib-form setting-fields">
-                  <label
-                    >固定 HTTPS GET 地址<input
-                      v-model.trim="draft.endpoint"
-                      placeholder="https://example.com/data"
-                      @input="draft.credential = ''"
-                  /></label>
-                  <div v-if="draft.endpoint && credentialChoices.length > 1" class="lib-label">
-                    授权凭据
-                    <ChoiceMenu
-                      kind="field"
-                      label="授权凭据"
-                      :options="credentialChoices"
-                      :value="draft.credential"
-                      @change="draft.credential = $event"
-                    />
-                  </div>
-                  <label v-if="draft.endpoint"
-                    >新 Authorization 值<input
-                      type="password"
-                      v-model.trim="secret"
-                      autocomplete="new-password"
-                      placeholder="留空保留所选绑定"
-                  /></label>
-                  <small
-                    >凭据由 Windows 在本机保护，仅供绑定的地址使用。引用资源时不会自动读取远程数据。</small
-                  >
-                </div>
-              </details>
-              <details class="advanced" @toggle="revealSection">
-                <summary class="setting">
                   <Eye :size="17" />AI 上下文预览<span class="lib-muted">{{ context.length }} 字符</span
                   ><ChevronRight class="ml" :size="18" />
                 </summary>
@@ -538,11 +478,11 @@ if (pickedText.value) edit()
         </div>
         <div class="footbar">
           <div v-if="problem || suspicious" class="lib-error scroll" role="alert">
-            {{ problem || '请将密钥移到凭据管理中' }}
+            {{ suspicious ? '检测到疑似密码或密钥，请从正文和自定义字段中移除后再保存。' : problem }}
           </div>
           <div class="row">
             <button type="button" class="plain ml" :disabled="saving" @click="editor?.close()">取消</button>
-            <button class="primary" :disabled="saving || !draft.name.trim()">保存</button>
+            <button class="primary" :disabled="saving || !draft.name.trim() || suspicious">保存</button>
           </div>
         </div>
       </form>
@@ -707,7 +647,6 @@ if (pickedText.value) edit()
 }
 .resource-fields dt,
 .ref-list,
-.credential,
 .context-view .row {
   font-weight: 400;
   color: var(--muted);

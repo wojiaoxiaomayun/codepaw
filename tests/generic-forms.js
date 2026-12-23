@@ -52,6 +52,8 @@
           case 'Board.SchedulePreview':
             return [Date.now() + 3600000]
           case 'Board.SaveResource':
+            if (args.length !== 1 || 'credential' in name || 'endpoint' in name)
+              throw Error('retired external source fields in save')
             if (name.revision)
               records.resources[records.resources.findIndex((r) => r.id === name.id)] = {
                 ...name,
@@ -84,7 +86,6 @@
               run: Object.assign(records.runs[0], { output: 'outputs\\files', status: 'running' }),
               text: window.saves[0].text,
               resources: [records.resources[1]],
-              data: [],
             }
           case 'Board.RecordTask':
             version++
@@ -154,6 +155,14 @@
   await button('新建资源', page).first().click()
   await noNative()
   const form = await modal.innerText()
+  const noSources = async (el) => {
+    check(
+      !/外部来源|HTTPS GET|Authorization|绑定凭据|凭据管理/.test(await el.textContent()),
+      'retired source controls',
+    )
+    check(!(await el.locator('input[type="password"]').count()), 'credential input found')
+  }
+  await noSources(modal)
   check(!/ES |环境|服务器|类型模板|索引模式/.test(form), 'scenario preset on generic resource')
   await page.screenshot({ path: 'build/resource-create.png', animations: 'disabled' })
   await modal.getByLabel('名称').fill('命名约定')
@@ -173,7 +182,14 @@
   await tag.press(',')
   await tag.press('Backspace')
   check((await modal.locator('.tag-pill').count()) === 3, 'tag removal failed')
+  await modal.getByLabel(/正文/).fill('token: sample-value')
+  await modal
+    .getByRole('alert')
+    .filter({ hasText: /移除后再保存/ })
+    .waitFor()
+  check(await button('保存').isDisabled(), 'secret allowed in plain text')
   await modal.getByLabel(/正文/).fill('按主题建立子目录')
+  await modal.getByRole('alert').waitFor({ state: 'hidden' })
   await button('添加字段').click()
   await modal.getByPlaceholder('字段名').fill('分隔符')
   await modal.getByPlaceholder('字段值').fill('-')
@@ -185,6 +201,7 @@
   await button('保存').click()
   await page.locator('.detail h1').filter({ hasText: '命名约定' }).waitFor()
   const detail = page.locator('.resources-page .detail')
+  await noSources(detail)
   check((await detail.locator('.tag-pill').count()) === 3, 'missing tag chips in detail')
   check((await page.locator('.doc-row .tag-pill').count()) === 2, 'missing tag chips in index')
   await page.screenshot({ path: 'build/resource-detail.png', animations: 'disabled' })
@@ -205,13 +222,18 @@
   check(await detail.evaluate((el) => el.scrollWidth <= el.clientWidth), 'narrow detail clipped')
   await page.screenshot({ path: 'build/resource-compact.png', animations: 'disabled' })
   await page.getByTitle('编辑资源').click()
-  await modal.getByText('外部来源', { exact: true }).click()
-  await modal.getByLabel('固定 HTTPS GET 地址').fill('https://example.com/data')
+  await noSources(modal)
+  await modal.getByPlaceholder('字段名').fill('地址')
+  await modal.getByPlaceholder('字段值').fill('https://example.com/data')
   await modal.getByText(/AI 上下文预览/).click()
   await modal
     .locator('pre')
     .getByText(/按主题建立子目录/)
     .waitFor()
+  check(
+    (await modal.locator('pre').innerText()).includes('地址 = https://example.com/data'),
+    'URL missing from plain field preview',
+  )
   await page.screenshot({ path: 'build/resource-editor-compact.png', animations: 'disabled' })
   check(
     await modal.locator('.editor-body').evaluate((el) => el.scrollWidth <= el.clientWidth),
@@ -262,6 +284,7 @@
   await page.getByRole('combobox').fill('写作资料')
   await page.keyboard.press('Enter')
   await modal.getByTitle('移除引用').waitFor()
+  await noSources(modal)
   await page.screenshot({ path: 'build/generic-task.png' })
   await button('保存并运行').click()
   await page.waitForFunction(() => !!window.sent)
@@ -338,7 +361,11 @@
     [simple, advanced].every((task) => !('zone' in task) && !('zone' in task.plan)),
     'task saved a private zone',
   )
-  check(!simple.history && !simple.structured && !simple.fetch && !simple.plan.kind, 'non-generic defaults')
+  check(!simple.history && !simple.structured && !simple.plan.kind, 'non-generic defaults')
+  check(
+    [simple, advanced].every((t) => !('fetch' in t)),
+    'retired fetch flag in task',
+  )
   check(
     advanced.history === '12d' &&
       advanced.paths.length === 1 &&

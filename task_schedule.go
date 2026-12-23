@@ -209,6 +209,9 @@ func (b *Board) QueueTask(id, retry string) (string, error) {
 		if err != nil {
 			return err
 		}
+		if task.Approval == "" {
+			return errReviewTask
+		}
 		if busyTask(tx, id) {
 			return errors.New("该任务已在排队或执行中")
 		}

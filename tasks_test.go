@@ -263,8 +263,8 @@ func TestTaskMemory(t *testing.T) {
 
 func TestTaskInputsChanged(t *testing.T) {
 	b := testBoard(t, t.TempDir())
-	r := resource{ID: "r", Kind: "API", Name: "日报", Endpoint: "https://example.test/a"}
-	mustOK(t, b.SaveResource(r, ""))
+	r := resource{ID: "r", Name: "写作规范", Fields: []resourceField{{Name: "语言", Value: "中文"}}}
+	mustOK(t, b.SaveResource(r))
 	d := testTask(t, b)
 	d.Plan = schedule{Kind: "daily", Time: "13:00"}
 	d.Refs = []string{"r"}
@@ -275,17 +275,17 @@ func TestTaskInputsChanged(t *testing.T) {
 	if b.DeleteResource(r.ID, r.Revision) == nil {
 		t.Fatal("deleted required resource")
 	}
-	r.Endpoint = "https://example.test/b"
-	mustOK(t, b.SaveResource(r, ""))
+	r.Fields[0].Value = "英文"
+	mustOK(t, b.SaveResource(r))
 	id, err := b.QueueTask(d.ID, "")
 	mustOK(t, err)
 	if _, e := b.ClaimTask(t.Context(), id, d.Revision); e == nil {
-		t.Fatal("source swap ran")
+		t.Fatal("changed field was not checked")
 	}
 	d, err = getTask(b.store.db, d.ID)
 	mustOK(t, err)
 	if !d.Plan.Paused {
-		t.Fatal("unconfirmed access")
+		t.Fatal("unconfirmed task inputs")
 	}
 	mustOK(t, os.WriteFile(filepath.Join(d.Workspace, "TASK.md"), []byte("outside"), 0600))
 	if b.SaveTask(d, "replace", d.Hash) == nil {
