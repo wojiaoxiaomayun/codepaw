@@ -865,6 +865,20 @@ main:has(.terminal-panel.expanded) .workspace {
     gap: 8px;
   }
 }
+@container toolbar (max-width: 745px) {
+  .topbar .actions:has(.ports-trigger) .segments span {
+    display: none;
+  }
+}
+@container toolbar (max-width: 520px) {
+  .topbar:has(.ports-trigger) > .count,
+  .topbar:has(.ports-trigger) > h2:has(+ .group-chip) {
+    display: none;
+  }
+  .topbar .actions:has(.ports-trigger) {
+    gap: 6px;
+  }
+}
 @media (max-height: 730px) {
   .pane-head {
     height: 46px;

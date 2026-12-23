@@ -57,6 +57,7 @@ type Board struct {
 	undo          undoJournal
 	tray          boardTray
 	terminals     terminalPool
+	ports         portTracker
 	updater       appUpdater
 	editorMu      sync.Mutex
 	pickedEditors map[string]bool
@@ -141,6 +142,11 @@ func (b *Board) Connect(mode, address string) error {
 	})
 	if err != nil {
 		return fmt.Errorf("无法启动 Codex: %w", err)
+	}
+	// Attach the initialized server before accepting turns. Proxy probes and
+	// the user's interactive terminals are launched independently.
+	if err := b.ports.attach(cmd.Process); err != nil {
+		log.Printf("无法跟踪 Codex 端口: %v", err)
 	}
 	b.rpc = c
 	return nil
@@ -507,6 +513,7 @@ func main() {
 	if c := board.current(); c != nil {
 		c.stop()
 	}
+	board.ports.close()
 }
 
 func (b *Board) workload() (int, int) {

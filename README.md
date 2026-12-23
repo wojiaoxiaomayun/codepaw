@@ -40,6 +40,15 @@ Ctrl + N 新建，Ctrl + K 查历史，Ctrl + B 折叠侧栏。
 
 拖动左侧栏右边缘可调整宽度，松开后会在本机记住。双击分隔线恢复默认宽度。也可以按 Tab 聚焦分隔线，用左右方向键调节，Home 和 End 可直接调到最窄或最宽。
 
+## Codex 端口
+
+在 Windows 上，当前 CodePaw 实例的 Codex 启动服务后，顶部工具栏右侧会显示「端口」和监听数量。所有会话共用这个入口，没有端口时自动隐藏。窗口可见时每 4 秒刷新，切回窗口或展开列表时也会刷新。
+
+- 点击地址复制 HTTP 链接，点击右侧箭头用默认浏览器打开。列表按进程分组，悬停在进程名上可查看可执行文件路径。
+- 点击「停止」并确认后，会强制结束该进程，关闭它监听的所有端口。进程或监听地址发生变化时需要重新确认。
+- 只跟踪本次运行中能确认归属的 TCP 监听端口。内置终端里手动启动的程序、其他实例和上次运行遗留的服务都不在列表中。由 WSL、Docker 或独立进程代为启动的服务可能无法识别。
+- 即使 Codex 的命令已经结束，仍在运行的子进程也可继续管理。退出 CodePaw 不会通过此功能自动停止服务。
+
 ## 系统托盘
 
 - 默认点主窗口右上角的 × 会收起到 Windows 托盘。运行中的任务和已启动的待办队列会继续执行。鼠标停在图标上可查看运行、待处理和排队数量。
@@ -248,6 +257,7 @@ git push origin "v$version"
 $env:CODEPAW_CHECK_LOCAL = "1"
 $env:CODEPAW_CHECK_QUOTA = "1"
 $env:CODEPAW_CHECK_STREAM = "1"
+$env:CODEPAW_CHECK_PORTS = "1"  # 使用本机 Codex 和临时配置启动、识别并停止回环地址上的测试服务
 go test -trimpath -count=1 -v ./...
 go vet ./...
 ```
@@ -261,6 +271,9 @@ playwright-cli -s=cbtest close
 playwright-cli -s=cbmotion open about:blank
 playwright-cli -s=cbmotion run-code --filename=tests/motion.js
 playwright-cli -s=cbmotion close
+playwright-cli -s=cbports open about:blank
+playwright-cli -s=cbports run-code --filename=tests/ports.js
+playwright-cli -s=cbports close
 playwright-cli -s=cbterminalai open about:blank
 playwright-cli -s=cbterminalai run-code --filename=tests/terminal-ai.js
 playwright-cli -s=cbterminalai close

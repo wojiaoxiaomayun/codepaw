@@ -65,6 +65,7 @@ import { emptyDraft, hasDraft, preview, reading } from './draft'
 import SessionOptions from './SessionOptions.vue'
 import Settings from './Settings.vue'
 import Quota from './Quota.vue'
+import PortServices from './PortServices.vue'
 import { accents, savedSettings, type Preferences } from './defaults'
 import { useThemeIcons } from './icons'
 import { appVersion, updateHint, useAutoUpdate } from './updates'
@@ -76,7 +77,8 @@ import { ungrouped } from './groups'
 const sidebar = ref<InstanceType<typeof Projects>>()
 const terminalPanel = ref<InstanceType<typeof TerminalPanel>>()
 const titles = { all: '会话面板', todos: 'Todos', git: 'Git', history: '历史会话' }
-const customButtons = window.mygo?.platform === 'win32' && !!window.mygo.window
+const windows = window.mygo?.platform === 'win32'
+const customButtons = windows && !!window.mygo?.window
 if (customButtons) {
   const counts = computed(() => {
     let running = 0,
@@ -372,6 +374,7 @@ onUnmounted(() => window.removeEventListener('keydown', key))
               </button>
             </div>
           </template>
+          <PortServices v-if="windows" />
           <button class="icon" :title="light ? '深色主题' : '浅色主题'" @click="light = !light">
             <Moon v-if="light" /><Sun v-else />
           </button>
