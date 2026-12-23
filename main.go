@@ -472,32 +472,25 @@ func main() {
 		w.Page().OnWillNavigate(func(e *mygo.NavigateEvent) { e.PreventDefault() })
 		w.Page().OnContextMenu(func(e *mygo.ContextMenuEvent) { e.PreventDefault() })
 		mygo.App.OnSecondInstance(func([]string, string) { showBoard(w) })
+		mygo.App.OnQuitCanceled(func() { board.updater.restarting.Store(false) })
 		mygo.App.OnNotificationClick(func(id string) {
 			showBoard(w)
 			line, _ := json.Marshal(object{"method": "codepaw/notification", "params": object{"key": id}})
 			_ = updates.Broadcast(string(line))
 		})
 		w.OnClose(func(e *mygo.CloseEvent) {
-			if board.tray.shouldHide() {
+			if !e.Quitting && board.tray.shouldHide() {
 				e.PreventDefault()
 				w.Hide()
 				return
 			}
-			busy, terminals := board.workload()
-			if busy > 0 || terminals > 0 {
+			if !board.confirmClose(func(options mygo.MessageOptions) bool {
 				showBoard(w)
-				detail := "退出会中断正在执行的任务，排队的待办将在下次打开时暂停。"
-				if terminals > 0 {
-					detail += fmt.Sprintf("还会关闭 %d 个终端及其中的进程。", terminals)
-				}
-				resp, err := mygo.Dialog.Message(mygo.MessageOptions{
-					Parent: w, Title: displayName, Type: mygo.MessageWarning,
-					Message: "确认退出 " + displayName + "？", Detail: detail,
-					Buttons: []string{"留在面板", "退出应用"}, CancelButton: 0,
-				})
-				if err != nil || resp.Button != 1 {
-					e.PreventDefault()
-				}
+				options.Parent = w
+				resp, err := mygo.Dialog.Message(options)
+				return err == nil && resp.Button == 1
+			}) {
+				e.PreventDefault()
 			}
 		})
 	})
@@ -510,6 +503,30 @@ func main() {
 		c.stop()
 	}
 	board.ports.close()
+}
+
+func (b *Board) confirmClose(ask func(mygo.MessageOptions) bool) bool {
+	busy, terminals := b.workload()
+	if busy == 0 && terminals == 0 {
+		return true
+	}
+	message := "确认退出 " + displayName + "？"
+	buttons := []string{"留在面板", "退出应用"}
+	if b.updater.restarting.Load() {
+		message = "立即重启 " + displayName + " 以应用更新？"
+		buttons = []string{"稍后重启", "立即重启"}
+	}
+	var detail string
+	if busy > 0 {
+		detail = "正在执行的任务会中断，排队的待办将在下次打开时暂停。"
+	}
+	if terminals > 0 {
+		detail += fmt.Sprintf("将关闭 %d 个内置终端及其中的进程。", terminals)
+	}
+	return ask(mygo.MessageOptions{
+		Title: displayName, Type: mygo.MessageWarning, Message: message, Detail: detail,
+		Buttons: buttons, CancelButton: 0,
+	})
 }
 
 func (b *Board) workload() (int, int) {

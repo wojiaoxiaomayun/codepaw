@@ -88,7 +88,7 @@ async function test() {
       v-if="proxyBusy && (mode !== savedSettings.proxyMode || address !== savedSettings.proxyAddress)"
       class="hint"
     >
-      保存后将在当前任务和审批结束时自动切换。
+      保存后更新请求立即使用新配置，Codex 将在当前任务和审批结束时自动切换。
     </p>
     <div class="row connection-test">
       <button class="secondary test-proxy" :disabled="testing" @click="test">

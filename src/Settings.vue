@@ -159,7 +159,7 @@ async function save() {
       !changed
         ? '设置已保存'
         : proxyBusy.value
-          ? '已保存，任务和审批结束后自动切换代理'
+          ? '已保存，Codex 将在任务和审批结束后自动切换代理'
           : '已保存，正在重新连接 Codex',
     )
   } catch (e) {
@@ -345,7 +345,7 @@ async function save() {
         aria-labelledby="tab-proxy"
       >
         <h4>网络代理</h4>
-        <p class="scope">仅影响面板启动的 Codex。测试连接会使用当前填写的配置。</p>
+        <p class="scope">保存后用于 Codex 和应用更新。测试连接会使用当前填写的配置。</p>
         <ProxySettings ref="proxy" v-model:mode="draft.proxyMode" v-model:address="draft.proxyAddress" />
       </div>
 

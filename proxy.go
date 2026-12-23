@@ -139,6 +139,25 @@ func testProvider(ctx context.Context, c *client, p networkProxy) (connectionTes
 	return p.probeModels(ctx, base)
 }
 
+// Keep proxy selection local to the client. Redirects are evaluated again
+// with the same settings, including the loopback exception.
+func (p networkProxy) transport() *http.Transport {
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	switch {
+	case p.direct:
+		transport.Proxy = nil
+	case p.address != "":
+		transport.Proxy = func(req *http.Request) (*url.URL, error) {
+			host := req.URL.Hostname()
+			if strings.EqualFold(host, "localhost") || net.ParseIP(host).IsLoopback() {
+				return nil, nil
+			}
+			return url.Parse(p.address)
+		}
+	}
+	return transport
+}
+
 // API-key and custom providers may not implement account/rateLimits/read.
 // Probe only the configured service. Never forward API credentials, expose
 // response bodies, or follow redirects to a different destination.
@@ -152,21 +171,8 @@ func (p networkProxy) probeModels(ctx context.Context, base string) (connectionT
 	if err != nil {
 		return connectionTest{}, errors.New("无法创建模型服务连接测试")
 	}
-	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport := p.transport()
 	defer transport.CloseIdleConnections()
-	switch {
-	case p.direct:
-		transport.Proxy = nil
-	case p.address != "":
-		proxy, err := url.Parse(p.address)
-		if err != nil {
-			return connectionTest{}, errors.New("无效的代理地址")
-		}
-		transport.Proxy = http.ProxyURL(proxy)
-		if strings.EqualFold(u.Hostname(), "localhost") || net.ParseIP(u.Hostname()).IsLoopback() {
-			transport.Proxy = nil
-		}
-	}
 	client := http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	start := time.Now()
 	res, err := client.Do(req)

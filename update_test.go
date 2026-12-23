@@ -7,14 +7,17 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"codepaw/internal/version"
+	"github.com/egoist/mygo"
 )
 
 type updateTransport func(*http.Request) (*http.Response, error)
@@ -57,18 +60,18 @@ func TestUpdateVersion(t *testing.T) {
 	mockUpdates(t, b, m, nil)
 	for _, s := range []string{"0.0.0", appVersion.String()} {
 		m.Version = s
-		if got, err := b.CheckUpdate(t.Context()); err != nil || got != "" {
+		if got, err := b.CheckUpdate(t.Context(), "auto", ""); err != nil || got != "" {
 			t.Fatal(got, err)
 		}
 	}
 	m.Version = "65535.0.0"
 	m.Size = maxUpdateSize + 1
-	if _, err := b.CheckUpdate(t.Context()); err == nil {
+	if _, err := b.CheckUpdate(t.Context(), "auto", ""); err == nil {
 		t.Fatal("oversized exe")
 	}
 	m.Size = 1
 	m.SHA256 = "invalid"
-	if _, err := b.CheckUpdate(t.Context()); err == nil {
+	if _, err := b.CheckUpdate(t.Context(), "auto", ""); err == nil {
 		t.Fatal("invalid SHA-256")
 	}
 	for _, url := range []string{"http://github.com/bad", "https://github.com.example.org/bad", "https://github.com@localhost/bad"} {
@@ -77,11 +80,97 @@ func TestUpdateVersion(t *testing.T) {
 			t.Fatal("unsafe redirect", url)
 		}
 	}
-	if err := b.InstallUpdate(t.Context(), "65535.0.0"); err == nil {
+	if err := b.InstallUpdate(t.Context(), "65535.0.0", "auto", ""); err == nil {
 		t.Fatal("install without verified manifest")
 	}
 	if err := b.RestartForUpdate(); err == nil {
 		t.Fatal("restarted without update")
+	}
+}
+
+func TestUpdateProxy(t *testing.T) {
+	b := new(Board)
+	u := &b.updater
+	u.init()
+	// Refuse the HTTPS tunnel locally. The request must reach the selected
+	// proxy without any connection to GitHub or fallback to a direct request.
+	proxy := func() (string, *atomic.Int32) {
+		hits := new(atomic.Int32)
+		s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Method != http.MethodConnect || r.Host != "github.com:443" {
+				t.Errorf("unexpected target %s %s", r.Method, r.Host)
+			}
+			hits.Add(1)
+			w.WriteHeader(http.StatusBadGateway)
+		}))
+		t.Cleanup(s.Close)
+		return s.URL, hits
+	}
+	first, checks := proxy()
+	second, downloads := proxy()
+	if _, err := b.CheckUpdate(t.Context(), "manual", first); err == nil || checks.Load() != 1 {
+		t.Fatal("check missed proxy", err, checks.Load())
+	}
+	u.available = &releaseManifest{Version: "65535.0.0"}
+	var err error
+	u.original, err = os.Stat(t.TempDir())
+	mustOK(t, err)
+	if err := b.InstallUpdate(t.Context(), u.available.Version, "manual", second); err == nil || downloads.Load() != 1 || checks.Load() != 1 {
+		t.Fatal("download missed changed proxy", err, downloads.Load())
+	}
+	if _, err := b.CheckUpdate(t.Context(), "manual", "http://invalid/path"); err == nil || downloads.Load() != 1 {
+		t.Fatal("invalid proxy accepted")
+	}
+	req, _ := http.NewRequest(http.MethodGet, "https://release-assets.githubusercontent.com/file", nil)
+	target, err := u.client.Transport.(*http.Transport).Proxy(req)
+	if err != nil || target == nil || target.String() != second || u.client.CheckRedirect(req, nil) != nil {
+		t.Fatal("asset redirect must keep proxy and redirect policy", target, err)
+	}
+	mustOK(t, u.useProxy("direct", ""))
+	if u.client.Transport.(*http.Transport).Proxy != nil {
+		t.Fatal("direct update still has proxy")
+	}
+	mustOK(t, u.useProxy("auto", ""))
+	if u.client.Transport.(*http.Transport).Proxy == nil || b.proxy != (networkProxy{}) {
+		t.Fatal("automatic mode not restored or Codex changed")
+	}
+}
+
+func TestUpdateRestartConfirmation(t *testing.T) {
+	b := new(Board)
+	b.updater.installed = "65535.0.0"
+	b.tray.unfinished.Store(1)
+	b.terminals.tabs = map[string]*localTerminal{"one": {}, "two": {}}
+	requests := 0
+	relaunch := func(...string) { requests++ }
+	mustOK(t, b.updater.restart(relaunch))
+	mustOK(t, b.updater.restart(relaunch))
+	if requests != 1 {
+		t.Fatal("restart should be scheduled exactly once")
+	}
+	if b.confirmClose(func(opts mygo.MessageOptions) bool {
+		if opts.Buttons[0] != "稍后重启" || opts.Buttons[1] != "立即重启" || opts.CancelButton != 0 ||
+			!strings.Contains(opts.Detail, "2 个内置终端") || !strings.Contains(opts.Detail, "任务") {
+			t.Fatalf("wrong confirmation: %+v", opts)
+		}
+		return false
+	}) || b.terminals.count() != 2 || b.updater.installed == "" {
+		t.Fatal("cancel did not preserve the running app and update")
+	}
+	b.updater.restarting.Store(false) // OnQuitCanceled
+	if b.confirmClose(func(opts mygo.MessageOptions) bool { return opts.Buttons[1] != "退出应用" }) {
+		t.Fatal("ordinary exit still prompts for restart")
+	}
+	b.tray.unfinished.Store(0)
+	mustOK(t, b.updater.restart(relaunch))
+	if requests != 2 || !b.confirmClose(func(opts mygo.MessageOptions) bool {
+		return opts.Buttons[1] == "立即重启" && !strings.Contains(opts.Detail, "任务")
+	}) {
+		t.Fatal("restart with open terminals was blocked")
+	}
+	b.terminals.tabs = nil
+	if !b.confirmClose(func(mygo.MessageOptions) bool { t.Fatal("asked despite idle app"); return false }) {
+		t.Fatal("idle restart was blocked")
 	}
 }
 
@@ -129,12 +218,12 @@ func TestUpdateRunningExecutable(t *testing.T) {
 	m := &releaseManifest{Version: "65535.0.0", Size: int64(len(next)), SHA256: strings.Repeat("0", 64)}
 	mockUpdates(t, b, m, next)
 	check := func() {
-		if got, err := b.CheckUpdate(t.Context()); err != nil || got != m.Version {
+		if got, err := b.CheckUpdate(t.Context(), "auto", ""); err != nil || got != m.Version {
 			t.Fatal(got, err)
 		}
 	}
 	check()
-	if err := b.InstallUpdate(t.Context(), m.Version); err == nil {
+	if err := b.InstallUpdate(t.Context(), m.Version, "auto", ""); err == nil {
 		t.Fatal("corruption accepted")
 	}
 	if current, err := os.ReadFile(exe); err != nil || !bytes.Equal(data, current) {
@@ -142,10 +231,10 @@ func TestUpdateRunningExecutable(t *testing.T) {
 	}
 	m.SHA256 = fmt.Sprintf("%x", sha256.Sum256(next))
 	check()
-	if err := b.InstallUpdate(t.Context(), "0.0.1"); err == nil {
+	if err := b.InstallUpdate(t.Context(), "0.0.1", "auto", ""); err == nil {
 		t.Fatal("accepted wrong version")
 	}
-	if err := b.InstallUpdate(t.Context(), m.Version); err != nil {
+	if err := b.InstallUpdate(t.Context(), m.Version, "auto", ""); err != nil {
 		t.Fatal(err)
 	}
 	if current, err := os.ReadFile(exe); err != nil || !bytes.Equal(next, current) {
@@ -153,9 +242,5 @@ func TestUpdateRunningExecutable(t *testing.T) {
 	}
 	if backup, err := os.ReadFile(exe + ".codepaw.bak"); err != nil || !bytes.Equal(data, backup) {
 		t.Fatal("backup missing")
-	}
-	b.tray.unfinished.Store(1)
-	if err := b.RestartForUpdate(); err == nil {
-		t.Fatal("busy update restart")
 	}
 }

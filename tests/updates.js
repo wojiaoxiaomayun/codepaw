@@ -1,27 +1,43 @@
 async (page) => {
   page.setDefaultTimeout(5500)
+  page.setDefaultNavigationTimeout(30000)
   const errors = []
   page.on('pageerror', (e) => errors.push(e.message))
   const check = (ok, why) => { if (!ok) throw Error(why) }
   await page.setViewportSize({width: 820, height: 590})
   await page.addInitScript(() => {
+    if (!sessionStorage.seeded) {
+      localStorage.clear()
+      localStorage.setItem('codepaw.sessionDefaults.v1', JSON.stringify({
+        model:'', effort:'', access:'workspace', proxyMode:'manual', proxyAddress:'http://127.0.0.1:7890',
+      }))
+      sessionStorage.seeded = 'yes'
+    }
     window.checks = 0
     window.downloads = []
+    window.routes = []
+    window.restarts = 0
     window.dataFolders = []
     window.mygo = {
       platform: 'win32',
       on: () => () => {},
-      call: async (method, arg) => {
+      call: async (method, arg, second, third) => {
         if (method === 'Board.CheckUpdate') {
           ++window.checks
+          window.routes.push([arg, second])
           if (window.networkError) throw Error('连接 GitHub 超时')
           return window.latest || ''
         }
         if (method === 'Board.InstallUpdate') {
           window.downloads.push(arg)
+          window.routes.push([second, third])
           if (window.corrupt) throw Error('SHA-256 校验失败')
         }
-        if (method === 'Board.RestartForUpdate') throw Error('请先关闭内置终端')
+        if (method === 'Board.RestartForUpdate') {
+          // The desktop close hook owns the confirmation. Simulate cancelling it.
+          window.restarts++
+          return
+        }
         if (method === 'Board.OpenReleases') window.opened = true
         if (method === 'Board.OpenDataFolder') window.dataFolders.push(arg)
         if (method === 'Board.Projects') return []
@@ -44,6 +60,7 @@ async (page) => {
   await dialog.getByText('已是最新版本').waitFor()
   check(await dialog.locator('.version-info strong').innerText() === 'CodePaw', 'wrong product name')
   check(await auto.isChecked() && await page.evaluate(() => window.checks === 1), 'startup check')
+  check(await page.evaluate(() => window.routes[0].join() === 'manual,http://127.0.0.1:7890'), 'startup proxy')
   check(await dialog.getByText(/Windows x64/).innerText().then(async s => s.includes(await version.innerText())), 'versions disagree')
   await button('工作区目录').click()
   await button('配置目录').click()
@@ -69,19 +86,25 @@ async (page) => {
   check(await page.evaluate(() => window.downloads.length === 0), 'manual mode downloaded')
   await button('下载更新').click()
   await dialog.getByText('SHA-256 校验失败').waitFor()
+  check(await page.evaluate(() => window.routes.length === 3 && window.routes.every(
+    (route) => route.join() === 'manual,http://127.0.0.1:7890')), 'manual check/download proxy')
   check(!(await button('立即重启').count()), 'bad update marked ready')
   await page.evaluate(() => window.corrupt = false)
   await auto.check()
+  await dialog.getByRole('tab', {name:'网络代理'}).click()
+  await button('直连').click()
   await button('保存设置').click()
   await dialog.waitFor({ state:'detached' })
   await page.waitForFunction(() => window.downloads.join(',') === '2.10.0,2.10.0')
+  check(await page.evaluate(() => window.routes.slice(-2).every((route) => route.join() === 'direct,')), 'new proxy not applied to auto checks or downloads')
   await page.locator('.toast').filter({hasText:'CodePaw v2.10.0 已就绪'}).waitFor()
   await page.locator('.update-dot').click()
   await dialog.getByText(/v2.10.0 已就绪/).waitFor()
   check(await dialog.getByRole('tabpanel').evaluate(el => el.clientHeight === el.scrollHeight), 'small dialog overflow')
   await dialog.screenshot({path:'build/updates-ready.png', animations:'disabled'})
   await button('立即重启').click()
-  await dialog.getByText('请先关闭内置终端').waitFor()
+  await page.waitForFunction(() => window.restarts === 1)
+  check(!(await dialog.getByRole('alert').count()) && await button('立即重启').isEnabled(), 'cancelled restart must stay ready')
   await auto.uncheck()
   check(await button('立即重启').isDisabled(), 'restart would discard pending settings')
   await button('取消').click()

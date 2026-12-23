@@ -27,7 +27,7 @@ export async function checkUpdate(automatic = false) {
   update.error = ''
   update.busy = 'checking'
   try {
-    update.latest = await call<string>('Board.CheckUpdate')
+    update.latest = await call<string>('Board.CheckUpdate', savedSettings.proxyMode, savedSettings.proxyAddress)
     update.checked = true
   } catch (e) {
     update.latest = ''
@@ -45,7 +45,7 @@ export async function installUpdate() {
   update.error = ''
   update.busy = 'downloading'
   try {
-    await call('Board.InstallUpdate', update.latest)
+    await call('Board.InstallUpdate', update.latest, savedSettings.proxyMode, savedSettings.proxyAddress)
     update.ready = true
     toast(appName + ' ' + updateHint.value)
   } catch (e) {

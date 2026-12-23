@@ -16,6 +16,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"codepaw/internal/version"
@@ -40,19 +41,21 @@ type releaseManifest struct {
 
 type appUpdater struct {
 	client   *http.Client
+	proxy    networkProxy
 	exe      string
 	original os.FileInfo
 
 	// Never hold the shutdown lock during a network request.
-	request   sync.Mutex
-	available *releaseManifest
-	swap      sync.Mutex
-	closed    bool
-	installed string
+	request    sync.Mutex
+	available  *releaseManifest
+	swap       sync.Mutex
+	closed     bool
+	installed  string
+	restarting atomic.Bool
 }
 
 func (u *appUpdater) init() {
-	u.client = &http.Client{CheckRedirect: releaseRedirect}
+	u.client = &http.Client{Transport: u.proxy.transport(), CheckRedirect: releaseRedirect}
 	if runtime.GOOS != "windows" || runtime.GOARCH != "amd64" {
 		return
 	}
@@ -134,8 +137,23 @@ func (u *appUpdater) latest(ctx context.Context) (*releaseManifest, error) {
 	return &m, nil
 }
 
-// CheckUpdate and InstallUpdate never accept a URL, file path or hash from the webview.
-func (b *Board) CheckUpdate(ctx context.Context) (string, error) {
+// Called under request. Startup checks can precede Board.Connect, and an
+// active Codex turn may still be using the previously saved proxy.
+func (u *appUpdater) useProxy(mode, address string) error {
+	proxy, err := parseProxy(mode, address)
+	if err != nil {
+		return err
+	}
+	if proxy != u.proxy {
+		u.client.CloseIdleConnections()
+		u.client = &http.Client{Transport: proxy.transport(), CheckRedirect: releaseRedirect}
+		u.proxy = proxy
+	}
+	return nil
+}
+
+// The webview cannot choose the release URL, file path or hash.
+func (b *Board) CheckUpdate(ctx context.Context, mode, address string) (string, error) {
 	u := &b.updater
 	if !u.request.TryLock() {
 		return "", errors.New("正在更新，请稍候")
@@ -143,6 +161,9 @@ func (b *Board) CheckUpdate(ctx context.Context) (string, error) {
 	defer u.request.Unlock()
 	if u.installed != "" {
 		return u.installed, nil
+	}
+	if err := u.useProxy(mode, address); err != nil {
+		return "", err
 	}
 	m, err := u.latest(ctx)
 	if err != nil {
@@ -155,7 +176,7 @@ func (b *Board) CheckUpdate(ctx context.Context) (string, error) {
 	return m.Version, nil
 }
 
-func (b *Board) InstallUpdate(ctx context.Context, expected string) error {
+func (b *Board) InstallUpdate(ctx context.Context, expected, mode, address string) error {
 	u := &b.updater
 	if !u.request.TryLock() {
 		return errors.New("正在更新，请稍候")
@@ -170,6 +191,9 @@ func (b *Board) InstallUpdate(ctx context.Context, expected string) error {
 	}
 	if u.original == nil {
 		return errors.New("仅支持 Windows x64 版本原地更新")
+	}
+	if err := u.useProxy(mode, address); err != nil {
+		return err
 	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
@@ -230,17 +254,21 @@ func verifyDownload(f *os.File, body io.Reader, m *releaseManifest) error {
 }
 
 func (b *Board) RestartForUpdate() error {
-	u := &b.updater
+	return b.updater.restart(mygo.App.Relaunch)
+}
+
+func (u *appUpdater) restart(relaunch func(...string)) error {
 	u.swap.Lock()
-	ready := u.installed != ""
+	ready := u.installed != "" && !u.closed
 	u.swap.Unlock()
 	if !ready {
 		return errors.New("请先下载更新")
 	}
-	if busy, terminals := b.workload(); busy > 0 || terminals > 0 {
-		return errors.New("请先结束任务、处理队列并关闭内置终端，或稍后自行重启")
+	// Relaunch runs the normal window close handlers. Let the user decide
+	// there, with the workload at close time, and never ask twice.
+	if u.restarting.CompareAndSwap(false, true) {
+		relaunch()
 	}
-	mygo.App.Relaunch()
 	return nil
 }
 
