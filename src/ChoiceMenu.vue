@@ -62,10 +62,12 @@ const choices = computed(() => {
   )
 })
 const caption = computed(() => props.caption || selected.value?.label || props.value || props.label)
+let placedAt: DOMRect | undefined
 function place() {
   if (!trigger.value || !menu.value || !menu.value.matches(':popover-open')) return
   const box = trigger.value.getBoundingClientRect(),
     panel = menu.value
+  placedAt = box
   if (props.kind === 'field')
     panel.style.width = Math.min(innerWidth - 20, Math.max(box.width, props.matchWidth ? 112 : 216)) + 'px'
   const above = box.top - 18,
@@ -114,10 +116,12 @@ function outsideScroll(e: Event) {
   if (!(e.target instanceof Node) || menu.value?.contains(e.target)) return
   // Streaming output can scroll a different pane without moving this menu.
   if (e.target instanceof HTMLElement && trigger.value && !e.target.contains(trigger.value)) return
+  // Focus can queue a scroll event before the menu opens, delivered after placement.
+  const anchor = trigger.value?.getBoundingClientRect()
+  if (anchor && anchor.top === placedAt?.top && anchor.left === placedAt.left) return
   // A card can still be scrolling into view when its dropdown is opened.
-  if (props.kind === 'thread' && e.target instanceof HTMLElement && trigger.value) {
+  if (props.kind === 'thread' && e.target instanceof HTMLElement && anchor) {
     const bounds = e.target.getBoundingClientRect()
-    const anchor = trigger.value.getBoundingClientRect()
     if (anchor.top < bounds.bottom && anchor.bottom > bounds.top) return place()
   }
   close(false)

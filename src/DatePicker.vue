@@ -29,9 +29,11 @@ const cells = computed(() => {
     return { key: iso(date), day: date.getUTCDate(), outside: date.getUTCMonth() !== month.value }
   })
 })
+let placedAt: DOMRect | undefined
 function place() {
   if (!trigger.value || !panel.value?.matches(':popover-open')) return
   const box = trigger.value.getBoundingClientRect()
+  placedAt = box
   const el = panel.value
   const below = innerHeight - box.bottom
   const above = box.top
@@ -49,7 +51,9 @@ function focusDay() {
     ?.focus({ preventScroll: true })
 }
 function onScroll(e: Event) {
-  if (e.target instanceof HTMLElement && e.target.contains(trigger.value || null)) close(false)
+  if (!(e.target instanceof HTMLElement) || !trigger.value || !e.target.contains(trigger.value)) return
+  const anchor = trigger.value.getBoundingClientRect()
+  if (anchor.top !== placedAt?.top || anchor.left !== placedAt.left) close(false)
 }
 function cleanup() {
   shown.value = false

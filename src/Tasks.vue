@@ -5,6 +5,8 @@ import {
   BookOpen,
   CalendarClock,
   CheckCircle2,
+  CircleStop,
+  ClipboardList,
   ChevronRight,
   Copy,
   FileText,
@@ -17,6 +19,7 @@ import {
   Pencil,
   Play,
   Plus,
+  RotateCcw,
   Search,
   Settings2,
   Square,
@@ -141,7 +144,7 @@ const list = computed(() =>
   ),
 )
 const start = (t: Task) => runs.value.find((r) => r.taskId === t.id && live(r))
-const result = (r: Run) => r.error || r.summary || runStates[r.status]
+const runError = (r: Run) => (r.status === 'interrupted' && r.error === '已停止执行' ? '' : r.error)
 function clearFilters() {
   query.value = ''
   filter.value = '全部'
@@ -299,17 +302,19 @@ function ask(t: Task) {
             </button>
             <div class="card-info" @click="open(t)">
               <template v-if="byTask.get(t.id)">
-                <div v-for="r of [byTask.get(t.id)!]" :key="r.id" class="row">
-                  <span :class="['state', r.status, r.level]">{{ runStates[r.status] }}</span>
-                  <span v-if="r.result && r.level" :class="['state', r.level]">{{ levels[r.level] }}</span>
-                  <span
-                    v-if="r.error || (r.status === 'done' && t.structured && r.level === 'unknown')"
-                    class="state warning"
-                    >待核查</span
-                  >
-                  <small class="ml">{{ formatTime(r.created) }}</small>
-                </div>
-                <p>{{ result(byTask.get(t.id)!) }}</p>
+                <template v-for="r of [byTask.get(t.id)!]" :key="r.id">
+                  <div class="row">
+                    <span :class="['state', r.status, r.level]">{{ runStates[r.status] }}</span>
+                    <span v-if="r.result && r.level" :class="['state', r.level]">{{ levels[r.level] }}</span>
+                    <span
+                      v-if="runError(r) || (r.status === 'done' && t.structured && r.level === 'unknown')"
+                      class="state warning"
+                      >待核查</span
+                    >
+                    <small class="ml">{{ formatTime(r.created) }}</small>
+                  </div>
+                  <p v-if="runError(r) || r.summary">{{ runError(r) || r.summary }}</p>
+                </template>
               </template>
               <p v-else>尚未执行</p>
               <small v-if="t.next">下次执行　{{ formatTime(t.next, t.zone) }} · {{ t.zone }}</small>
@@ -358,7 +363,7 @@ function ask(t: Task) {
     <template v-else>
       <div class="row page-head detail-head">
         <button class="icon" title="返回全部任务" @click="selectedTask = ''"><ArrowLeft /></button>
-        <h1 class="truncate lib-grow">{{ active.name }}</h1>
+        <h1 class="truncate lib-grow" :title="active.name">{{ active.name }}</h1>
         <button class="icon" title="任务记忆" @click="showMemory(active)"><BookOpen /></button>
         <button class="icon" title="复制任务" @click="edit = { task: active, duplicate: true }">
           <Copy />
@@ -381,29 +386,28 @@ function ask(t: Task) {
         </button>
       </div>
       <div class="scroll task-body">
-        <div class="summary">
-          <div class="row wrap">
-            <CalendarClock :size="16" class="accent" /><strong>{{ planLabel(active.plan) }}</strong>
-            <small>{{
-              active.plan.paused
-                ? '已暂停'
-                : active.next
-                  ? '下次 ' + formatTime(active.next, active.zone) + ' · ' + active.zone
-                  : '可随时立即执行'
-            }}</small>
-            <button
-              v-if="active.plan.kind"
-              class="plain ml"
-              @click="manage(active, active.plan.paused ? 'resume' : 'pause')"
+        <div class="row task-meta">
+          <div class="row task-plan">
+            <CalendarClock :size="17" class="accent" />
+            {{ planLabel(active.plan) }}
+            <span v-if="active.plan.paused">已暂停</span>
+            <span v-else-if="active.next"
+              >下次 {{ formatTime(active.next, active.zone) }} · {{ active.zone }}</span
             >
+          </div>
+          <div class="task-location">
+            <button class="plain" @click="openProjectFolder(active.workspace)" :title="active.workspace">
+              <FolderOpen :size="17" /><span class="truncate" dir="rtl"
+                ><bdi dir="ltr">{{ active.workspace }}</bdi></span
+              >
+            </button>
+          </div>
+          <div v-if="active.plan.kind" class="row ml">
+            <button class="plain" @click="manage(active, active.plan.paused ? 'resume' : 'pause')">
               {{ active.plan.paused ? '恢复计划' : '暂停计划' }}
             </button>
-            <button v-if="active.plan.kind" class="plain" @click="manage(active, 'cancel')">取消计划</button>
+            <button class="plain" @click="manage(active, 'cancel')">取消计划</button>
           </div>
-          <button class="plain dir" @click="openProjectFolder(active.workspace)" :title="active.workspace">
-            <FolderOpen :size="15" /><span class="truncate">{{ active.workspace }}</span>
-          </button>
-          <p v-if="history[0]">{{ result(history[0]) }}</p>
         </div>
         <div class="row task-toolbar">
           <div class="row task-tabs">
@@ -411,6 +415,7 @@ function ask(t: Task) {
               v-for="option in tabs"
               :key="option"
               :class="['plain', { picked: tab === option }]"
+              :aria-pressed="tab === option"
               @click="tab = option"
             >
               {{ option }}
@@ -442,95 +447,115 @@ function ask(t: Task) {
           </button>
         </div>
         <div v-if="tab === '执行记录' && current" class="history-panels">
-          <div class="entries">
+          <div class="entries scroll">
             <button
               v-for="r in filtered"
               :key="r.id"
               class="entry-row"
               :class="{ picked: r.id === current.id }"
+              :aria-pressed="r.id === current.id"
               @click="selected = r.id"
             >
-              <div class="row">
+              <strong>{{ formatTime(r.created, active.zone) }}</strong>
+              <span class="row">
                 <span :class="['state', r.status]">{{ runStates[r.status] }}</span>
-                <small class="ml">{{
+                <span class="ml">{{
                   r.retry ? '补跑 / 重试' : r.source === 'manual' ? '手动' : '定时'
-                }}</small>
-              </div>
-              <small>{{ formatTime(r.created, active.zone) }}</small>
+                }}</span>
+              </span>
             </button>
           </div>
-          <div class="run-info">
-            <div class="row wrap">
-              <LoaderCircle v-if="live(current)" class="spin" :size="18" /><CheckCircle2
-                v-else-if="current.status === 'done'"
-                class="accent"
-                :size="18"
-              /><TriangleAlert v-else :size="18" />
-              <b>{{ runStates[current.status] }}</b>
+          <article :key="current.id" class="run-info scroll">
+            <div class="row wrap run-heading">
+              <span :class="['run-symbol', current.status]">
+                <LoaderCircle v-if="live(current)" class="spin" :size="22" />
+                <CheckCircle2 v-else-if="current.status === 'done'" :size="22" />
+                <CircleStop v-else-if="current.status === 'interrupted'" :size="22" />
+                <TriangleAlert v-else :size="22" />
+              </span>
+              <h2>{{ runStates[current.status] }}</h2>
               <span v-if="current.result && current.level" :class="['state', current.level]">{{
                 levels[current.level]
               }}</span>
-              <button v-if="current.threadId" class="plain ml" @click="conversation(current)">
-                <MessageCircle :size="14" />{{ current.status === 'waiting' ? '去回复' : '查看会话' }}
-              </button>
-              <button v-if="live(current)" class="plain" @click="stop(current)">
-                <Square :size="13" />停止
-              </button>
-              <button
-                v-else-if="current.status !== 'done'"
-                class="plain"
-                :disabled="!!start(active)"
-                @click="submit(active.id, current.id)"
-              >
-                {{ current.status === 'skipped' ? '补跑' : '重试' }}
-              </button>
+              <div class="row ml">
+                <button v-if="current.threadId" class="plain" @click="conversation(current)">
+                  <MessageCircle :size="16" />{{ current.status === 'waiting' ? '去回复' : '查看会话' }}
+                </button>
+                <button v-if="live(current)" class="secondary" @click="stop(current)">
+                  <Square :size="14" />停止
+                </button>
+                <button
+                  v-else-if="current.status !== 'done'"
+                  class="secondary"
+                  :disabled="!!start(active)"
+                  @click="submit(active.id, current.id)"
+                >
+                  <RotateCcw :size="15" />{{ current.status === 'skipped' ? '补跑' : '重试' }}
+                </button>
+              </div>
             </div>
-            <p v-if="current.error" class="lib-error">{{ current.error }}</p>
+            <p v-if="runError(current)" class="run-text" :class="{ failed: current.status === 'failed' }">
+              {{ current.error }}
+            </p>
             <p v-if="current.summary" class="run-text">{{ current.summary }}</p>
-            <div class="stats">
-              <small v-if="current.planned"
-                >原计划　{{ formatTime(current.planned, active.zone)
-                }}{{
-                  current.missed > 1
-                    ? ' 至 ' + formatTime(current.lastMissed, active.zone) + ' · 补跑首个时段'
-                    : ''
-                }}</small
-              >
-              <small v-if="current.from"
-                >会话范围　{{ formatTime(current.from, active.zone) }} 至
-                {{ formatTime(current.until, active.zone) }}</small
-              >
-              <small v-if="current.start"
-                >开始　{{ formatTime(current.start, active.zone) }}　{{
-                  current.end ? Math.max(0, Math.round((current.end - current.start) / 1000)) + ' 秒' : ''
-                }}　{{ current.tokens ? current.tokens.toLocaleString() + ' tokens' : '' }}</small
-              >
-            </div>
-            <div v-if="current.result" class="row wrap">
+            <div v-if="current.result && Object.keys(fields(current)).length" class="row wrap">
               <span v-for="(v, k) in fields(current)" :key="k" class="lib-chip"
                 >{{ k }} · {{ v ?? '—' }}</span
               >
             </div>
-            <button
-              v-for="f of current.files"
-              :key="f.path"
-              class="plain file"
-              @click="viewFile(current, f.path)"
-            >
-              <FileText :size="14" /><span class="truncate">{{ f.path }}</span
-              ><small class="ml">{{ f.size.toLocaleString() }} B</small>
-            </button>
-            <div class="row wrap">
+            <dl v-if="current.start || current.planned || current.from" class="stats">
+              <template v-if="current.start">
+                <dt>开始时间</dt>
+                <dd>{{ formatTime(current.start, active.zone) }}</dd>
+                <template v-if="current.end">
+                  <dt>执行时长</dt>
+                  <dd>{{ Math.max(0, Math.round((current.end - current.start) / 1000)) }} 秒</dd>
+                </template>
+                <template v-if="current.tokens">
+                  <dt>Token 用量</dt>
+                  <dd>{{ current.tokens.toLocaleString() }}</dd>
+                </template>
+              </template>
+              <template v-if="current.planned">
+                <dt>原计划</dt>
+                <dd>
+                  {{ formatTime(current.planned, active.zone)
+                  }}<template v-if="current.missed > 1">
+                    至 {{ formatTime(current.lastMissed, active.zone) }} · 补跑首个时段
+                  </template>
+                </dd>
+              </template>
+              <template v-if="current.from">
+                <dt>会话范围</dt>
+                <dd>
+                  {{ formatTime(current.from, active.zone) }} 至 {{ formatTime(current.until, active.zone) }}
+                </dd>
+              </template>
+            </dl>
+            <div v-if="current.files.length">
+              <button
+                v-for="f of current.files"
+                :key="f.path"
+                class="plain file"
+                @click="viewFile(current, f.path)"
+              >
+                <FileText :size="16" /><span class="truncate">{{ f.path }}</span>
+                <small class="ml">{{ f.size.toLocaleString() }} B</small>
+              </button>
+            </div>
+            <div v-if="current.output || current.start" class="row wrap run-links">
               <button
                 v-if="current.output"
                 class="plain"
                 @click="openProjectFolder(current.workspace + '\\' + current.output)"
               >
-                <FolderOpen :size="15" />产出目录
+                <FolderOpen :size="17" />产出目录
               </button>
-              <button v-if="current.start" class="plain" @click="viewFile(current, '')">输入快照</button>
+              <button v-if="current.start" class="plain" @click="viewFile(current, '')">
+                <ClipboardList :size="16" />输入快照
+              </button>
             </div>
-          </div>
+          </article>
         </div>
         <div v-else-if="tab === '任务产出' && history.some((r) => r.files.length)">
           <div v-for="r in history.filter((r) => r.files.length)" :key="r.id" class="file-group">
@@ -643,9 +668,9 @@ function ask(t: Task) {
   border-radius: 12px;
   font-size: 13px;
 }
-.schedule-filters .plain,
-.task-tabs .plain {
-  padding: 6px 12px;
+.schedule-filters .plain {
+  padding: 7px 12px;
+  font-size: 14px;
 }
 .task-grid {
   display: grid;
@@ -653,7 +678,6 @@ function ask(t: Task) {
   gap: 16px;
 }
 .task-card,
-.summary,
 .run-info,
 .file-group {
   padding: 18px 19px;
@@ -683,8 +707,12 @@ function ask(t: Task) {
 .title small {
   margin-top: 4px;
 }
+.task-card small,
+.file-group small {
+  font-size: 13px;
+}
 .title strong {
-  font-size: 16px;
+  font-size: 17px;
 }
 .title > svg {
   color: var(--dim);
@@ -705,10 +733,13 @@ function ask(t: Task) {
   flex: 1;
   cursor: pointer;
 }
-.card-info p,
-.summary p {
+.card-info > .row {
+  flex-wrap: wrap;
+}
+.card-info p {
   color: var(--normal);
-  font-size: 13px;
+  font-size: 14px;
+  line-height: 1.65;
   margin: 9px 0;
   display: -webkit-box;
   -webkit-line-clamp: 2;
@@ -724,7 +755,7 @@ function ask(t: Task) {
   padding: 6px 13px;
 }
 .state {
-  font-size: 12px;
+  font-size: 14px;
   color: var(--muted);
   display: inline-flex;
   align-items: center;
@@ -736,6 +767,14 @@ function ask(t: Task) {
   height: 6px;
   border-radius: 50%;
   background: currentColor;
+}
+.run-text {
+  color: var(--normal);
+  margin: 0;
+  white-space: pre-wrap;
+  font-size: 15px;
+  line-height: 1.8;
+  overflow-wrap: anywhere;
 }
 .normal,
 .done {
@@ -753,26 +792,63 @@ function ask(t: Task) {
 .running {
   color: var(--accent);
 }
-.summary {
-  padding: 14px 18px;
-}
 .wrap,
-.task-toolbar {
-  flex-wrap: wrap;
-}
-.dir {
-  max-width: 100%;
-  padding-left: 0;
-  margin: 6px 0;
-}
-.task-toolbar {
-  padding: 16px 0;
-  gap: 12px;
-}
+.task-meta,
+.task-toolbar,
 .task-filters,
 .task-tabs {
   flex-wrap: wrap;
-  gap: 8px;
+}
+.task-page .detail-head {
+  padding-bottom: 8px;
+}
+.detail-head .primary,
+.task-body .plain,
+.task-body .secondary {
+  font-size: 14px;
+  gap: 7px;
+}
+.task-meta {
+  gap: 8px 18px;
+  margin-bottom: 20px;
+}
+.task-plan {
+  color: var(--normal);
+  flex-wrap: wrap;
+}
+.task-plan span {
+  color: var(--muted);
+}
+.task-location {
+  min-width: 0;
+  flex: 1 1 165px;
+}
+.task-location button {
+  max-width: 100%;
+}
+.task-toolbar {
+  gap: 12px;
+  padding-bottom: 12px;
+  margin-bottom: 20px;
+  border-bottom: 1px solid var(--border);
+}
+.task-tabs .plain {
+  position: relative;
+  padding: 7px 12px;
+  font-size: 15px;
+  font-weight: 550;
+}
+.task-tabs .picked {
+  background: transparent;
+  color: var(--accent);
+}
+.task-tabs .picked::after {
+  content: '';
+  position: absolute;
+  inset: auto 10px -13px;
+  height: 3px;
+  border-radius: 3px;
+  background: var(--accent);
 }
 .brief {
   max-width: 300px;
@@ -780,41 +856,98 @@ function ask(t: Task) {
 .task-filters :deep(.date-trigger),
 .task-filters :deep(.choice-trigger.field) {
   width: max-content;
-  min-width: 110px;
+  min-width: 118px;
   flex: none;
-  font-size: 12px;
-  padding: 6px 10px;
+  font-size: 14px;
+  padding: 6px 11px;
 }
 .history-panels {
   display: grid;
-  grid-template-columns: 210px minmax(0, 1fr);
+  grid-template-columns: clamp(214px, 24%, 260px) minmax(0, 1fr);
   align-items: start;
-  gap: 15px;
+  gap: 20px;
 }
 .entries {
   display: grid;
-  gap: 5px;
+  gap: 10px;
+  padding: 4px;
+  margin: -4px;
 }
 .entry-row {
-  display: block;
+  display: grid;
+  gap: 10px;
+  justify-content: stretch;
   text-align: left;
-  padding: 12px;
+  padding: 15px 17px;
   border: 1px solid var(--border);
+  border-radius: 13px;
+  color: var(--muted);
 }
-.entry-row > .row {
-  margin-bottom: 5px;
+.entry-row strong {
+  color: var(--normal);
+  font-size: 16px;
+  font-weight: 550;
+  font-variant-numeric: tabular-nums;
+}
+.entry-row.picked {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
+  background: var(--selected);
+}
+.entry-row.picked strong {
+  color: var(--text);
+}
+.run-info {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 20px;
+  padding: 24px;
+}
+.run-heading {
+  gap: 12px;
+}
+.run-heading h2 {
+  margin: 0;
+  font-size: 19px;
+}
+.run-symbol {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  background: color-mix(in srgb, currentColor 11%, transparent);
+}
+.run-symbol.interrupted,
+.run-symbol.skipped {
+  color: var(--muted);
+}
+.run-info .lib-chip {
+  font-size: 14px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 .stats {
   display: grid;
-  gap: 3px;
-  margin: 12px 0;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 12px 26px;
+  margin: 0;
+  line-height: 1.6;
+  color: var(--muted);
 }
-.run-text {
-  white-space: pre-wrap;
-  font-size: 13px;
-  line-height: 1.7;
+.stats dd {
   color: var(--normal);
-  overflow-wrap: anywhere;
+  margin: 0;
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+}
+.run-links {
+  gap: 16px;
+  border-top: 1px solid var(--border);
+  padding-top: 14px;
+  margin-bottom: -6px;
+}
+.run-links .plain {
+  color: var(--normal);
 }
 .file {
   width: 100%;
@@ -829,7 +962,7 @@ function ask(t: Task) {
 table {
   width: 100%;
   white-space: nowrap;
-  font-size: 13px;
+  font-size: 14px;
   border-collapse: collapse;
 }
 td,
@@ -846,6 +979,20 @@ th {
   width: min(820px, 94vw);
   padding-bottom: 25px;
 }
+@container (width > 750px) {
+  .task-body:has(.history-panels) {
+    display: flex;
+    flex-direction: column;
+  }
+  .history-panels {
+    min-height: 0;
+    grid-template-rows: minmax(0, 1fr);
+  }
+  .entries,
+  .run-info {
+    max-height: 100%;
+  }
+}
 @container (max-width:750px) {
   .task-body {
     padding: 0 14px 22px;
@@ -855,14 +1002,36 @@ th {
   }
   .entries {
     display: flex;
-    overflow: auto;
+  }
+  .entry-row {
+    flex: 0 0 198px;
+    padding: 12px 14px;
+    gap: 7px;
+  }
+  .task-toolbar {
+    margin-bottom: 16px;
+  }
+
+  .task-meta {
+    margin-bottom: 14px;
+  }
+  .history-panels {
+    gap: 16px;
   }
   .schedule-filters {
     margin: 0 14px 14px;
   }
-  .summary,
   .run-info {
-    padding: 13px;
+    padding: 18px;
+    gap: 16px;
+  }
+  .stats {
+    gap: 10px 16px;
+  }
+}
+@container (max-width: 590px) {
+  .task-tabs .picked::after {
+    bottom: -3px;
   }
 }
 </style>

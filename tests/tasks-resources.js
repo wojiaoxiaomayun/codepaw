@@ -30,7 +30,7 @@
       },
       { ...common, id: 'details', name: '格式要求', text: '列出来源', credential: 'private-binding-id' },
     ]
-    const workspace = 'D:\\Tasks\\周报'
+    const workspace = 'C:\\Users\\Example\\AppData\\Local\\CodePaw\\Tasks\\每周总结'
     const task = {
       id: 't',
       revision: '1',
@@ -115,12 +115,19 @@
           return id
         }
         if (name === 'Board.ClaimTask') {
-          const run = Object.assign(runs[0], { status: 'running', from, until, output: 'outputs\\new' })
+          const run = Object.assign(runs[0], {
+            status: 'running',
+            from,
+            until,
+            start: until,
+            output: 'outputs\\new',
+          })
           version++
           return structuredClone({ run, text: '整理报告', resources, data: [] })
         }
         if (name === 'Board.RecordTask') {
           const r = Object.assign(runs[0], body)
+          if (['done', 'interrupted'].includes(r.status)) r.end = until + 12000
           if (r.status === 'done')
             Object.assign(r, { summary: '本期有提醒', level: 'warning', result: { metrics: { count: 2 } } })
           version++
@@ -184,6 +191,42 @@
   await page.locator('.tasks-nav').click()
   await button('立即执行').click()
   await page.locator('.run-info').getByText('本期有提醒').waitFor()
+  async function checkHistory(compact) {
+    const rows = page.locator('.entry-row')
+    const first = await rows.first().boundingBox()
+    const other = await rows.nth(1).boundingBox()
+    const detail = await page.locator('.run-info').boundingBox()
+    const gap = compact ? other.x - first.x - first.width : other.y - first.y - first.height
+    check(gap >= 8, 'history entries touch')
+    check(
+      compact ? detail.y >= first.y + first.height + 12 : detail.x >= first.x + first.width + 12,
+      'history panels overlap',
+    )
+    check(
+      await page
+        .locator('.run-info')
+        .evaluate(
+          (el) =>
+            el.clientWidth >= el.scrollWidth &&
+            [...el.querySelectorAll('dt, dd, button, .run-text')].every(
+              (n) => parseFloat(getComputedStyle(n).fontSize) >= 14,
+            ),
+        ),
+      'run text too small or clipped',
+    )
+    check(
+      (await page.locator('.task-body').getByText('本期有提醒').count()) === 1,
+      'summary repeated above history',
+    )
+    check(await page.locator('.stats').getByText('12 秒').isVisible(), 'duration missing')
+  }
+  await checkHistory(false)
+  await page.screenshot({ path: 'build/task-detail-layout.png', animations: 'disabled' })
+  await page.locator('.entry-row').last().hover()
+  await page.locator('.entry-row').last().focus()
+  await page.keyboard.press('Enter')
+  await page.locator('.run-info').getByText('上期结果').waitFor()
+  await page.locator('.entry-row').first().click()
   const { sent, read } = await page.evaluate(() => ({ sent: window.sent, read: window.readThreads }))
   check(read.join(',') === 'inside', 'history scope or self-exclusion failed')
   check(
@@ -229,6 +272,8 @@
   await date.click()
   await button('清除日期').click()
   await page.setViewportSize({ width: 820, height: 590 })
+  await checkHistory(true)
+  await page.screenshot({ path: 'build/task-detail-compact.png', animations: 'disabled' })
   await checkFilters('全部来源')
   await source.click()
   await page.getByRole('option', { name: '定时' }).click()
@@ -268,6 +313,7 @@
   await button('停止').click()
   await page.evaluate(() => window.finishHistory())
   await page.locator('.run-info').getByText('已中断', { exact: true }).waitFor()
+  await page.screenshot({ path: 'build/task-interrupted.png', animations: 'disabled' })
   check(!(await page.evaluate(() => window.sent)), 'sent after cancellation')
   check(!errors.length, errors.join('\n'))
   return 'Passed resources, execution, history scope and dates, filters, metrics, memory, conflicts and early stop'

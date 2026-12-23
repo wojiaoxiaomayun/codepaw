@@ -37,7 +37,7 @@
           case 'Board.Projects':
             return ['D:\\素材']
           case 'Board.TaskRoot':
-            return 'D:\\Tasks'
+            return 'C:\\Users\\Example\\AppData\\Local\\CodePaw\\Tasks'
           case 'Board.SchedulePreview':
             return [Date.now() + 3600000]
           case 'Board.SaveResource':
@@ -75,6 +75,18 @@
             return Object.assign(records.runs[0], body)
           case 'Board.Request': {
             const p = JSON.parse(body)
+            if (name === 'model/list')
+              return JSON.stringify({
+                data: [
+                  {
+                    model: 'example',
+                    displayName: 'Example Model',
+                    isDefault: true,
+                    defaultReasoningEffort: 'medium',
+                    supportedReasoningEfforts: [{ reasoningEffort: 'medium' }, { reasoningEffort: 'high' }],
+                  },
+                ],
+              })
             if (name === 'thread/turns/list') throw Error('unexpected history read')
             if (name === 'thread/start')
               return JSON.stringify({
@@ -142,6 +154,22 @@
   await page.locator('.tasks-nav').click()
   await button('新建任务', page).first().click()
   await noNative()
+  async function checkEditor() {
+    const form = modal.locator('.editor-body')
+    check(await form.evaluate((el) => el.scrollWidth <= el.clientWidth), 'editor needs horizontal scroll')
+    const labels = await form
+      .locator('.setting')
+      .evaluateAll((nodes) => nodes.map((n) => n.getBoundingClientRect().height))
+    check(labels.length === 4 && labels.every((h) => h >= 44), 'settings rows too dense')
+    const input = await modal.getByLabel('任务说明').boundingBox()
+    const attach = await button('添加会话记录').boundingBox()
+    check(attach.y >= input.y + input.height + 7, 'attachments touch task instructions')
+    const footer = await modal.locator('.footbar').boundingBox()
+    check(footer.y + footer.height <= page.viewportSize().height, 'task actions off screen')
+    return footer.y
+  }
+  await page.screenshot({ path: 'build/task-dialog-layout.png', animations: 'disabled' })
+  await checkEditor()
   check(
     !/日报|周报|巡检|报告|统计|本周|ES |result\.json/.test(await modal.innerText()),
     'domain assumptions visible by default',
@@ -165,12 +193,21 @@
   await page.getByTitle('返回全部任务').click()
   await page.setViewportSize({ width: 840, height: 630 })
   await button('新建任务', page).first().click()
+  await page.screenshot({ path: 'build/task-dialog-compact.png', animations: 'disabled' })
+  const footerY = await checkEditor()
   await button('添加会话记录').click()
   await button(/时间范围/).click()
   await page.getByRole('option', { name: '自定义最近天数' }).click()
   await modal.getByRole('spinbutton', { name: '最近天数' }).fill('12')
   await modal.getByRole('checkbox', { name: 'D:\\素材' }).click()
   await modal.getByLabel('定时执行').click()
+  check(
+    await modal.getByRole('switch', { name: '定时执行' }).evaluate((el) => {
+      const knob = getComputedStyle(el, '::before')
+      return el.checked && knob.width === knob.height && parseFloat(knob.width) >= 14
+    }),
+    'schedule switch inherited checkbox styling',
+  )
   await button(/重复规则/).click()
   await page.getByRole('option', { name: '指定日期' }).click()
   await noNative()
@@ -189,8 +226,18 @@
   await modal.getByText('会话、通知与输出', { exact: true }).click()
   await button(/通知 ·/).click()
   await page.getByRole('option', { name: '静默' }).waitFor()
-  await page.screenshot({ path: 'build/generic-options.png' })
+  await page.screenshot({ path: 'build/generic-options.png', animations: 'disabled' })
+  const notification = await button(/通知 ·/).boundingBox()
+  check(
+    notification.y + notification.height <= (await modal.locator('.footbar').boundingBox()).y,
+    'notification clipped by footer',
+  )
   await page.keyboard.press('Escape')
+  check(await modal.isVisible(), 'Escape closed the editor with the menu')
+  check(
+    Math.abs((await modal.locator('.footbar').boundingBox()).y - footerY) < 6,
+    'task actions moved on scroll',
+  )
   await button(/通知 ·/).click()
   await page.getByRole('option', { name: '静默' }).click()
   await modal.getByLabel('附加结构化结果').click()

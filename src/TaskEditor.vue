@@ -1,7 +1,16 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { call } from 'mygo-runtime'
-import { CalendarClock, FolderOpen, MessagesSquare, Play, ShieldCheck, X } from 'lucide-vue-next'
+import {
+  CalendarClock,
+  ChevronRight,
+  Cpu,
+  FolderOpen,
+  MessagesSquare,
+  Play,
+  Settings2,
+  X,
+} from 'lucide-vue-next'
 import { connected, message, projects, listThreads, type Thread } from './board'
 import ChoiceMenu from './ChoiceMenu.vue'
 import DatePicker from './DatePicker.vue'
@@ -17,12 +26,27 @@ const dialog = ref<HTMLDialogElement>()
 const form = ref<Task>(props.original ? JSON.parse(JSON.stringify(props.original)) : newTask())
 const text = ref('')
 const root = ref('')
+const directory = computed(
+  () => form.value.workspace || root.value + '\\' + (form.value.name.trim() || '任务名称'),
+)
 const problem = ref('')
 const hash = ref('')
 const external = ref(false)
 const conflicting = ref<{ text: string; hash: string }>()
 const saving = ref(false)
 const enabled = ref(!!form.value.plan.kind)
+const scheduleFields = ref<HTMLElement>()
+watch(
+  enabled,
+  (on) => {
+    if (on) scheduleFields.value?.scrollIntoView({ block: 'nearest' })
+  },
+  { flush: 'post' },
+)
+function revealOptions(e: Event) {
+  const panel = e.currentTarget as HTMLDetailsElement
+  if (panel.open && panel.contains(document.activeElement)) panel.scrollIntoView({ block: 'nearest' })
+}
 const times = ref<number[]>([])
 const scheduleError = ref('')
 const targets = ref<Thread[]>([])
@@ -257,217 +281,243 @@ async function save(start = false) {
 }
 </script>
 <template>
-  <dialog ref="dialog" class="lib-dialog scroll" @cancel.prevent="!saving && emit('close')">
-    <div class="row">
-      <h2>{{ form.revision ? '编辑任务' : '新建任务' }}</h2>
+  <dialog
+    ref="dialog"
+    class="lib-dialog task-editor"
+    aria-labelledby="task-editor-title"
+    @cancel.prevent="!saving && emit('close')"
+  >
+    <div class="row editor-head">
+      <h2 id="task-editor-title">{{ form.revision ? '编辑任务' : '新建任务' }}</h2>
       <button class="icon ml" title="关闭" @click="emit('close')"><X /></button>
     </div>
-    <form class="lib-form" @submit.prevent="save()">
-      <label>任务名称<input autofocus v-model="form.name" required placeholder="输入任务名称" /></label>
-      <p v-if="external" class="lib-error">已载入目录中的 TASK.md。请先核对内容，保存后使用当前版本。</p>
-      <div v-if="conflicting">
-        <b>磁盘中的 TASK.md</b>
-        <pre class="lib-preview">{{ conflicting.text }}</pre>
-        <div class="row">
-          <button type="button" class="secondary" @click="resolveConflict(true)">采用磁盘内容</button>
-          <button type="button" class="secondary" @click="resolveConflict(false)">保留下方编辑内容</button>
+    <form @submit.prevent="save()">
+      <div class="scroll lib-form editor-body">
+        <label>任务名称<input autofocus v-model="form.name" required placeholder="输入任务名称" /></label>
+        <p v-if="external" class="lib-error">已载入目录中的 TASK.md。请先核对内容，保存后使用当前版本。</p>
+        <div v-if="conflicting">
+          <b>磁盘中的 TASK.md</b>
+          <pre class="lib-preview">{{ conflicting.text }}</pre>
+          <div class="row">
+            <button type="button" class="secondary" @click="resolveConflict(true)">采用磁盘内容</button>
+            <button type="button" class="secondary" @click="resolveConflict(false)">保留下方编辑内容</button>
+          </div>
+          <small>选择版本后可继续编辑，点保存才会写入文件。</small>
         </div>
-        <small>选择版本后可继续编辑，点保存才会写入文件。</small>
-      </div>
-      <label
-        >任务说明<textarea
-          v-model="text"
-          rows="5"
-          required
-          placeholder="描述要完成的工作和期望的结果，输入 @ 可引用资源。"
-        />
-      </label>
-      <div v-if="mention" class="inline">
-        <button
-          v-for="r of resourceDocs.filter((r) => matches(r, mention?.[1] || '')).slice(0, 8)"
-          :key="r.id"
-          type="button"
-          class="lib-chip"
-          @click="addRef(r.id)"
-        >
-          {{ r.name }}
-        </button>
-      </div>
-      <div class="inline">
-        <ResourceLinks v-model="form.refs" />
-        <button v-if="!form.history" type="button" class="plain lib-add" @click="setRange('today')">
-          <MessagesSquare :size="15" />添加会话记录
-        </button>
-      </div>
-      <p v-if="production.length" class="lib-error">
-        涉及生产环境 · {{ production.map((r) => r.name).join('、') }}
-      </p>
-      <p v-if="context.error" class="lib-error">{{ context.error }}</p>
-      <details v-if="context.text">
-        <summary>预览引用内容 · {{ context.text.length }} 字符</summary>
-        <pre class="lib-preview">{{ context.text }}</pre>
-      </details>
-      <div v-if="endpoints.length">
-        <label class="inline"
-          ><input type="checkbox" v-model="form.fetch" />允许任务执行时读取以下 HTTPS GET 数据并发送给
-          Codex</label
-        >
-        <p class="lib-muted" v-for="r in endpoints" :key="r.id">
-          {{ r.name }} · {{ r.endpoint }} {{ r.credential ? ' · 已绑定凭据' : '' }}
+        <div class="lib-label">
+          <label for="task-instructions">任务说明</label>
+          <div class="instructions">
+            <textarea
+              id="task-instructions"
+              v-model="text"
+              rows="4"
+              required
+              placeholder="描述要完成的工作和期望的结果，输入 @ 可引用资源。"
+            />
+            <div v-if="mention" class="inline">
+              <button
+                v-for="r of resourceDocs.filter((r) => matches(r, mention?.[1] || '')).slice(0, 8)"
+                :key="r.id"
+                type="button"
+                class="lib-chip"
+                @click="addRef(r.id)"
+              >
+                {{ r.name }}
+              </button>
+            </div>
+            <div class="inline">
+              <ResourceLinks v-model="form.refs" />
+              <button v-if="!form.history" type="button" class="plain lib-add" @click="setRange('today')">
+                <MessagesSquare :size="15" />添加会话记录
+              </button>
+            </div>
+          </div>
+        </div>
+        <p v-if="production.length" class="lib-error">
+          涉及生产环境 · {{ production.map((r) => r.name).join('、') }}
         </p>
-      </div>
-      <div class="lib-form extra-input" v-if="form.history">
-        <div class="row">
-          <MessagesSquare :size="16" />会话记录
-          <button class="icon ml" type="button" title="移除会话记录" @click="setRange('')"><X /></button>
-        </div>
-        <div class="pair">
-          <div class="lib-label">
-            时间范围
-            <ChoiceMenu kind="field" label="时间范围" :value="range" :options="ranges" @change="setRange" />
-          </div>
-          <div class="lib-label">
-            授权范围
-            <ChoiceMenu
-              kind="field"
-              label="授权范围"
-              :value="scope"
-              :options="scopes"
-              @change="scope = $event"
-            />
-          </div>
-        </div>
-        <label v-if="range === 'rolling'"
-          >最近天数<input type="number" required min="1" max="365" v-model.number="days"
-        /></label>
-        <div v-if="scope === 'selected'" class="targets scroll">
-          <label v-for="path in projects" :key="path" class="inline">
-            <input type="checkbox" :value="path" v-model="form.paths" />{{ path }}
-          </label>
-          <small v-if="!projects.length">请先添加项目，或更改授权范围。</small>
-        </div>
-        <small>将所选范围的提问和正式回复提供给本次 Codex 会话，排除本任务生成的会话。</small>
-      </div>
-      <div class="lib-label">
-        工作目录
-        <div class="row">
-          <code class="lib-grow truncate" :title="form.workspace || root">{{
-            form.workspace || root + ' / ' + (form.name || '任务名称')
-          }}</code>
-          <button type="button" class="plain" @click="pick"><FolderOpen :size="15" />选择目录</button>
-          <button
-            type="button"
-            v-if="form.workspace && !form.revision"
-            class="plain"
-            @click="useDefaultDirectory"
+        <p v-if="context.error" class="lib-error">{{ context.error }}</p>
+        <details v-if="context.text">
+          <summary>预览引用内容 · {{ context.text.length }} 字符</summary>
+          <pre class="lib-preview">{{ context.text }}</pre>
+        </details>
+        <div v-if="endpoints.length">
+          <label class="inline"
+            ><input type="checkbox" v-model="form.fetch" />允许任务执行时读取以下 HTTPS GET 数据并发送给
+            Codex</label
           >
-            自动创建
-          </button>
+          <p class="lib-muted" v-for="r in endpoints" :key="r.id">
+            {{ r.name }} · {{ r.endpoint }} {{ r.credential ? ' · 已绑定凭据' : '' }}
+          </p>
         </div>
-        <small v-if="!form.workspace">保存时创建独立目录，每次产出会分开保存。</small>
-        <small v-if="original && form.workspace !== original.workspace && !duplicate"
-          >原目录与历史文件保留在原位置。</small
-        >
-      </div>
-      <label class="inline timer"
-        ><input type="checkbox" v-model="enabled" /><CalendarClock :size="16" />定时执行</label
-      >
-      <template v-if="enabled">
-        <div class="pair">
-          <div class="lib-label">
-            重复规则
-            <ChoiceMenu
-              kind="field"
-              label="重复规则"
-              :options="planChoices"
-              :value="form.plan.kind"
-              @change="form.plan.kind = $event as Task['plan']['kind']"
-            />
+        <div class="lib-form extra-input" v-if="form.history">
+          <div class="row">
+            <MessagesSquare :size="16" />会话记录
+            <button class="icon ml" type="button" title="移除会话记录" @click="setRange('')"><X /></button>
           </div>
-          <label v-if="form.plan.kind === 'interval'"
-            >间隔分钟<input type="number" min="1" max="525600" required v-model.number="form.plan.minutes"
-          /></label>
-          <div class="lib-label" v-else>时间<TimeField v-model="form.plan.time" /></div>
-        </div>
-        <div v-if="form.plan.kind === 'once'" class="lib-label">
-          日期<DatePicker v-model="form.plan.date" :zone="form.zone" label="执行日期" />
-        </div>
-        <div class="inline" v-if="form.plan.kind === 'weekly'">
-          <label v-for="(d, i) in weekdays" :key="d" class="inline"
-            ><input type="checkbox" v-model="form.plan.days" :value="i" />{{ d }}</label
-          >
-        </div>
-        <small v-if="scheduleError" class="lib-error">{{ scheduleError }}</small>
-        <small v-else>{{
-          form.plan.paused
-            ? '当前已暂停，恢复后按计划执行'
-            : '预计执行 · ' + times.map((d) => formatTime(d, form.zone)).join('、')
-        }}</small>
-      </template>
-      <label v-if="enabled || form.history"
-        >时区<input v-model.trim="form.zone" required placeholder="Asia/Shanghai"
-      /></label>
-      <details
-        class="lib-section"
-        :open="!!original && (form.structured || form.session !== 'new' || form.notify !== 'all')"
-      >
-        <summary>会话、通知与输出</summary>
-        <div class="lib-form">
           <div class="pair">
             <div class="lib-label">
-              会话策略
-              <ChoiceMenu
-                kind="field"
-                label="会话策略"
-                :options="sessionChoices"
-                :value="form.session"
-                @change="form.session = $event as Task['session']"
-              />
+              时间范围
+              <ChoiceMenu kind="field" label="时间范围" :value="range" :options="ranges" @change="setRange" />
             </div>
             <div class="lib-label">
-              通知
+              授权范围
               <ChoiceMenu
                 kind="field"
-                label="通知"
-                :options="notifications"
-                :value="form.notify"
-                @change="form.notify = $event as Task['notify']"
+                label="授权范围"
+                :value="scope"
+                :options="scopes"
+                @change="scope = $event"
               />
             </div>
           </div>
-          <div class="lib-label" v-if="form.session === 'target'">
-            目标会话
-            <ChoiceMenu
-              kind="field"
-              label="目标会话"
-              search-placeholder="搜索当前目录中的会话"
-              :value="form.target"
-              :options="targetChoices"
-              @change="form.target = $event"
-            />
+          <label v-if="range === 'rolling'"
+            >最近天数<input type="number" required min="1" max="365" v-model.number="days"
+          /></label>
+          <div v-if="scope === 'selected'" class="targets scroll">
+            <label v-for="path in projects" :key="path" class="inline">
+              <input type="checkbox" :value="path" v-model="form.paths" />{{ path }}
+            </label>
+            <small v-if="!projects.length">请先添加项目，或更改授权范围。</small>
           </div>
-          <small v-if="!form.workspace">选择已有目录后，也可以指定该目录中的会话。</small>
-          <label class="inline">
-            <input type="checkbox" v-model="form.structured" @change="toggleStructured" />附加结构化结果
-          </label>
-          <small v-if="form.structured"
-            >额外生成 result.json，方便跨次对比。可在任务说明中指定要保留的字段。</small
-          >
+          <small>将所选范围的提问和正式回复提供给本次 Codex 会话，排除本任务生成的会话。</small>
+          <label v-if="!enabled"
+            >时区<input v-model.trim="form.zone" required placeholder="Asia/Shanghai"
+          /></label>
         </div>
-      </details>
-      <div class="inline opts">
-        <ShieldCheck :size="16" /><SessionOptions
-          v-model:model="form.model"
-          v-model:effort="form.effort"
-          v-model:access="form.access"
-        />
+        <div class="settings-list">
+          <div class="setting task-directory">
+            <span class="row"><FolderOpen :size="17" />工作目录</span>
+            <span
+              class="truncate lib-grow"
+              dir="rtl"
+              :title="form.workspace || directory + '\n保存时自动创建独立目录，每次执行的产出分开保存。'"
+              ><bdi dir="ltr">{{ directory }}</bdi></span
+            >
+            <button type="button" class="plain" @click="pick">选择目录</button>
+            <button
+              type="button"
+              v-if="form.workspace && !form.revision"
+              class="plain"
+              @click="useDefaultDirectory"
+            >
+              自动创建
+            </button>
+          </div>
+          <small v-if="original && form.workspace !== original.workspace && !duplicate"
+            >原目录与历史文件保留在原位置。</small
+          >
+          <div class="setting">
+            <span class="row"><Cpu :size="17" />模型与权限</span>
+            <div class="inline opts ml">
+              <SessionOptions
+                v-model:model="form.model"
+                v-model:effort="form.effort"
+                v-model:access="form.access"
+              />
+            </div>
+          </div>
+          <small v-if="form.access === 'read-only'">只读权限可能需要审批才能保存产出。</small>
+          <p v-if="form.access === 'full'" class="lib-error">
+            完全访问可读写工作目录外的文件且无需审批。请仅对可信任务启用。
+          </p>
+          <label class="setting timer">
+            <CalendarClock :size="17" />定时执行
+            <input type="checkbox" role="switch" v-model="enabled" />
+          </label>
+          <div v-if="enabled" ref="scheduleFields" class="lib-form setting-fields">
+            <div class="pair">
+              <div class="lib-label">
+                重复规则
+                <ChoiceMenu
+                  kind="field"
+                  label="重复规则"
+                  :options="planChoices"
+                  :value="form.plan.kind"
+                  @change="form.plan.kind = $event as Task['plan']['kind']"
+                />
+              </div>
+              <label v-if="form.plan.kind === 'interval'"
+                >间隔分钟<input
+                  type="number"
+                  min="1"
+                  max="525600"
+                  required
+                  v-model.number="form.plan.minutes"
+              /></label>
+              <div class="lib-label" v-else>时间<TimeField v-model="form.plan.time" /></div>
+            </div>
+            <div v-if="form.plan.kind === 'once'" class="lib-label">
+              日期<DatePicker v-model="form.plan.date" :zone="form.zone" label="执行日期" />
+            </div>
+            <div class="inline weekdays" v-if="form.plan.kind === 'weekly'">
+              <label v-for="(d, i) in weekdays" :key="d" class="inline"
+                ><input type="checkbox" v-model="form.plan.days" :value="i" />{{ d }}</label
+              >
+            </div>
+            <small v-if="scheduleError" class="lib-error">{{ scheduleError }}</small>
+            <small v-else-if="form.plan.paused">当前已暂停，恢复后按计划执行</small>
+            <small v-else-if="times.length"
+              >预计执行 · {{ times.map((d) => formatTime(d, form.zone)).join('、') }}</small
+            >
+            <small v-else>正在计算执行时间…</small>
+            <label>时区<input v-model.trim="form.zone" required placeholder="Asia/Shanghai" /></label>
+          </div>
+          <details
+            class="advanced"
+            @toggle="revealOptions"
+            :open="!!original && (form.structured || form.session !== 'new' || form.notify !== 'all')"
+          >
+            <summary class="setting">
+              <Settings2 :size="17" />会话、通知与输出<ChevronRight class="ml" :size="18" />
+            </summary>
+            <div class="lib-form setting-fields">
+              <div class="pair">
+                <div class="lib-label">
+                  会话策略
+                  <ChoiceMenu
+                    kind="field"
+                    label="会话策略"
+                    :options="sessionChoices"
+                    :value="form.session"
+                    @change="form.session = $event as Task['session']"
+                  />
+                </div>
+                <div class="lib-label">
+                  通知
+                  <ChoiceMenu
+                    kind="field"
+                    label="通知"
+                    :options="notifications"
+                    :value="form.notify"
+                    @change="form.notify = $event as Task['notify']"
+                  />
+                </div>
+              </div>
+              <div class="lib-label" v-if="form.session === 'target'">
+                目标会话
+                <ChoiceMenu
+                  kind="field"
+                  label="目标会话"
+                  search-placeholder="搜索当前目录中的会话"
+                  :value="form.target"
+                  :options="targetChoices"
+                  @change="form.target = $event"
+                />
+              </div>
+              <small v-if="!form.workspace">选择已有目录后，也可以指定该目录中的会话。</small>
+              <label class="inline">
+                <input type="checkbox" v-model="form.structured" @change="toggleStructured" />附加结构化结果
+              </label>
+              <small v-if="form.structured"
+                >额外生成 result.json，方便跨次对比。可在任务说明中指定要保留的字段。</small
+              >
+            </div>
+          </details>
+        </div>
       </div>
-      <small v-if="form.access === 'read-only'">只读权限可能需要审批才能保存产出。</small>
-      <p v-if="form.access === 'full'" class="lib-error">
-        完全访问可读写工作目录外的文件且无需审批。请仅对可信任务启用。
-      </p>
       <div class="footbar">
-        <div class="lib-error" v-if="problem">{{ problem }}</div>
+        <div class="lib-error scroll" role="alert" v-if="problem">{{ problem }}</div>
         <div class="row">
           <button type="button" class="plain ml" @click="emit('close')">取消</button>
           <button class="secondary" :disabled="saving || !ready">保存</button>
@@ -485,30 +535,240 @@ async function save(start = false) {
   </dialog>
 </template>
 <style scoped>
+.task-editor {
+  --gutter: 28px;
+  width: min(744px, 94vw);
+  max-height: min(92dvh, 920px);
+  padding: 0;
+  overflow: hidden;
+}
+.task-editor[open],
+form {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.editor-head {
+  flex: none;
+  padding: 20px var(--gutter) 14px;
+}
+.editor-head h2 {
+  font-size: 21px;
+  margin: 0;
+}
+.editor-body {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 18px;
+  padding: 4px var(--gutter) 12px;
+  scroll-padding: 14px;
+  overflow-anchor: none;
+}
+.editor-body label,
+.editor-body .lib-label,
+.editor-body summary {
+  gap: 8px;
+  font-size: 14px;
+}
+.editor-body > label,
+.editor-body > .lib-label > label,
+.editor-body .instructions textarea {
+  font-size: 15px;
+}
+.editor-body small,
+.editor-body .lib-muted {
+  font-size: 13px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+.editor-body p {
+  margin: 0;
+}
+.editor-body :deep(.inline) {
+  gap: 8px;
+}
+.editor-body :deep(.choice-trigger),
+.editor-body :deep(.date-trigger),
+.editor-body :deep(.lib-chip),
+.editor-body .plain {
+  font-size: 14px;
+}
+.instructions {
+  border-radius: 12px;
+  border: 1px solid var(--edge);
+  background: var(--side);
+}
+.instructions:has(textarea:focus) {
+  border-color: var(--accent);
+}
+.editor-body .instructions textarea {
+  display: block;
+  background: transparent;
+  border: 0;
+  padding: 12px 14px;
+  field-sizing: content;
+  resize: none;
+  min-height: 112px;
+  max-height: 40vh;
+  line-height: 1.7;
+}
+.instructions > .inline {
+  padding: 8px 10px 10px;
+}
+.instructions :deep(.lib-add) {
+  border-color: transparent;
+  background: var(--raised);
+  padding: 7px 10px;
+  font-size: 14px;
+}
+.instructions :deep(.lib-add[aria-expanded='true']) {
+  border-color: var(--accent);
+}
 .extra-input {
-  padding: 14px;
+  padding: 16px;
   border: 1px solid var(--edge);
   border-radius: 12px;
-  font-size: 13px;
 }
-.timer {
-  border-top: 1px solid var(--border);
-  padding-top: 16px;
-}
-.opts {
-  background: var(--side);
-  border-radius: 12px;
-  padding: 7px 10px;
-  color: var(--muted);
+.editor-body .weekdays {
+  gap: 16px;
 }
 .targets {
   max-height: 130px;
   overflow-wrap: anywhere;
 }
-dialog {
-  width: min(690px, 94vw);
+.settings-list {
+  border-top: 1px solid var(--border);
+  padding-top: 8px;
+}
+.settings-list .setting {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 50px;
+  color: var(--normal);
+  font-size: 15px;
+}
+.setting > svg,
+.setting .row > svg {
+  color: var(--muted);
+}
+.setting > .row {
+  flex: none;
+  gap: 10px;
+}
+.task-directory .truncate {
+  margin-left: 12px;
+  color: var(--muted);
+  font-size: 14px;
+  text-align: right;
+}
+.task-directory .plain {
+  color: var(--accent);
+}
+.opts {
+  min-width: 0;
+  color: var(--normal);
+  justify-content: flex-end;
+}
+.opts :deep(.choice-trigger) {
+  max-width: 100%;
+}
+.opts :deep(.choice-trigger:not(.caution, :hover, .expanded)) {
+  background: var(--raised);
+}
+.settings-list > .lib-error,
+.settings-list > small {
+  display: block;
+  padding: 0 0 10px 26px;
+}
+.setting-fields {
+  padding: 6px 0 16px 26px;
+  gap: 16px;
+}
+.timer,
+.advanced summary {
+  cursor: pointer;
+  border-radius: 9px;
+  padding: 0 10px;
+  margin-inline: -10px;
+}
+.timer:hover,
+.advanced summary:hover {
+  background: var(--hover);
+}
+.advanced summary::before {
+  display: none;
+}
+.advanced[open] > summary .ml {
+  transform: rotate(90deg);
+}
+.advanced[open] > summary.setting {
+  margin-bottom: 4px;
+}
+.timer input[role='switch'] {
+  display: block;
+  justify-items: start;
+  width: 36px;
+  height: 21px;
+  margin-left: auto;
+  padding: 3px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--dim);
+}
+.settings-list .timer input[role='switch']::before {
+  content: '';
+  display: block;
+  width: 15px;
+  height: 15px;
+  background: white;
+  border: 0;
+  border-radius: 50%;
+}
+.timer input[role='switch']:checked {
+  background: var(--accent);
+}
+.timer input[role='switch']:checked::before {
+  background: var(--ink);
+  transform: translateX(15px);
+}
+.task-editor .footbar {
+  flex: none;
+  position: static;
+  padding: 16px var(--gutter);
 }
 .footbar .lib-error {
-  margin-bottom: 8px;
+  margin-bottom: 10px;
+  max-height: 15vh;
+}
+.footbar .row {
+  gap: 12px;
+}
+.footbar button {
+  font-size: 14px;
+  padding: 9px 18px;
+}
+@media (max-height: 710px), (max-width: 680px) {
+  .task-editor {
+    --gutter: 20px;
+    max-height: calc(100dvh - 32px);
+  }
+  .editor-head,
+  .task-editor .footbar {
+    padding-block: 12px;
+  }
+  .editor-body {
+    gap: 14px;
+    padding-block: 4px 8px;
+  }
+  .settings-list .setting {
+    min-height: 44px;
+  }
+  .editor-body .instructions textarea {
+    min-height: 92px;
+    max-height: 32vh;
+  }
+  .setting-fields {
+    padding-left: 0;
+  }
 }
 </style>
