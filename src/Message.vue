@@ -2,8 +2,10 @@
 import MarkdownIt from 'markdown-it'
 import { isDiagram } from './diagrams'
 import { installFileRefs, mentionsIn } from './fileRefs'
-const md = new MarkdownIt({ html: false, linkify: false, breaks: true })
-md.disable(['image', 'autolink'])
+const md = new MarkdownIt({ html: false, linkify: true, breaks: true })
+md.disable('image')
+// Require an explicit scheme so filenames and package names stay local.
+md.linkify.set({ fuzzyLink: false, fuzzyEmail: false }).add('//', null)
 // Keep conversation content from navigating the privileged desktop webview.
 const validateLink = md.validateLink
 md.validateLink = (url) => validateLink(url) || /^file:\/\/\/[a-z]:\//i.test(url)
@@ -43,7 +45,7 @@ import {
   MessageSquare,
   Pencil,
 } from 'lucide-vue-next'
-import type { Item } from './board'
+import { openBrowser, type Item } from './board'
 import { call } from 'mygo-runtime'
 import type { EditSummary } from './turnChanges'
 import { documentCandidates } from './documents'
@@ -141,8 +143,26 @@ watchPostEffect(() => {
     source: body.value.diagrams[i],
   }))
 })
-function copyCode(event: MouseEvent) {
-  const button = (event.target as Element).closest('.copy-code')
+function markdownAction(event: MouseEvent | KeyboardEvent) {
+  const target = event.target as Element
+  const link = target.closest<HTMLElement>('.web-link')
+  if (link?.dataset.url) {
+    if (event.type === 'mousedown') {
+      // Chromium won't start text selection on a focusable span. Restore
+      // keyboard access once the native mousedown action has run.
+      link.removeAttribute('tabindex')
+      requestAnimationFrame(() => (link.tabIndex = 0))
+      return
+    }
+    if (event instanceof KeyboardEvent) {
+      event.preventDefault()
+      if (event.repeat) return
+    } else if (event.detail && window.getSelection()?.isCollapsed === false) return
+    void openBrowser(link.dataset.url)
+    return
+  }
+  if (event.type !== 'click') return
+  const button = target.closest('.copy-code')
   const block = button?.parentElement?.querySelector('pre code')
   if (block) void copy(block.textContent || '', '代码')
 }
@@ -252,7 +272,9 @@ function copyCode(event: MouseEvent) {
       v-html="body.html"
       class="markdown"
       :data-source-root="cwd"
-      @click="copyCode"
+      @mousedown.left="markdownAction"
+      @click="markdownAction"
+      @keydown.enter="markdownAction"
     ></article>
     <Teleport v-for="({ target, source }, i) in diagrams" :key="i" :to="target">
       <DiagramBlock :source="source" />
@@ -267,7 +289,15 @@ function copyCode(event: MouseEvent) {
       <summary>
         <ChevronRight class="chev" /><span class="truncate">思考摘要 · {{ text }}</span>
       </summary>
-      <article v-if="open.has(-1)" v-html="body.html" class="markdown" :data-source-root="cwd"></article>
+      <article
+        v-if="open.has(-1)"
+        v-html="body.html"
+        class="markdown"
+        :data-source-root="cwd"
+        @mousedown.left="markdownAction"
+        @click="markdownAction"
+        @keydown.enter="markdownAction"
+      ></article>
     </details>
   </template>
 </template>

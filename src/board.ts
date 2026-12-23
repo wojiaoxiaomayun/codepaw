@@ -314,6 +314,13 @@ export async function openProjectFolder(cwd: string) {
     toast('无法打开项目文件夹 · ' + message(e))
   }
 }
+export async function openBrowser(url: string) {
+  try {
+    await call('Board.OpenTerminalURL', url)
+  } catch (e) {
+    toast('打开链接失败 · ' + message(e))
+  }
+}
 export async function request<T>(method: string, params: object): Promise<T> {
   const raw = await call<string>('Board.Request', method, JSON.stringify(params))
   return JSON.parse(raw)

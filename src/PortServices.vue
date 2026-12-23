@@ -2,7 +2,7 @@
 import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, useId, watch } from 'vue'
 import { call } from 'mygo-runtime'
 import { ArrowUpRight, Cable, CircleAlert, Copy, LoaderCircle, RefreshCw, Square } from 'lucide-vue-next'
-import { connected, message, toast } from './board'
+import { connected, message, openBrowser, toast } from './board'
 import { copy } from './messageActions'
 
 type Service = {
@@ -43,14 +43,6 @@ async function refresh() {
 function toggle() {
   confirming.value = ''
   if (panel.value?.matches(':popover-open')) void refresh()
-}
-
-async function open(address: string) {
-  try {
-    await call('Board.OpenTerminalURL', 'http://' + address)
-  } catch (e) {
-    toast('打开地址失败 · ' + message(e))
-  }
 }
 
 async function confirmStop(service: Service) {
@@ -148,7 +140,11 @@ onUnmounted(() => {
         >
           <span class="truncate">{{ address }}</span><Copy :size="13" />
         </button>
-        <button class="icon ml" :title="'在浏览器中打开 http://' + address" @click="open(address)">
+        <button
+          class="icon ml"
+          :title="'在浏览器中打开 http://' + address"
+          @click="openBrowser('http://' + address)"
+        >
           <ArrowUpRight />
         </button>
       </div>

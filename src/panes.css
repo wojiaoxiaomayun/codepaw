@@ -431,6 +431,20 @@ main:has(.terminal-panel.expanded) .workspace {
 .markdown {
   line-height: 1.77;
 }
+.markdown .web-link {
+  color: var(--accent);
+  cursor: pointer;
+  overflow-wrap: anywhere;
+  border-radius: 3px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-decoration-color: color-mix(in srgb, currentColor 40%, transparent);
+}
+.markdown .web-link:hover,
+.markdown .web-link:focus-visible {
+  background: var(--highlight);
+  text-decoration-color: currentColor;
+}
 .markdown > :first-child {
   margin-top: 0;
 }

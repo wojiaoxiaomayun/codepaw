@@ -99,6 +99,20 @@ export function mentionsIn(text: string, pastes?: PasteRange[]) {
 
 export function installFileRefs(md: MarkdownIt) {
   const escape = md.utils.escapeHtml
+  // Keep the text selectable without giving the WebView a navigable href.
+  // The desktop bridge validates the URL again before opening.
+  function webLink(href: string) {
+    if (!/^https?:\/\/[^/?#]/i.test(href) || /[\s\\"]/.test(href)) return
+    if (!URL.canParse(href) || /^https?:\/\/[^/?#]*@/i.test(href)) return
+    const url = escape(href)
+    return (
+      '<span role="link" tabindex="0" class="web-link" data-url="' +
+      url +
+      '" title="在默认浏览器中打开 ' +
+      url +
+      '">'
+    )
+  }
   function button(file: SourceRef) {
     return (
       '<button type="button" class="source-link" data-source="' +
@@ -118,11 +132,14 @@ export function installFileRefs(md: MarkdownIt) {
   md.renderer.rules.link_open = (tokens, i, _, env) => {
     const href = String(tokens[i].attrGet('href') || '')
     let caption = ''
-    for (let j = i + 1; j < tokens.length && tokens[j].type !== 'link_close'; j++)
-      caption += tokens[j].content
-    const file = typeof env?.cwd === 'string' && sourceRef(href, env.cwd, caption)
+    let j = i + 1
+    for (; j < tokens.length && tokens[j].type !== 'link_close'; j++) caption += tokens[j].content
+    // Linkify can stop at the username of a bare URL containing credentials.
+    const partial = tokens[i].markup === 'linkify' && /^(?::[^\s/?#]*)?@/.test(tokens[j + 1]?.content || '')
+    const web = !partial && webLink(href)
+    const file = !web && typeof env?.cwd === 'string' && sourceRef(href, env.cwd, caption)
     if (env) env.link = file ? 'button' : 'span'
-    return file ? button(file) : '<span class="link" title="' + escape(href) + '">'
+    return web || (file ? button(file) : '<span class="link" title="' + escape(href) + '">')
   }
   md.renderer.rules.link_close = (_tokens, _i, _opts, env) => {
     const button = env?.link === 'button'
@@ -131,6 +148,8 @@ export function installFileRefs(md: MarkdownIt) {
   }
   md.renderer.rules.code_inline = (tokens, i, options, env, self) => {
     const value = tokens[i].content
+    const web = !env?.link && webLink(value)
+    if (web) return web + code_inline!(tokens, i, options, env, self) + '</span>'
     const file = typeof env?.cwd === 'string' && !env.link && sourceRef(value, env.cwd)
     return file ? button(file) + escape(value) + '</button>' : code_inline!(tokens, i, options, env, self)
   }

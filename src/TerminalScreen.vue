@@ -6,7 +6,7 @@ import { terminalExcerpt, type TerminalExcerpt } from './terminalOutput'
 import { FitAddon } from '@xterm/addon-fit'
 import { WebLinksAddon } from '@xterm/addon-web-links'
 import '@xterm/xterm/css/xterm.css'
-import { message, toast } from './board'
+import { message, openBrowser, toast } from './board'
 
 const props = defineProps<{ cwd: string; active: boolean; light: boolean }>()
 const emit = defineEmits<{ exit: []; menu: [event: MouseEvent, output: TerminalExcerpt] }>()
@@ -33,7 +33,7 @@ const linkHint = ref('')
 const links = {
   activate(event: MouseEvent, uri: string) {
     if (!event.ctrlKey || event.button !== 0 || term?.hasSelection()) return
-    void call('Board.OpenTerminalURL', uri).catch((e) => toast('打开链接失败 · ' + message(e)))
+    void openBrowser(uri)
   },
   hover(_event: MouseEvent, uri: string) {
     linkHint.value = 'Ctrl + 鼠标左键在浏览器中打开\n' + uri
