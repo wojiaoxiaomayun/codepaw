@@ -60,6 +60,12 @@ func (b *Board) SaveResource(item resource, secret string) error {
 		return err
 	}
 	item.Name = strings.TrimSpace(item.Name)
+	if item.Refs == nil {
+		item.Refs = []string{}
+	}
+	if item.Fields == nil {
+		item.Fields = []resourceField{}
+	}
 	if item.Name == "" || item.ID == "" || item.Kind == "" || len(item.Text) > 500000 {
 		return errors.New("请填写资源名称，正文不能超过 500 KB")
 	}
@@ -110,6 +116,7 @@ func (b *Board) SaveResource(item resource, secret string) error {
 				return err
 			}
 		} else if item.Credential != "" {
+			// Explicitly reusing another binding is only valid for the same URL.
 			var endpoint string
 			if tx.QueryRow("SELECT endpoint FROM credentials WHERE id=?", item.Credential).Scan(&endpoint) != nil || endpoint != item.Endpoint {
 				return errors.New("访问地址已变化，请重新绑定凭据")
@@ -160,6 +167,13 @@ func (b *Board) DeleteResource(id, revision string) error {
 		return err
 	}
 	return s.write(func(tx *sql.Tx) error {
+		var used bool
+		if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM todos t, json_each(t.body,'$.resourceIds') r WHERE r.value=?)`, id).Scan(&used); err != nil {
+			return err
+		}
+		if used {
+			return errors.New("资源仍被待办引用，请先移除关联")
+		}
 		result, err := tx.Exec("DELETE FROM resources WHERE id=? AND revision=?", id, revision)
 		if err != nil {
 			return errors.New("该分组非空或资源仍被引用，请先移除关联")
@@ -174,11 +188,17 @@ func (b *Board) DeleteResource(id, revision string) error {
 // A fixed, explicitly bound, read-only source. No direct credential getter,
 // arbitrary URL override, redirects or shell interpolation.
 func (s *workspaceStore) readSource(ctx context.Context, id, revision string) (string, error) {
-	var endpoint string
+	var endpoint, credential string
 	var sealed []byte
-	err := s.db.QueryRow(`SELECT body->>'endpoint',protected FROM resources r LEFT JOIN credentials c ON c.id=r.body->>'credential' AND c.endpoint=r.body->>'endpoint' WHERE r.id=? AND revision=?`, id, revision).Scan(&endpoint, &sealed)
+	err := s.db.QueryRow(`SELECT body->>'endpoint',body->>'credential',protected
+		FROM resources r LEFT JOIN credentials c
+		ON c.id=r.body->>'credential' AND c.endpoint=r.body->>'endpoint'
+		WHERE r.id=? AND revision=?`, id, revision).Scan(&endpoint, &credential, &sealed)
 	if err != nil {
 		return "", errConflict
+	}
+	if credential != "" && len(sealed) == 0 {
+		return "", errors.New("本机凭据缺失，请重新绑定")
 	}
 	if err = validateEndpoint(endpoint); err != nil {
 		return "", err

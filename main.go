@@ -395,12 +395,28 @@ func (b *Board) ChooseFolder(ctx context.Context) (string, error) {
 	return filepath.Clean(paths[0]), nil
 }
 
+func (b *Board) PickTaskFolder(ctx context.Context, read bool) (object, error) {
+	paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Parent: mygo.CallerWindow(ctx), Title: "选择任务目录", Directory: true})
+	if err != nil || len(paths) == 0 {
+		return nil, err
+	}
+	path := filepath.Clean(paths[0])
+	var doc taskDocument
+	if read {
+		doc, err = readTaskDocument(path)
+		if err != nil && !os.IsNotExist(err) {
+			return nil, err
+		}
+	}
+	return object{"path": path, "document": doc}, nil
+}
+
 func (b *Board) Notify(id, status, title string) error {
 	if id == "" || len(id) > 100 {
 		return errors.New("通知缺少会话")
 	}
 	switch status {
-	case "已完成", "失败", "等待确认", "待回复":
+	case "已完成", "失败", "等待确认", "待回复", "提醒", "异常", "已中断":
 	default:
 		return errors.New("未知的通知类型")
 	}

@@ -1,0 +1,827 @@
+<script setup lang="ts">
+import { computed, ref, watch, nextTick, onMounted } from 'vue'
+import {
+  ArrowLeft,
+  BookOpen,
+  CalendarClock,
+  CheckCircle2,
+  ChevronRight,
+  Copy,
+  FileText,
+  FolderOpen,
+  Inbox,
+  ListRestart,
+  LoaderCircle,
+  MessageCircle,
+  Pause,
+  Pencil,
+  Play,
+  Plus,
+  Search,
+  Settings2,
+  Square,
+  Timer,
+  Trash2,
+  TriangleAlert,
+  X,
+} from 'lucide-vue-next'
+import { call } from 'mygo-runtime'
+import { connected, interrupt, make, message, openProjectFolder, sessionDefaults, toast } from './board'
+import {
+  taskList,
+  runs,
+  live,
+  levels,
+  runStates,
+  planLabel,
+  formatTime,
+  runNow,
+  conversation,
+  sessionFor,
+  stopPreparing,
+  selectedTask,
+  type Task,
+  type Run,
+} from './tasks'
+import { writeStore, schedulerError, nativeStore } from './store'
+import TaskEditor from './TaskEditor.vue'
+import { createMarkdown } from './markdown'
+const md = createMarkdown()
+md.disable('image')
+const query = ref('')
+const filter = ref('全部')
+const edit = ref<{ task?: Task; duplicate: boolean }>()
+const remove = ref('')
+const confirm = ref<HTMLDialogElement>()
+const folder = ref('')
+const showRoot = ref(false)
+const selected = ref('')
+const tab = ref('执行记录')
+const source = ref('')
+const day = ref('')
+const preview = ref<HTMLDialogElement>()
+const content = ref('')
+const isMarkdown = ref(false)
+const fileName = ref('')
+const selectedFiles = ref<string[]>([])
+const memoryDialog = ref<HTMLDialogElement>()
+const memory = ref({ text: '', hash: '' })
+const memoryTask = ref<Task>()
+const memoryProblem = ref('')
+const memorySaving = ref(false)
+async function showMemory(t: Task) {
+  try {
+    const doc = await call<{ text: string; hash: string }>('Board.TaskMemory', t.id)
+    if (selectedTask.value !== t.id) return
+    memory.value = doc
+    memoryProblem.value = ''
+    memoryTask.value = t
+    memoryDialog.value?.showModal()
+  } catch (e) {
+    toast(message(e))
+  }
+}
+async function saveMemory() {
+  const t = memoryTask.value
+  if (!t || memorySaving.value) return
+  memorySaving.value = true
+  try {
+    await writeStore('SaveTaskMemory', t.id, t.revision, memory.value.hash, memory.value.text)
+    memoryDialog.value?.close()
+  } catch (e) {
+    memoryProblem.value = message(e)
+  } finally {
+    memorySaving.value = false
+  }
+}
+const active = computed(() => taskList.value.find((t) => t.id === selectedTask.value))
+const history = computed(() => runs.value.filter((r) => r.taskId === active.value?.id))
+const filtered = computed(() => {
+  const dates = new Intl.DateTimeFormat('sv-SE', { timeZone: active.value?.zone })
+  return history.value.filter(
+    (r) =>
+      (!source.value || r.source === source.value) && (!day.value || dates.format(r.created) === day.value),
+  )
+})
+const current = computed(() => filtered.value.find((r) => r.id === selected.value) || filtered.value[0])
+const columns = computed(() =>
+  Array.from(new Set(history.value.flatMap((r) => Object.keys(r.result?.metrics || {})))),
+)
+const byTask = computed(() => {
+  const map = new Map<string, Run>()
+  for (const r of runs.value) if (!map.has(r.taskId) || live(r)) map.set(r.taskId, r)
+  return map
+})
+const status = (t: Task) => (!t.plan.kind ? '未设置' : t.plan.paused ? '已暂停' : '已启用')
+const list = computed(() =>
+  taskList.value.filter(
+    (t) =>
+      (filter.value === '全部' || status(t) === filter.value) &&
+      [t.name, t.workspace].join(' ').toLowerCase().includes(query.value.trim().toLowerCase()),
+  ),
+)
+const start = (t: Task) => runs.value.find((r) => r.taskId === t.id && live(r))
+const result = (r: Run) => r.error || r.summary || runStates[r.status]
+function clearFilters() {
+  query.value = ''
+  filter.value = '全部'
+}
+function reset() {
+  selected.value = ''
+  selectedFiles.value = []
+  source.value = ''
+  day.value = ''
+  tab.value = '执行记录'
+}
+watch(selectedTask, reset)
+function open(t: Task) {
+  selectedTask.value = t.id
+  const r = start(t)
+  if (r) nextTick(() => (selected.value = r.id))
+}
+async function configureRoot() {
+  try {
+    const result = await call<{ path: string } | null>('Board.PickTaskFolder', false)
+    if (!result) return
+    await writeStore('SetTaskRoot', result.path)
+    folder.value = result.path
+  } catch (e) {
+    toast(message(e))
+  }
+}
+onMounted(async () => {
+  if (nativeStore())
+    try {
+      folder.value = await call<string>('Board.TaskRoot')
+    } catch (e) {
+      toast(message(e))
+    }
+})
+async function manage(t: Task, action: string) {
+  if (action === 'delete' && remove.value !== t.id) {
+    remove.value = t.id
+    confirm.value?.showModal()
+    return
+  }
+  try {
+    await writeStore('ManageTask', t.id, t.revision, action)
+    if (action === 'delete') {
+      selectedTask.value = ''
+      confirm.value?.close()
+    }
+  } catch (e) {
+    toast(message(e))
+  }
+}
+async function submit(id: string, retry = '') {
+  try {
+    const task = taskList.value.find((t) => t.id === id)
+    if (task && start(task)) {
+      const r = start(task)!
+      open(task)
+      if (r.status === 'waiting') conversation(r)
+      return
+    }
+    reset()
+    await runNow(id, retry)
+  } catch (e) {
+    toast(message(e))
+  }
+}
+function saved(id: string, run: boolean) {
+  edit.value = undefined
+  clearFilters()
+  if (run) void submit(id)
+  else selectedTask.value = id
+}
+async function stop(r: Run) {
+  const s = sessionFor(r)
+  if (r.status === 'queued') {
+    try {
+      await writeStore('RecordTask', r.id, { status: 'interrupted', error: '已取消排队' })
+    } catch (e) {
+      toast(message(e))
+    }
+  } else if (stopPreparing(r.id)) toast('正在停止，将在当前读取结束后取消执行')
+  else if (s?.active) await interrupt(s)
+  else toast('请进入对应会话处理或停止执行')
+}
+async function viewFile(r: Run, path: string) {
+  try {
+    let data = await call<string>('Board.TaskPreview', r.id, path)
+    fileName.value = path || '本次输入快照'
+    isMarkdown.value = /\.md$/i.test(path)
+    if (!path || path === 'result.json') data = JSON.stringify(JSON.parse(data), null, 2)
+    content.value = data
+    preview.value?.showModal()
+  } catch (e) {
+    toast('无法读取文件 · ' + message(e))
+  }
+}
+function ask(t: Task) {
+  const s = make(t.workspace, sessionDefaults.value)
+  s.draft.text = '请结合选中的任务报告，'
+  s.draft.files = selectedFiles.value.map((path) => ({
+    name: path.split(/[\\/]/).pop()!,
+    data: path,
+    kind: 'path',
+    size: 0,
+  }))
+}
+</script>
+<template>
+  <section class="library-page task-page">
+    <div v-if="schedulerError" class="lib-error">调度异常 · {{ schedulerError }}</div>
+    <template v-if="!active">
+      <div class="row page-head">
+        <h1>任务</h1>
+        <small class="optional"
+          >{{ taskList.length }} 项 · {{ taskList.filter((t) => t.next).length }} 个计划已启用</small
+        >
+        <label class="searchbar ml"
+          ><Search /><input v-model="query" placeholder="搜索任务" aria-label="搜索任务"
+        /></label>
+        <button class="icon" :class="{ lit: showRoot }" title="任务存储目录" @click="showRoot = !showRoot">
+          <Settings2 />
+        </button>
+        <button class="primary" @click="edit = { duplicate: false }"><Plus :size="16" />新建任务</button>
+      </div>
+      <div class="storage" v-if="showRoot">
+        <div class="row">
+          <span>任务根目录</span><code class="truncate lib-grow" :title="folder">{{ folder }}</code
+          ><button class="secondary" @click="configureRoot">更改目录</button>
+        </div>
+        <small>仅影响以后自动创建的任务目录，已有文件保留原位置。</small>
+      </div>
+      <div class="row schedule-filters">
+        <span class="lib-muted">计划</span
+        ><button
+          v-for="f in ['全部', '已启用', '已暂停', '未设置']"
+          :key="f"
+          :class="['plain', { picked: filter === f }]"
+          @click="filter = f"
+        >
+          {{ f }}
+        </button>
+      </div>
+      <div class="scroll task-body">
+        <div v-if="list.length" class="task-grid">
+          <article v-for="t of list" :key="t.id" class="task-card">
+            <button class="row title" @click="open(t)">
+              <span class="stamp"><CalendarClock v-if="t.plan.kind" /><Timer v-else /></span>
+              <span class="lib-grow"
+                ><strong class="truncate">{{ t.name }}</strong>
+                <small class="truncate"
+                  >{{ planLabel(t.plan) }}{{ t.plan.paused ? ' · 已暂停' : '' }}</small
+                ></span
+              >
+              <ChevronRight :size="16" />
+            </button>
+            <div class="card-info" @click="open(t)">
+              <template v-if="byTask.get(t.id)">
+                <div v-for="r of [byTask.get(t.id)!]" :key="r.id" class="row">
+                  <span :class="['state', r.status, r.level]">{{ runStates[r.status] }}</span>
+                  <span v-if="r.result" :class="['state', r.level]">{{ levels[r.level] }}</span>
+                  <span
+                    v-if="r.error || (r.status === 'done' && t.structured && r.level === 'unknown')"
+                    class="state warning"
+                    >待核查</span
+                  >
+                  <small class="ml">{{ formatTime(r.created) }}</small>
+                </div>
+                <p>{{ result(byTask.get(t.id)!) }}</p>
+              </template>
+              <p v-else>尚未执行 · 报告将保存在独立目录中</p>
+              <small v-if="t.next">下次执行　{{ formatTime(t.next, t.zone) }} · {{ t.zone }}</small>
+            </div>
+            <div class="row card-footer">
+              <button class="icon" title="打开任务目录" @click="openProjectFolder(t.workspace)">
+                <FolderOpen />
+              </button>
+              <button
+                class="icon"
+                title="编辑任务"
+                :disabled="!!start(t)"
+                @click="edit = { task: t, duplicate: false }"
+              >
+                <Pencil />
+              </button>
+              <button
+                v-if="t.plan.kind"
+                class="icon"
+                :title="t.plan.paused ? '恢复计划' : '暂停计划'"
+                @click="manage(t, t.plan.paused ? 'resume' : 'pause')"
+              >
+                <ListRestart v-if="t.plan.paused" /><Pause v-else />
+              </button>
+              <button class="primary ml" :disabled="!connected && !start(t)" @click="submit(t.id)">
+                <Play :size="13" />{{
+                  start(t)?.status === 'waiting' ? '去回复' : start(t) ? '查看执行' : '立即执行'
+                }}
+              </button>
+            </div>
+          </article>
+        </div>
+        <div v-else class="lib-empty">
+          <CalendarClock :size="44" />
+          <h3>{{ taskList.length ? '没有匹配的任务' : '创建可重复执行的任务' }}</h3>
+          <p v-if="!taskList.length">
+            工作周报、日常巡检或文档整理都可以独立运行。每个任务有自己的目录和历史报告。
+          </p>
+          <button v-if="taskList.length" class="secondary" @click="clearFilters">清除筛选</button>
+          <button v-else class="secondary" @click="edit = { duplicate: false }">
+            <Plus :size="15" />创建第一个任务
+          </button>
+        </div>
+      </div>
+    </template>
+    <template v-else>
+      <div class="row page-head detail-head">
+        <button class="icon" title="返回全部任务" @click="selectedTask = ''"><ArrowLeft /></button>
+        <h1 class="truncate lib-grow">{{ active.name }}</h1>
+        <button class="icon" title="任务记忆" @click="showMemory(active)"><BookOpen /></button>
+        <button class="icon" title="复制任务" @click="edit = { task: active, duplicate: true }">
+          <Copy />
+        </button>
+        <button
+          class="icon"
+          title="编辑任务"
+          :disabled="!!start(active)"
+          @click="edit = { task: active, duplicate: false }"
+        >
+          <Pencil />
+        </button>
+        <button class="icon" title="删除任务" :disabled="!!start(active)" @click="manage(active, 'delete')">
+          <Trash2 />
+        </button>
+        <button class="primary" :disabled="!connected && !start(active)" @click="submit(active.id)">
+          <Play :size="14" />{{
+            start(active)?.status === 'waiting' ? '去回复' : start(active) ? '查看执行' : '立即执行'
+          }}
+        </button>
+      </div>
+      <div class="scroll task-body">
+        <div class="summary">
+          <div class="row wrap">
+            <CalendarClock :size="16" class="accent" /><strong>{{ planLabel(active.plan) }}</strong>
+            <small>{{
+              active.plan.paused
+                ? '已暂停'
+                : active.next
+                  ? '下次 ' + formatTime(active.next, active.zone) + ' · ' + active.zone
+                  : '可随时立即执行'
+            }}</small>
+            <button
+              v-if="active.plan.kind"
+              class="plain ml"
+              @click="manage(active, active.plan.paused ? 'resume' : 'pause')"
+            >
+              {{ active.plan.paused ? '恢复计划' : '暂停计划' }}
+            </button>
+            <button v-if="active.plan.kind" class="plain" @click="manage(active, 'cancel')">取消计划</button>
+          </div>
+          <button class="plain dir" @click="openProjectFolder(active.workspace)" :title="active.workspace">
+            <FolderOpen :size="15" /><span class="truncate">{{ active.workspace }}</span>
+          </button>
+          <p v-if="history[0]">{{ result(history[0]) }}</p>
+        </div>
+        <div class="row tools">
+          <button
+            v-for="option in ['执行记录', '任务产出', '数据报表']"
+            :key="option"
+            :class="['plain', { picked: tab === option }]"
+            @click="tab = option"
+          >
+            {{ option }}
+          </button>
+          <input
+            v-if="tab === '执行记录'"
+            type="date"
+            v-model="day"
+            class="lib-select ml"
+            aria-label="按执行日期筛选"
+            :title="'执行日期 · ' + active.zone"
+          />
+          <select v-model="source" v-if="tab === '执行记录'" class="lib-select" aria-label="按触发来源筛选">
+            <option value="">全部来源</option>
+            <option value="manual">手动</option>
+            <option value="scheduled">定时</option>
+          </select>
+          <button
+            v-if="tab === '任务产出'"
+            class="secondary ml"
+            :disabled="!selectedFiles.length"
+            @click="ask(active)"
+          >
+            <MessageCircle :size="14" />选中报告后追问
+          </button>
+        </div>
+        <div v-if="tab === '执行记录' && current" class="history-panels">
+          <div class="entries">
+            <button
+              v-for="r in filtered"
+              :key="r.id"
+              class="entry-row"
+              :class="{ picked: r.id === current.id }"
+              @click="selected = r.id"
+            >
+              <div class="row">
+                <span :class="['state', r.status]">{{ runStates[r.status] }}</span>
+                <small class="ml">{{
+                  r.retry ? '补跑 / 重试' : r.source === 'manual' ? '手动' : '定时'
+                }}</small>
+              </div>
+              <small>{{ formatTime(r.created, active.zone) }}</small>
+            </button>
+          </div>
+          <div class="run-info">
+            <div class="row wrap">
+              <LoaderCircle v-if="live(current)" class="spin" :size="18" /><CheckCircle2
+                v-else-if="current.status === 'done'"
+                class="accent"
+                :size="18"
+              /><TriangleAlert v-else :size="18" />
+              <b>{{ runStates[current.status] }}</b>
+              <span v-if="current.result || active.structured" :class="['state', current.level]">{{
+                levels[current.level]
+              }}</span>
+              <button v-if="current.threadId" class="plain ml" @click="conversation(current)">
+                <MessageCircle :size="14" />{{ current.status === 'waiting' ? '去回复' : '查看会话' }}
+              </button>
+              <button v-if="live(current)" class="plain" @click="stop(current)">
+                <Square :size="13" />停止
+              </button>
+              <button
+                v-else-if="current.status !== 'done'"
+                class="plain"
+                :disabled="!!start(active)"
+                @click="submit(active.id, current.id)"
+              >
+                {{ current.status === 'skipped' ? '补跑' : '重试' }}
+              </button>
+            </div>
+            <p v-if="current.error" class="lib-error">{{ current.error }}</p>
+            <p v-if="current.summary" class="run-text">{{ current.summary }}</p>
+            <div class="stats">
+              <small v-if="current.planned"
+                >原计划　{{ formatTime(current.planned, active.zone)
+                }}{{
+                  current.missed > 1
+                    ? ' 至 ' + formatTime(current.lastMissed, active.zone) + ' · 补跑首个时段'
+                    : ''
+                }}</small
+              >
+              <small v-if="current.from"
+                >分析区间　{{ formatTime(current.from, active.zone) }} 至
+                {{ formatTime(current.until, active.zone) }}</small
+              >
+              <small v-if="current.start"
+                >开始　{{ formatTime(current.start, active.zone) }}　{{
+                  current.end ? Math.max(0, Math.round((current.end - current.start) / 1000)) + ' 秒' : ''
+                }}　{{ current.tokens ? current.tokens.toLocaleString() + ' tokens' : '' }}</small
+              >
+            </div>
+            <div v-if="current.result?.metrics" class="row wrap">
+              <span v-for="(v, k) in current.result.metrics" :key="k" class="lib-chip"
+                >{{ k }} · {{ v }}</span
+              >
+            </div>
+            <button
+              v-for="f of current.files"
+              :key="f.path"
+              class="plain file"
+              @click="viewFile(current, f.path)"
+            >
+              <FileText :size="14" /><span class="truncate">{{ f.path }}</span
+              ><small class="ml">{{ f.size.toLocaleString() }} B</small>
+            </button>
+            <div class="row wrap">
+              <button
+                v-if="current.output"
+                class="plain"
+                @click="openProjectFolder(current.workspace + '\\' + current.output)"
+              >
+                <FolderOpen :size="15" />产出目录
+              </button>
+              <button v-if="current.start" class="plain" @click="viewFile(current, '')">输入快照</button>
+            </div>
+          </div>
+        </div>
+        <div v-else-if="tab === '任务产出' && history.some((r) => r.files.length)">
+          <div v-for="r in history.filter((r) => r.files.length)" :key="r.id" class="file-group">
+            <small>{{ formatTime(r.created, active.zone) }} · {{ r.output }}</small>
+            <div class="row" v-for="f in r.files" :key="f.path">
+              <input
+                type="checkbox"
+                :aria-label="'选择 ' + f.path"
+                v-model="selectedFiles"
+                :value="r.workspace + '\\' + r.output + '\\' + f.path"
+              />
+              <button class="plain file" @click="viewFile(r, f.path)">
+                <FileText :size="14" />{{ f.path }}
+              </button>
+            </div>
+          </div>
+        </div>
+        <div class="scroll" v-else-if="tab === '数据报表' && history.length">
+          <table>
+            <thead>
+              <tr>
+                <th>时间</th>
+                <th>执行状态</th>
+                <th>业务结果</th>
+                <th v-for="k in columns" :key="k">{{ k }}</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="r in history" :key="r.id">
+                <td>{{ formatTime(r.created, active.zone) }}</td>
+                <td>{{ runStates[r.status] }}</td>
+                <td>{{ levels[r.level] }}</td>
+                <td v-for="k in columns" :key="k">{{ r.result?.metrics?.[k] ?? '—' }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <div v-else class="lib-empty"><Inbox :size="32" />暂无{{ tab }}</div>
+      </div>
+    </template>
+    <TaskEditor
+      v-if="edit"
+      :original="edit.task"
+      :duplicate="edit.duplicate"
+      @close="edit = undefined"
+      @saved="saved"
+    />
+    <dialog ref="confirm" class="lib-dialog" @close="remove = ''">
+      <h2>删除「{{ active?.name }}」？</h2>
+      <p>将移除任务及其计划，保留原工作目录、报告与 Codex 会话。</p>
+      <div class="row footbar">
+        <button class="plain ml" @click="confirm?.close()">取消</button
+        ><button class="secondary lib-danger" v-if="active" @click="manage(active, 'delete')">
+          确认删除
+        </button>
+      </div>
+    </dialog>
+    <dialog ref="memoryDialog" class="lib-dialog scroll" @close="memoryTask = undefined">
+      <h2>任务记忆</h2>
+      <form class="lib-form" v-if="memoryTask" @submit.prevent="saveMemory">
+        <label
+          >MEMORY.md<textarea
+            aria-label="任务记忆"
+            rows="10"
+            v-model="memory.text"
+            :readonly="!!start(memoryTask)"
+            placeholder="例如，每次沿用的统计口径或上次处理到的位置"
+          />
+        </label>
+        <small>保存在任务目录，后续执行可读取和更新。请勿存放密码或密钥。</small>
+        <p class="lib-error" v-if="memoryProblem">{{ memoryProblem }}</p>
+        <div class="row footbar">
+          <button class="plain" type="button" :disabled="!!start(memoryTask)" @click="memory.text = ''">
+            清空内容
+          </button>
+          <button class="plain ml" type="button" @click="memoryDialog?.close()">关闭</button>
+          <button class="primary" :disabled="memorySaving || !!start(memoryTask)">保存记忆</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog ref="preview" class="lib-dialog scroll report">
+      <div class="row">
+        <h2 class="truncate">{{ fileName }}</h2>
+        <button class="icon ml" title="关闭预览" @click="preview?.close()"><X /></button>
+      </div>
+      <div v-if="isMarkdown" class="markdown" v-html="md.render(content)"></div>
+      <pre v-else class="lib-preview">{{ content }}</pre>
+    </dialog>
+  </section>
+</template>
+<style scoped>
+.task-body {
+  flex: 1;
+  min-height: 0;
+  padding: 0 26px 30px;
+}
+.schedule-filters,
+.storage {
+  margin: 0 26px 19px;
+  flex-wrap: wrap;
+}
+.storage {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  padding: 16px;
+  border-radius: 12px;
+  font-size: 13px;
+}
+.schedule-filters .plain,
+.tools .plain {
+  padding: 6px 12px;
+}
+.task-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 315px), 1fr));
+  gap: 16px;
+}
+.task-card,
+.summary,
+.run-info,
+.file-group {
+  padding: 18px 19px;
+  border: 1px solid var(--edge);
+  border-radius: 16px;
+  background: var(--surface);
+  min-width: 0;
+}
+.task-card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  transition: border-color 0.18s;
+}
+.task-card:hover {
+  border-color: color-mix(in srgb, var(--accent) 50%, var(--edge));
+}
+.title {
+  width: 100%;
+  text-align: left;
+  gap: 12px;
+}
+.title strong,
+.title small {
+  display: block;
+}
+.title small {
+  margin-top: 4px;
+}
+.title strong {
+  font-size: 16px;
+}
+.title > svg {
+  color: var(--dim);
+}
+.stamp {
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  background: var(--highlight);
+  color: var(--accent);
+  display: grid;
+  place-items: center;
+}
+.stamp svg {
+  width: 21px;
+}
+.card-info {
+  flex: 1;
+  cursor: pointer;
+}
+.card-info p,
+.summary p {
+  color: var(--normal);
+  font-size: 13px;
+  margin: 9px 0;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.card-footer {
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+.card-footer .primary {
+  padding: 6px 13px;
+}
+.state {
+  font-size: 12px;
+  color: var(--muted);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.state:before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.normal,
+.done {
+  color: var(--green);
+}
+.waiting,
+.warning {
+  color: var(--amber);
+}
+.failed,
+.abnormal {
+  color: var(--red);
+}
+.queued,
+.running {
+  color: var(--accent);
+}
+.summary {
+  padding: 14px 18px;
+}
+.wrap,
+.tools {
+  flex-wrap: wrap;
+}
+.dir {
+  max-width: 100%;
+  padding-left: 0;
+  margin: 6px 0;
+}
+.tools {
+  padding: 16px 0;
+}
+.tools .lib-select {
+  width: auto;
+  font-size: 12px;
+  padding: 6px 10px;
+}
+.history-panels {
+  display: grid;
+  grid-template-columns: 210px minmax(0, 1fr);
+  align-items: start;
+  gap: 15px;
+}
+.entries {
+  display: grid;
+  gap: 5px;
+}
+.entry-row {
+  display: block;
+  text-align: left;
+  padding: 12px;
+  border: 1px solid var(--border);
+}
+.entry-row > .row {
+  margin-bottom: 5px;
+}
+.stats {
+  display: grid;
+  gap: 3px;
+  margin: 12px 0;
+}
+.run-text {
+  white-space: pre-wrap;
+  font-size: 13px;
+  line-height: 1.7;
+  color: var(--normal);
+  overflow-wrap: anywhere;
+}
+.file {
+  width: 100%;
+  justify-content: flex-start;
+  border-bottom: 1px solid var(--border);
+  padding: 11px 5px;
+  margin: 5px 0;
+}
+.file-group {
+  margin: 10px 0;
+}
+table {
+  width: 100%;
+  white-space: nowrap;
+  font-size: 13px;
+  border-collapse: collapse;
+}
+td,
+th {
+  text-align: left;
+  padding: 11px;
+  border-bottom: 1px solid var(--border);
+}
+th {
+  color: var(--muted);
+  background: var(--surface);
+}
+.report {
+  width: min(820px, 94vw);
+  padding-bottom: 25px;
+}
+@container (max-width:750px) {
+  .task-body {
+    padding: 0 14px 22px;
+  }
+  .history-panels {
+    grid-template-columns: 1fr;
+  }
+  .entries {
+    display: flex;
+    overflow: auto;
+  }
+  .schedule-filters {
+    margin: 0 14px 14px;
+  }
+  .summary,
+  .run-info {
+    padding: 13px;
+  }
+}
+</style>

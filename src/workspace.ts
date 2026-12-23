@@ -49,7 +49,9 @@ function draftLength(draft: Draft) {
 
 function snapshot(layout: Layout) {
   if (!savedSettings.restoreSessions) return
-  const panes = sessions.value.filter((s) => s.visibility !== 'closed' || hasDraft(s.draft) || s.queue.length)
+  const panes = sessions.value.filter(
+    (s) => s.visibility === 'open' || (s.visibility === 'background' && !s.taskRun) || hasDraft(s.draft) || s.queue.length,
+  )
   return {
     grouped: layout.grouped.value,
     columns: layout.columns.value,

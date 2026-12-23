@@ -21,6 +21,7 @@ import {
 } from 'lucide-vue-next'
 import { message, toast } from './board'
 import { collection, writeStore } from './store'
+import type { Todo } from './todos'
 import {
   resources,
   folders,
@@ -108,11 +109,26 @@ const list = computed(() =>
     ),
 )
 const item = computed(() => list.value.find((r) => r.id === selected.value) || list.value[0])
-const usedBy = computed(() =>
-  [...resourceDocs.value, ...collection<{ name: string; refs: string[] }>('tasks')].filter((x) =>
-    x.refs?.includes(item.value?.id || ''),
-  ),
-)
+const usedBy = computed(() => {
+  const id = item.value?.id || ''
+  return [
+    ...resourceDocs.value.filter((r) => r.refs.includes(id)).map((r) => '资源 · ' + r.name),
+    ...collection<{ name: string; refs: string[] }>('tasks')
+      .filter((t) => t.refs.includes(id))
+      .map((t) => '任务 · ' + t.name),
+    ...collection<Todo>('todos')
+      .filter((t) => t.resourceIds?.includes(id))
+      .map((t) => '待办 · ' + (t.title.slice(0, 32) || t.files?.names.join('、'))),
+  ]
+})
+function openReference(id: string) {
+  changeGroup('')
+  select(id)
+}
+function clearEditor() {
+  secret.value = ''
+  editorActive.value = false
+}
 const showContext = ref(false)
 const context = computed(() => {
   const r = editorActive.value ? draft.value : item.value
@@ -265,8 +281,7 @@ if (pickedText.value) edit()
       </section>
       <section class="index scroll">
         <div class="row index-head">
-          <strong class="truncate">{{ folder?.name || '资源列表' }}</strong
-          ><small>{{ list.length }}</small>
+          <strong class="truncate">{{ folder?.name || '资源列表' }}</strong><small>{{ list.length }}</small>
           <template v-if="folder"
             ><button class="icon ml" title="编辑分组" @click="edit(folder)"><Pencil /></button>
             <button class="plain lib-danger" title="删除空分组" @click="remove(folder)">
@@ -335,25 +350,13 @@ if (pickedText.value) edit()
           <div v-if="item.text" class="markdown resource-text" v-html="markdown.render(item.text)"></div>
           <div v-if="item.refs.length" class="inline">
             <p>关联资源</p>
-            <button
-              v-for="id in item.refs"
-              :key="id"
-              class="lib-chip"
-              @click="
-                changeGroup('')
-                select(id)
-              "
-            >
+            <button v-for="id in item.refs" :key="id" class="lib-chip" @click="openReference(id)">
               <Link2 :size="14" />{{ byId(id)?.name }}
             </button>
           </div>
           <div class="ref-list">
             <FolderTree :size="15" />
-            {{
-              usedBy.length
-                ? '被引用 · ' + usedBy.map((r) => r.name).join('、')
-                : '可在会话、Todos 和任务中输入 @ 引用'
-            }}
+            {{ usedBy.length ? '被引用 · ' + usedBy.join('、') : '可在会话、Todos 和任务中输入 @ 引用' }}
           </div>
         </template>
       </section>
@@ -364,14 +367,7 @@ if (pickedText.value) edit()
         <button class="secondary" @click="edit()"><Plus :size="15" />新建资源</button>
       </div>
     </div>
-    <dialog
-      ref="editor"
-      class="lib-dialog scroll"
-      @close="
-        secret = ''
-        editorActive = false
-      "
-    >
+    <dialog ref="editor" class="lib-dialog scroll" @close="clearEditor">
       <h2>{{ draft.revision ? '编辑' : '新建' }}{{ draft.kind === '分组' ? '分组' : '资源' }}</h2>
       <form class="lib-form" @submit.prevent="save">
         <label>名称<input v-model="draft.name" autofocus required placeholder="例如，项目开发规范" /></label>

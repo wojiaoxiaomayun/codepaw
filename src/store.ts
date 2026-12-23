@@ -1,7 +1,13 @@
 import { call } from 'mygo-runtime'
 import { shallowRef, ref } from 'vue'
 
-export type Snapshot = { version: number; state: Record<string, string>; records: Record<string, unknown[]> }
+export type Snapshot = {
+  version: number
+  schedulerError?: string
+  state: Record<string, string>
+  records: Record<string, unknown[]>
+}
+export const schedulerError = ref('')
 export const library = shallowRef<Snapshot>({ version: 0, state: {}, records: {} })
 export const storeError = ref('')
 export const nativeStore = () => library.value.version > 0
@@ -12,6 +18,7 @@ export function collection<T>(key: string): T[] {
 
 export async function refreshStore() {
   const snapshot = await call<Snapshot>('Board.WorkspaceChanges', library.value.version)
+  schedulerError.value = snapshot?.schedulerError || ''
   if (snapshot?.records && snapshot.version > library.value.version) library.value = snapshot
 }
 export async function writeStore<T = void>(method: string, ...args: unknown[]) {

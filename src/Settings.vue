@@ -101,12 +101,19 @@ async function openReleases() {
   }
 }
 
+const backupStatus = ref('')
+const backingUp = ref(false)
 async function backupWorkspace() {
+  if (backingUp.value) return
+  backingUp.value = true
+  backupStatus.value = ''
   try {
     const file = await call<string>('Board.BackupWorkspace')
-    toast('数据库已备份到 ' + file)
+    backupStatus.value = '数据库已备份到 ' + file + '。附件和任务目录请单独备份。'
   } catch (e) {
-    toast(message(e))
+    backupStatus.value = '备份失败 · ' + message(e)
+  } finally {
+    backingUp.value = false
   }
 }
 async function openDataFolder(kind: 'workspace' | 'config') {
@@ -455,7 +462,9 @@ async function save() {
             用户数据
             <p>按 Windows 用户保存，卸载后保留。</p>
           </div>
-          <button class="plain ml" title="只备份 SQLite 记录，附件和任务目录需单独保存" @click="backupWorkspace">备份数据库</button>
+          <button class="plain ml" title="只备份 SQLite 记录，附件和任务目录需单独保存" :disabled="backingUp" @click="backupWorkspace">
+            {{ backingUp ? '正在备份' : '备份数据库' }}
+          </button>
           <button class="plain" title="项目、设置、工作区和待办" @click="openDataFolder('workspace')">
             <FolderOpen :size="14" />工作区目录
           </button>
@@ -463,6 +472,7 @@ async function save() {
             <FolderOpen :size="14" />配置目录
           </button>
         </div>
+        <p v-if="backupStatus" role="status" style="overflow-wrap: anywhere">{{ backupStatus }}</p>
       </div>
 
       <p v-if="error" role="alert" class="red save-error">{{ error }}</p>

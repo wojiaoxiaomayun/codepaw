@@ -75,6 +75,15 @@ export function blankResource(parent = '', kind = '文本资料'): Resource {
   }
 }
 
+export function resourceText(r: Resource) {
+  const lines = [
+    r.environment ? '环境 · ' + r.environment : '',
+    ...r.fields.filter((f) => f.name.trim()).map((f) => f.name + ' = ' + f.value),
+    r.endpoint,
+    r.text,
+  ].filter(Boolean)
+  return '## ' + (r.name || '未命名资源') + '\n' + lines.join('\n')
+}
 export function expandResources(ids: string[], editing?: Resource) {
   const visited = new Set<string>()
   const path: Resource[] = []
@@ -89,13 +98,7 @@ export function expandResources(ids: string[], editing?: Resource) {
     visited.add(id)
     entries.push(r)
     path.push(r)
-    const lines = [
-      r.environment ? '环境 · ' + r.environment : '',
-      ...r.fields.filter((f) => f.name.trim()).map((f) => f.name + ' = ' + f.value),
-      r.endpoint,
-      r.text,
-    ].filter(Boolean)
-    const part = '## ' + (r.name || '未命名资源') + '\n' + lines.join('\n')
+    const part = resourceText(r)
     size += part.length
     if (size > 128000) throw new Error('资源展开后超过 128,000 字符，请减少引用')
     parts.push(part)

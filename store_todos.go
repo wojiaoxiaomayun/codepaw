@@ -23,6 +23,7 @@ func init() { snapshotQueries["todos"] = "SELECT body FROM todos ORDER BY rowid"
 
 type storedTodo struct {
 	ID, Revision, Title string
+	ResourceIDs         []string
 	Files               *struct {
 		ID    string
 		Names []string
@@ -110,6 +111,12 @@ func saveTodoRow(tx *sql.Tx, raw, previous string, create bool) error {
 		var count int
 		if err := tx.QueryRow("SELECT count(*) FROM todo_files WHERE id=?", t.Files.ID).Scan(&count); err != nil || count != 1 {
 			return fmt.Errorf("待办 %s 缺少附件", t.ID)
+		}
+	}
+	for _, id := range t.ResourceIDs {
+		var kind string
+		if tx.QueryRow("SELECT body->>'kind' FROM resources WHERE id=?", id).Scan(&kind) != nil || kind == "分组" {
+			return errors.New("待办引用的资源已失效，请重新选择")
 		}
 	}
 	var err error

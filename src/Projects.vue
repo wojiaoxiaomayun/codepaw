@@ -107,11 +107,14 @@ function reveal(p: string) {
   const id = owners.value.get(normalize(p))?.id || ungrouped
   if (collapsedGroups.value.includes(id)) fold(id, false)
 }
+function projectView() {
+  return view.value === 'tasks' || view.value === 'resources' ? 'all' : view.value
+}
 function selectGroup(id: string) {
-  navigate(view.value, { group: groupFilter.value === id ? '' : id })
+  navigate(projectView(), { group: groupFilter.value === id ? '' : id })
 }
 function selectProject(path: string) {
-  navigate(view.value, {
+  navigate(projectView(), {
     project: same(path, projectFilter.value) ? '' : path,
   })
 }

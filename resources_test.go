@@ -71,4 +71,33 @@ func TestResourceGraphAndAccess(t *testing.T) {
 	if b.SaveResource(r, "") == nil {
 		t.Fatal("credential rebound to another host")
 	}
+	r = latestResource(t, b, "b")
+	copy := r
+	copy.ID, copy.Revision = "copy", ""
+	mustOK(t, b.SaveResource(copy, ""))
+	copy.ID, copy.Endpoint = "other", "https://example.test/other"
+	if b.SaveResource(copy, "") == nil {
+		t.Fatal("credential was reused for another path")
+	}
+	_, err = b.store.db.Exec("DELETE FROM credentials")
+	mustOK(t, err)
+	if _, err = b.store.readSource(t.Context(), r.ID, r.Revision); err == nil || !strings.Contains(err.Error(), "凭据缺失") {
+		t.Fatalf("missing credentials should fail before a request: %v", err)
+	}
+}
+
+func TestResourceUsedByTodo(t *testing.T) {
+	b := testBoard(t, t.TempDir())
+	mustOK(t, b.SaveResource(resource{ID: "r", Name: "周报", Kind: "提示词"}, ""))
+	r := latestResource(t, b, "r")
+	card := `{"id":"todo","revision":"1","title":"整理周报","resourceIds":["r"]}`
+	mustOK(t, b.SaveTodo(card, "", true))
+	if b.DeleteResource(r.ID, r.Revision) == nil {
+		t.Fatal("deleted a referenced resource")
+	}
+	mustOK(t, b.DeleteTodo("todo", "1"))
+	mustOK(t, b.DeleteResource(r.ID, r.Revision))
+	if b.SaveTodo(card, "", true) == nil {
+		t.Fatal("stale reference accepted")
+	}
 }

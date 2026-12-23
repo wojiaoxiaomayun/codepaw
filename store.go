@@ -9,6 +9,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -16,9 +18,11 @@ import (
 )
 
 type workspaceStore struct {
-	db   *sql.DB
-	dir  string
-	done chan struct{}
+	scheduler      sync.Once
+	schedulerError atomic.Value
+	db             *sql.DB
+	dir            string
+	done           chan struct{}
 }
 
 // Each entry is applied once. The schema version moves in the same transaction
@@ -28,6 +32,7 @@ var schema = []string{
  INSERT INTO state VALUES ('version','1');`,
 	todoSchema,
 	resourceSchema,
+	taskSchema,
 }
 
 // Queries below are compiled into the application. No SQL or table name is
@@ -186,9 +191,10 @@ func (s *workspaceStore) write(fn func(*sql.Tx) error) error {
 }
 
 type workspaceSnapshot struct {
-	Version int64                        `json:"version"`
-	State   map[string]string            `json:"state,omitempty"`
-	Records map[string][]json.RawMessage `json:"records,omitempty"`
+	SchedulerError string                       `json:"schedulerError,omitempty"`
+	Version        int64                        `json:"version"`
+	State          map[string]string            `json:"state,omitempty"`
+	Records        map[string][]json.RawMessage `json:"records,omitempty"`
 }
 
 func snapshotRows(tx *sql.Tx, q string) ([]json.RawMessage, error) {
@@ -218,6 +224,7 @@ func (b *Board) WorkspaceChanges(after int64) (out workspaceSnapshot, err error)
 	if err != nil {
 		return
 	}
+	out.SchedulerError, _ = s.schedulerError.Load().(string)
 	if err = s.db.QueryRow("SELECT value FROM state WHERE key='version'").Scan(&out.Version); err != nil || after == out.Version {
 		return
 	}

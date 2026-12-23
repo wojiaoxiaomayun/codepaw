@@ -12,6 +12,7 @@ import {
   LayoutGrid,
   Layers3,
   Library,
+  CalendarClock,
   ListTodo,
   Minimize,
   Moon,
@@ -54,6 +55,8 @@ import codePawMark from './codepaw.svg?raw'
 import HistoryList from './History.vue'
 import TodoList from './TodoList.vue'
 import Resources from './Resources.vue'
+import Tasks from './Tasks.vue'
+import { runs, startTasks } from './tasks'
 import './library.css'
 import GitView from './GitView.vue'
 import ProjectPicker from './ProjectPicker.vue'
@@ -83,14 +86,14 @@ import { animatePaneLayout } from './paneMotion'
 import { ungrouped } from './groups'
 const sidebar = ref<InstanceType<typeof Projects>>()
 const terminalPanel = ref<InstanceType<typeof TerminalPanel>>()
-const titles = { all: '会话面板', todos: 'Todos', git: 'Git', history: '历史会话', resources: '资源库' }
+const titles = { all: '会话面板', todos: 'Todos', git: 'Git', history: '历史会话', resources: '资源库', tasks: '任务' }
 const windows = window.mygo?.platform === 'win32'
 const customButtons = windows && !!window.mygo?.window
 if (customButtons) {
   const counts = computed(() => {
     let running = 0,
       waiting = 0,
-      queued = queuedTodos.value.length
+      queued = queuedTodos.value.length + runs.value.filter((r) => r.status === 'queued').length
     for (const s of sessions.value) {
       if (s.prompts.length) waiting++
       else if (s.active || s.starting) running++
@@ -238,6 +241,7 @@ function key(e: KeyboardEvent) {
 }
 watch(light, (v) => localStorage.setItem('codepaw.theme', v ? 'light' : 'dark'))
 onMounted(() => {
+  startTasks()
   void loadEditors()
   void restoreWorkspace({ initial, draftProject, grouped, columns, compact, collapsed }).then(connect)
   window.addEventListener('keydown', key)
@@ -280,6 +284,9 @@ onUnmounted(() => window.removeEventListener('keydown', key))
           @click="navigate('todos', view === 'todos' ? { group: '' } : { project: projectFilter })"
         >
           <ListTodo />Todos<span class="count ml" title="全部未完成待办">{{ incomplete.total }}</span>
+        </button>
+        <button class="tasks-nav" :class="{ picked: view === 'tasks' }" @click="navigate('tasks')">
+          <CalendarClock />任务<span class="count ml" v-if="runs.some((r) => r.status === 'waiting')">待回复</span>
         </button>
         <button class="resources-nav" :class="{ picked: view === 'resources' }" @click="navigate('resources')">
           <Library />资源库
@@ -413,6 +420,7 @@ onUnmounted(() => window.removeEventListener('keydown', key))
 
       <TodoList v-if="view === 'todos'" @new="newSession" />
       <Resources v-else-if="view === 'resources'" />
+      <Tasks v-else-if="view === 'tasks'" />
       <GitView v-else-if="view === 'git'" />
       <div v-else-if="selectedGroup && !selectedGroup.paths.length && !visible.length" class="blank">
         <Layers3 :size="33" :style="{ color: selectedGroup.color }" />

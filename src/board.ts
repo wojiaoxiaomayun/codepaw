@@ -6,6 +6,7 @@ import { draftPreview, emptyDraft, hasDraft, inputs, reading, restoreDraft, type
 import { savedDefaults, savedSettings, type Access, type SessionConfig } from './defaults'
 import { createQuota } from './quota'
 import { todoProjects } from './todos'
+import { collection } from './store'
 import { answerText, asyncPrompt, type AsyncQuestion } from './asyncQuestions'
 import { call, isMyGo, on } from 'mygo-runtime'
 import { libraryPaths, normalize, owners, projectGroups, ungrouped, type ProjectGroup } from './groups'
@@ -103,6 +104,7 @@ export type Prompt = {
 }
 export type QueuedMessage = { id: string; draft: Draft }
 export type Session = SessionConfig & {
+  taskRun?: string
   key: string
   threadId: string
   cwd: string
@@ -144,7 +146,7 @@ export const connected = ref(false),
 export const history = ref<Thread[]>([]),
   models = ref<Model[]>([]),
   sessions = ref<Session[]>([])
-type View = 'all' | 'todos' | 'git' | 'history' | 'resources'
+type View = 'all' | 'todos' | 'git' | 'history' | 'resources' | 'tasks'
 export const view = ref<View>('all'),
   focus = ref('')
 export const notice = ref(''),
@@ -250,6 +252,7 @@ export function stateLabel(s: Session) {
   return s.prompts[0]?.params.questions ? '待回复' : states[state(s)]
 }
 function notifySession(s: Session, status: string) {
+  if (s.taskRun) return
   if (!savedSettings.notifications || window.mygo?.platform !== 'win32') return
   void call('Board.Notify', s.key, status, nameOf(s.cwd) + ' · ' + s.title.slice(0, 64)).catch(() =>
     toast('未能发送桌面通知 · ' + status),
@@ -281,11 +284,12 @@ const saved = ref<string[]>(cached()),
   discovered = ref<string[]>([])
 export const projects = computed(() => {
   const unique = new Map<string, string>()
+  const standalone = new Set(collection<{ workspace: string }>('tasks').map((t) => normalize(t.workspace)))
   for (const p of [
     ...saved.value,
     ...local.value,
-    ...sessions.value.map((s) => s.cwd),
-    ...discovered.value,
+    ...sessions.value.map((s) => s.cwd).filter((p) => !standalone.has(normalize(p))),
+    ...discovered.value.filter((p) => !standalone.has(normalize(p))),
     ...libraryPaths.value,
     ...todoProjects.value,
   ]) {
@@ -531,7 +535,7 @@ watch([selectedGroup, projectGroups], () => {
   if (groupFilter.value && (!selectedGroup.value || !projectGroups.value.length)) groupFilter.value = ''
 })
 export function navigate(to: View, scope: { project?: string; group?: string } = {}) {
-  if (to === 'resources') scope = {group:''}
+  if (to === 'resources' || to === 'tasks') scope = { group: '' }
   if (to !== 'history') shelf.value = 'all'
   const project = scope.project || ''
   const group = project ? '' : (scope.group ?? groupFilter.value)
@@ -616,7 +620,7 @@ export function make(cwd: string, { model, effort, access }: SessionConfig, t?: 
     started: 0,
     elapsed: 0,
   })
-  if (cwd) remember(cwd)
+  if (cwd && !collection<{ workspace: string }>('tasks').some((t) => same(cwd, t.workspace))) remember(cwd)
   sessions.value.push(s)
   if (activate) show(s)
   return s
@@ -1038,6 +1042,11 @@ function update(raw: string) {
     return
   }
   if (method === 'codepaw/notification') {
+    if (p?.key?.startsWith('task:')) {
+      navigate('tasks')
+      window.dispatchEvent(new CustomEvent('codepaw-task', { detail: p.key.slice(5) }))
+      return
+    }
     const target = sessions.value.find((s) => s.key === p?.key)
     if (target) openTask(target)
     return

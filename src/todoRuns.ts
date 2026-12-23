@@ -122,7 +122,7 @@ export async function destination(todo: Todo) {
 
 async function launch(todo: Todo) {
   const draft = await todoDraft(todo)
-  expandResources(draft.files.filter(f=>f.kind==='resource').map(f=>f.data||''))
+  expandResources(draft.files.filter((f) => f.kind === 'resource').map((f) => f.data || ''))
   checkCurrent(todo)
   if (!connected.value) throw new Error('请先连接 Codex')
   if (!todo.cwd) throw new Error('请先选择执行项目')

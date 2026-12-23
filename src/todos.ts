@@ -1,6 +1,6 @@
 import { computed, reactive, watch } from 'vue'
 import { call } from 'mygo-runtime'
-import { collection, library, nativeStore, writeStore } from './store'
+import { collection, library, nativeStore, refreshStore, writeStore } from './store'
 import { normalize } from './groups'
 import type { SessionConfig } from './defaults'
 import { hasDraft, reading, type Draft } from './draft'
@@ -29,11 +29,12 @@ export type Todo = {
   options?: SessionConfig
   target?: TodoTarget
   files?: { id: string; names: string[] }
+  resourceIds?: string[]
   run?: TodoRun
   queue?: { at: number; wasDone: boolean }
 }
 
-// Separate keys prevent two Board windows from replacing each other's lists.
+// Read the legacy profile only for first-run import and the browser playground.
 const prefix = 'codepaw.todo.v1.'
 const records = reactive(new Map<string, Todo>())
 
@@ -92,6 +93,8 @@ export async function initializeTodos() {
   }
   if (!library.value.state.todosImported) {
     await navigator.locks.request('codepaw.todo.import', async () => {
+      await refreshStore()
+      if (library.value.state.todosImported) return
       reload()
       const errors: string[] = []
       const cards = []
@@ -120,7 +123,8 @@ export async function initializeTodos() {
         cards.push(JSON.stringify(todo))
       }
       if (errors.length) throw new Error('待办或附件损坏，旧数据已保留，请检查后重试：' + errors.join('、'))
-      await writeStore('ImportTodos', cards, Number(localStorage.getItem('codepaw.todoConcurrency')) || 3)
+      const limit = Number(localStorage.getItem('codepaw.todoConcurrency'))
+      await writeStore('ImportTodos', cards, Number.isInteger(limit) && limit >= 1 && limit <= 8 ? limit : 3)
     })
   }
   watch(
@@ -248,6 +252,7 @@ export async function saveTodo(
         options: { ...options },
         target,
         files,
+          resourceIds: draft.files.filter((f) => f.kind === 'resource').map((f) => f.data || ''),
         done: item?.done ?? false,
         run: item && normalize(cwd) === normalize(item.cwd) ? item.run : undefined,
       },
