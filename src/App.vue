@@ -127,13 +127,6 @@ watch(sessionDefaults, (next) => {
 const initial = ref(emptyDraft()),
   draftProject = ref('')
 const introCwd = computed(() => draftProject.value || projectFilter.value)
-const terminalCwd = computed(() => {
-  if (view.value === 'all' && !visible.value.length && introCwd.value) return introCwd.value
-  if (projectFilter.value) return projectFilter.value
-  const paths = new Set(visible.value.map((s) => s.cwd))
-  if (view.value === 'all' && paths.size === 1) return visible.value[0].cwd
-  return selectedGroup.value?.paths.length === 1 ? selectedGroup.value.paths[0] : ''
-})
 watch([projectFilter, groupFilter], () => {
   draftProject.value = ''
 })
@@ -505,7 +498,7 @@ onUnmounted(() => window.removeEventListener('keydown', key))
         </div>
       </div>
       <TaskCards v-show="view === 'all'" />
-      <TerminalPanel ref="terminalPanel" :cwd="terminalCwd" :light="light" />
+      <TerminalPanel ref="terminalPanel" :light="light" />
     </main>
 
     <Settings

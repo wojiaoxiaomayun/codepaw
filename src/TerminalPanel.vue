@@ -7,7 +7,7 @@ import { useContextMenu } from './contextMenu'
 import { projectOptions } from './projectOptions'
 import TerminalAnalysis from './TerminalAnalysis.vue'
 const TerminalScreen = defineAsyncComponent(() => import('./TerminalScreen.vue'))
-const props = defineProps<{ cwd: string; light: boolean }>()
+defineProps<{ light: boolean }>()
 type Tab = { key: string; cwd: string; exited: boolean; target?: string }
 const tabs = ref<Tab[]>([])
 const active = ref('')
@@ -73,11 +73,7 @@ async function pickProject() {
 function toggle() {
   if (expanded.value) expanded.value = false
   else if (selected.value) select(active.value)
-  else if (props.cwd) open(props.cwd)
-  else {
-    expanded.value = true
-    void pickProject()
-  }
+  else expanded.value = true
 }
 function tabMenu(event: MouseEvent, tab: Tab) {
   actionTab.value = tab
@@ -159,7 +155,6 @@ defineExpose({ open, toggle })
         <Terminal :size="16" />终端<span v-if="tabs.length && !expanded" class="count">{{
           tabs.length
         }}</span>
-        <ChevronDown v-if="expanded" :size="13" /><ChevronUp v-else :size="13" />
       </button>
       <div v-if="expanded && tabs.length" class="terminal-tabs row scroll">
         <div
@@ -213,6 +208,15 @@ defineExpose({ open, toggle })
           <Plus />
         </ChoiceMenu>
         <button v-else class="icon" title="新建终端" @click="pickProject"><Plus /></button>
+        <span class="divider" />
+        <button
+          class="icon"
+          :aria-expanded="expanded"
+          :title="expanded ? '收起终端' : '展开终端'"
+          @click="toggle"
+        >
+          <ChevronDown v-if="expanded" /><ChevronUp v-else />
+        </button>
       </div>
     </div>
     <div v-if="expanded && !tabs.length" class="terminal-empty">
@@ -365,6 +369,10 @@ small {
 .terminal-actions {
   gap: 1px;
   flex: none;
+}
+.terminal-actions .divider {
+  margin: 0 5px;
+  height: 14px;
 }
 .terminal-actions :deep(.icon) {
   width: 26px;

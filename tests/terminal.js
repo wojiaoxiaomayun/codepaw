@@ -85,9 +85,29 @@ async (page) => {
   const confirm = panel.getByRole('dialog', { name: '关闭终端' })
   const add = panel.getByRole('button', { name: '新建终端' })
   const choices = panel.getByRole('listbox', { name: '新建终端' })
+  const expand = panel.locator('.terminal-actions').getByTitle('展开终端', { exact: true })
+  const collapse = panel.locator('.terminal-actions').getByTitle('收起终端', { exact: true })
+  const empty = panel.locator('.terminal-empty')
   const row = (title) => projects.filter({ hasText: title })
   const calls = (m) => page.evaluate((m) => window.calls.filter((x) => x[0] === 'Board.' + m), m)
+  const checkEmpty = async () => {
+    await empty.waitFor()
+    check(
+      !(await choices.isVisible()) &&
+        !(await calls('ChooseFolder')).length &&
+        !(await calls('TerminalStart')).length,
+      'expanding an empty terminal picked a project or started PowerShell',
+    )
+  }
   await row('中文项目').waitFor()
+  await expand.click()
+  await checkEmpty()
+  check((await collapse.boundingBox()).x > (await add.boundingBox()).x, 'toggle should be right of plus')
+  await empty.getByRole('button', { name: '选择项目' }).click()
+  await choices.waitFor()
+  await page.keyboard.press('Escape')
+  await collapse.click()
+  await empty.waitFor({ state: 'hidden' })
   check((await projects.count()) === 1, 'collapsed group')
   await search.fill('D:/work/ATLas')
   await row('Atlas').waitFor()
@@ -101,6 +121,10 @@ async (page) => {
   await page.getByTitle('展开分组', { exact: true }).click()
   await row('Atlas').getByTitle('在此项目中新建会话').click()
   await page.locator('.task-cards').waitFor()
+  await page.keyboard.press('Control+Backquote')
+  await checkEmpty()
+  await panel.locator('.panel-toggle').click()
+  await empty.waitFor({ state: 'hidden' })
   check(!(await page.locator('.side-list').count()), 'no nested sessions')
   await row('中文项目').getByTitle('项目操作').click()
   await menu.getByText('在文件夹中打开').click()
@@ -234,7 +258,7 @@ async (page) => {
   check((await calls('OpenProjectFolder')).at(-1)[1] === 'D:\\Personal\\中文项目', 'maximized folder target')
   await personal.getByTitle('恢复平铺').click()
   await atlas.waitFor()
-  check((await panel.locator('.terminal-actions button:visible').count()) === 1, 'extra toolbar controls')
+  check((await panel.locator('.terminal-actions button:visible').count()) === 2, 'extra toolbar controls')
   check((await panel.locator('.tab-close').count()) === 3, 'missing tab close')
   const before = await calls('TerminalStart')
   await page.locator('.toast').waitFor({ state: 'hidden' })
@@ -301,6 +325,9 @@ async (page) => {
     'collapsed plus started a shell',
   )
   await page.goto('http://127.0.0.1:51389/?empty#empty')
+  await panel.locator('.panel-toggle').click()
+  await checkEmpty()
+  await collapse.click()
   await add.click()
   check(
     (await calls('ChooseFolder')).length === 1 && !(await calls('TerminalStart')).length,
