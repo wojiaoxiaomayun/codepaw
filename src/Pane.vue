@@ -35,7 +35,7 @@ import {
   steer,
   steerBlock,
   swap,
-  turnTextDiff,
+  turnReviewEdits,
   type Session,
 } from './board'
 import MessageStream from './MessageStream.vue'
@@ -53,18 +53,8 @@ import SessionOptions from './SessionOptions.vue'
 import Approval from './Approval.vue'
 const props = defineProps<{ s: Session; solo: boolean; canZoom: boolean; compact: boolean }>()
 const stream = ref<InstanceType<typeof MessageStream>>(),
-  diffOpen = ref(false),
   dragging = ref(false)
-const textDiff = computed(() => turnTextDiff(props.s))
-const stats = computed(() => {
-  const edits = props.s.editCard?.edits
-  if (edits) return [edits.additions, edits.deletions]
-  const lines = textDiff.value.split('\n')
-  return [
-    lines.filter((x) => x.startsWith('+') && !x.startsWith('+++')).length,
-    lines.filter((x) => x.startsWith('-') && !x.startsWith('---')).length,
-  ]
-})
+const changes = computed(() => turnReviewEdits(props.s))
 function zoom() {
   if (props.canZoom) focus.value = props.solo ? '' : props.s.key
 }
@@ -109,9 +99,6 @@ function drop(event: DragEvent) {
   const id = event.dataTransfer?.getData('application/x-board')
   if (id) swap(id, props.s.key)
   else composer.value?.addDrop(event)
-}
-function lineClass(line: string) {
-  return line.startsWith('+') ? 'plus' : line.startsWith('-') ? 'minus' : line.startsWith('@@') ? 'hunk' : ''
 }
 </script>
 
@@ -163,7 +150,7 @@ function lineClass(line: string) {
       </div>
     </div>
     <div class="body">
-      <MessageStream ref="stream" :s="s" :compact="compact">
+      <MessageStream ref="stream" :s="s" :compact="compact" :changes="changes">
         <details v-if="s.plan.length" class="plan" :open="s.active">
           <summary>
             执行计划 · {{ s.plan.filter((i) => i.status === 'completed').length }} / {{ s.plan.length }}
@@ -194,16 +181,6 @@ function lineClass(line: string) {
           </button>
         </div>
       </MessageStream>
-      <div class="diff" v-if="diffOpen && textDiff">
-        <div class="row">
-          本轮变更 <span class="plus">+{{ stats[0] }}</span
-          ><span class="minus">−{{ stats[1] }}</span
-          ><button class="icon ml" title="关闭变更" @click="diffOpen = false"><X /></button>
-        </div>
-        <pre
-          class="scroll"
-        ><span v-for="(line,i) in textDiff.split('\n')" :key="i" :class="lineClass(line)">{{line+'\n'}}</span></pre>
-      </div>
     </div>
     <ReplySelection @add="addQuote" />
     <Approval v-if="s.prompts.length" :p="s.prompts[0]" :key="s.prompts[0].id" :s="s" />
@@ -228,7 +205,7 @@ function lineClass(line: string) {
       @steer="guide"
       @new="emit('new')"
       @project="emit('project', $event)"
-      @diff="diffOpen = !diffOpen"
+      @diff="stream?.reviewCurrent()"
     >
       <template #before>
         <MessageQueue v-if="s.queue.length" :s="s" @edit="composer?.focus()" />
@@ -241,9 +218,15 @@ function lineClass(line: string) {
         :history="!!s.threadId"
       />
       <span class="ml" />
-      <button class="plain changes" v-if="textDiff" title="查看本轮变更" @click="diffOpen = !diffOpen">
-        <FileDiff :size="14" /><span class="plus">+{{ stats[0] }}</span
-        ><span class="minus">-{{ stats[1] }}</span>
+      <button
+        v-if="changes"
+        class="plain changes"
+        title="查看本轮变更"
+        aria-haspopup="dialog"
+        @click="stream?.reviewCurrent()"
+      >
+        <FileDiff :size="14" /><span class="plus">+{{ changes.additions }}</span>
+        <span class="minus">-{{ changes.deletions }}</span>
       </button>
       <div v-if="s.active" class="row follow-actions" :class="{ empty: !hasDraft(s.draft) }">
         <button

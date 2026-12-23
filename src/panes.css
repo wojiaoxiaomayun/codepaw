@@ -585,29 +585,6 @@ main:has(.terminal-panel.expanded) .workspace {
   box-shadow: 0 2px 12px #0002;
   border: 1px solid var(--edge);
 }
-.diff {
-  position: absolute;
-  inset: 0;
-  z-index: 1;
-  background: var(--surface);
-  display: flex;
-  flex-direction: column;
-  gap: 7px;
-  padding: 10px 13px;
-  font-size: 13px;
-}
-.diff pre {
-  flex: 1;
-  line-height: 1.65;
-  font-size: 12px;
-  background: var(--code);
-  padding: 12px;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-.hunk {
-  color: var(--blue);
-}
 .composer {
   margin: 8px 13px 12px;
   padding: 9px 11px 7px;

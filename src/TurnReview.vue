@@ -5,7 +5,7 @@ import { changeNames } from './git'
 import { isDocument, type EditSummary } from './turnChanges'
 import PatchView from './PatchView.vue'
 
-const props = defineProps<{ edits: EditSummary; path: string }>()
+const props = defineProps<{ edits: EditSummary; path?: string }>()
 defineEmits<{ close: [] }>()
 const dialog = ref<HTMLDialogElement>()
 const path = ref(props.path)

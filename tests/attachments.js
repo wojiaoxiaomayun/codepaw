@@ -193,8 +193,9 @@ async (page) => {
   await page.keyboard.press('Escape')
   await input.fill('/diff')
   await input.press('Enter')
-  await pane.locator('.diff').waitFor()
-  await pane.locator('.diff button').click()
+  const review = pane.locator('.turn-review[open]')
+  await review.locator('.cell.insert code').getByText('demo').waitFor()
+  await review.getByTitle('关闭变更').click()
   await input.fill('/plan')
   await input.press('Enter')
   check(

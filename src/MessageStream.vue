@@ -12,7 +12,7 @@ import TurnRail from './TurnRail.vue'
 import TurnReview from './TurnReview.vue'
 import TurnTime from './TurnTime.vue'
 
-const props = defineProps<{ s: Session; compact: boolean }>()
+const props = defineProps<{ s: Session; compact: boolean; changes?: EditSummary }>()
 const stream = ref<HTMLDivElement>()
 const list = ref<HTMLDivElement>()
 const footer = ref<HTMLDivElement>()
@@ -32,7 +32,15 @@ async function fork(turnId: string) {
     forking.value = false
   }
 }
-const review = shallowRef<{ item: Item; path: string }>()
+const review = shallowRef<'current' | { item: Item; path: string }>()
+const reviewedEdits = computed(() => review.value === 'current' ? props.changes : review.value?.item.edits)
+function reviewCurrent() {
+  if (props.changes) review.value = 'current'
+}
+// Follow incoming patches only for the turn the user opened.
+watch([() => props.s.editTurn, () => props.changes], ([turn, edits], [previous]) => {
+  if (review.value === 'current' && (turn !== previous || !edits)) review.value = undefined
+})
 const current = ref(0)
 const total = ref(0)
 const visible = shallowRef<{ item: Item; index: number; top: number }[]>([])
@@ -289,7 +297,7 @@ onBeforeUnmount(() => {
   cancelAnimationFrame(frame)
   clearTimeout(flashTimer)
 })
-defineExpose({ toBottom })
+defineExpose({ toBottom, reviewCurrent })
 </script>
 
 <template>
@@ -353,9 +361,9 @@ defineExpose({ toBottom })
   </div>
   <EditMessage v-if="editing" :s="s" :item="editing" @close="editing = undefined" @sent="toBottom" />
   <TurnReview
-    v-if="review?.item.edits"
-    :edits="review.item.edits"
-    :path="review.path"
+    v-if="reviewedEdits"
+    :edits="reviewedEdits"
+    :path="review === 'current' ? undefined : review?.path"
     @close="review = undefined"
   />
   <TurnRail

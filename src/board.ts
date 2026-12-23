@@ -725,9 +725,13 @@ function updateEdits(s: Session, turnId: string, items: Item[], diff?: string) {
   if (s.editCard) s.editCard.turnId = s.editTurn
 }
 
-export function turnTextDiff(s?: Session) {
-  if (!s?.diff || s.editCard?.edits?.files.every((file) => isDocument(file.path))) return ''
-  return s.diff
+export function turnReviewEdits(s?: Session) {
+  if (!s) return
+  const edits = s.editCard?.edits
+  if (edits) return edits.files.some((file) => !isDocument(file.path)) ? edits : undefined
+  // Some servers send a patch without file headers. Keep it reviewable
+  // without treating the display label as an editable file in the turn.
+  if (s.diff?.trim()) return summarizeChanges(s.cwd, [[{ path: '未提供文件名', diff: s.diff }]])
 }
 
 function displayable(i: Item) {

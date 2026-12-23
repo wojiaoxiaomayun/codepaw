@@ -39,7 +39,7 @@ import {
   shortTime,
   titleOf,
   toast,
-  turnTextDiff,
+  turnReviewEdits,
   type Session,
   type Thread,
 } from './board'
@@ -324,7 +324,7 @@ function commands() {
     replace('')
     pick()
   })
-  if (!props.editing && turnTextDiff(props.session))
+  if (!props.editing && turnReviewEdits(props.session))
     command('diff', '查看本轮变更', FileDiff, () => {
       replace('')
       emit('diff')
