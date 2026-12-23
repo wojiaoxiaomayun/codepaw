@@ -476,9 +476,16 @@ if (pickedText.value) edit()
 }
 .tree,
 .index {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
   border-right: 1px solid var(--border);
   padding: 14px 10px;
   background: color-mix(in srgb, var(--side) 48%, transparent);
+}
+.tree > *,
+.index > * {
+  flex-shrink: 0;
 }
 .group-row,
 .doc-row {
@@ -498,7 +505,11 @@ if (pickedText.value) edit()
   color: var(--accent);
 }
 .group-line {
-  gap: 0;
+  gap: 4px;
+}
+.group-line .group-row {
+  width: auto;
+  flex: 1;
 }
 .groups-label,
 .index-head {
@@ -509,7 +520,7 @@ if (pickedText.value) edit()
 }
 .groups-label {
   border-top: 1px solid var(--border);
-  margin-top: 10px;
+  margin-top: 8px;
 }
 .tree-hint {
   display: block;
@@ -520,7 +531,6 @@ if (pickedText.value) edit()
 .doc-row {
   padding: 12px;
   gap: 11px;
-  margin: 3px 0;
 }
 .doc-row strong,
 .doc-row small {
@@ -581,15 +591,20 @@ dt {
     grid-template-rows: auto minmax(0, 1fr);
   }
   .tree {
-    display: flex;
+    flex-direction: row;
     align-items: center;
     grid-column: span 2;
     padding: 5px 10px;
     border-bottom: 1px solid var(--border);
   }
   .tree > * {
-    flex-shrink: 0;
     width: auto;
+  }
+  .groups-label {
+    margin-top: 0;
+    margin-left: 4px;
+    border-top: 0;
+    border-left: 1px solid var(--border);
   }
   .tree-hint {
     display: none;

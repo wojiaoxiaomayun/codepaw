@@ -38,8 +38,7 @@
   color: var(--normal);
   font-size: 13px;
 }
-.lib-form :is(input:not([type='checkbox'], [role='combobox']), textarea),
-.lib-select {
+.lib-form :is(input:not([type='checkbox'], [role='combobox']), textarea) {
   padding: 9px 11px;
   border: 1px solid var(--edge);
   background: var(--side);
@@ -51,8 +50,7 @@
   line-height: 1.55;
   outline: none;
 }
-.lib-form :is(input, textarea):focus,
-.lib-select:focus {
+.lib-form :is(input, textarea):focus {
   border-color: var(--accent);
 }
 .lib-form textarea {
@@ -72,16 +70,61 @@
   flex-wrap: wrap;
   gap: 7px;
 }
-.lib-form input[type='checkbox'] {
-  accent-color: var(--accent);
+.library-page input[type='checkbox'] {
+  appearance: none;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  border-radius: 5px;
+  border: 1px solid var(--dim);
+  background: var(--side);
+}
+.library-page input[type='checkbox']:checked {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+.library-page input[type='checkbox']:checked::before {
+  content: '';
+  width: 4px;
+  height: 8px;
+  border: solid var(--ink);
+  border-width: 0 2px 2px 0;
+  transform: translateY(-1px) rotate(45deg);
+}
+.library-page input[type='checkbox']:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.lib-form input[type='number']::-webkit-inner-spin-button,
+.lib-form input[type='number']::-webkit-outer-spin-button {
+  appearance: none;
 }
 .lib-form details {
   min-width: 0;
 }
 .lib-form summary {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  list-style: none;
   cursor: pointer;
   color: var(--normal);
   font-size: 13px;
+}
+.lib-form summary::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border: solid var(--muted);
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(-45deg);
+}
+.lib-form details[open] > summary::before {
+  transform: translateY(-2px) rotate(45deg);
 }
 .lib-form details[open] > summary {
   margin-bottom: 10px;

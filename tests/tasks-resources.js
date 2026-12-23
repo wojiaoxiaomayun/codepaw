@@ -76,6 +76,7 @@
         return () => {}
       },
       async call(name, method, body, hash, text) {
+        if (name === 'Board.TrayState') return true
         if (name === 'Board.SchedulePreview') return [until]
         if (name === 'Board.TaskDocument') return structuredClone(window.doc)
         if (name === 'Board.SaveTask') {
@@ -198,11 +199,50 @@
   check((await page.getByLabel('任务记忆').inputValue()) === '按当地日期统计', 'task memory not saved')
   await button('清空内容').click()
   await button('保存记忆').click()
-  await page.getByLabel('按执行日期筛选').fill('2026-12-21')
+  const date = page.getByRole('button', { name: /按执行日期筛选/ })
+  const source = page.getByRole('button', { name: /按触发来源筛选/ })
+  async function checkFilters(label) {
+    const caption = source.locator('.truncate')
+    check((await caption.innerText()) === label, 'incorrect source label')
+    check(
+      await caption.evaluate((el) => el.clientWidth > 0 && el.scrollWidth <= el.clientWidth),
+      'source label clipped',
+    )
+    const a = await date.boundingBox()
+    const b = await source.boundingBox()
+    check(b.x - (a.x + a.width) >= 7 || b.y - (a.y + a.height) >= 7, 'filters run together')
+  }
+  await checkFilters('全部来源')
+  check((await date.innerText()).includes('全部日期'), 'missing default date label')
+  await date.click()
+  const calendar = page.getByRole('dialog', { name: '按执行日期筛选' })
+  await calendar.getByRole('button', { name: '2026-12-21' }).waitFor()
+  check((await calendar.locator('.marked').count()) === 2, 'missing dates with runs')
+  await page.screenshot({ path: 'build/filters-calendar.png', animations: 'disabled' })
+  await page.keyboard.press('PageUp')
+  await calendar.getByText('2026 年 11 月').waitFor()
+  await page.keyboard.press('PageDown')
+  await page.keyboard.press('ArrowLeft')
+  await page.keyboard.press('Enter')
   await page.locator('.run-info').getByText('上期结果').waitFor()
-  await page.getByLabel('按执行日期筛选').fill('')
-  await page.getByRole('button', { name: /按触发来源筛选/ }).click()
+  check((await date.innerText()).includes('2026-12-21'), 'keyboard date selection')
+  await date.click()
+  await button('清除日期').click()
+  await page.setViewportSize({ width: 820, height: 590 })
+  await checkFilters('全部来源')
+  await source.click()
   await page.getByRole('option', { name: '定时' }).click()
+  await checkFilters('定时')
+  await date.click()
+  await calendar.getByRole('button', { name: '2026-12-21' }).waitFor()
+  const box = await calendar.boundingBox()
+  check(box.x >= 0 && box.x + box.width <= 820 && box.y >= 0 && box.y + box.height <= 590, 'calendar clipped')
+  const anchor = await date.boundingBox()
+  check(box.y >= anchor.y + anchor.height || box.y + box.height <= anchor.y, 'calendar covers date trigger')
+  check(await calendar.evaluate((el) => el.scrollHeight <= el.clientHeight), 'calendar unexpectedly scrolls')
+  await page.screenshot({ path: 'build/filters-narrow.png', animations: 'disabled' })
+  await page.keyboard.press('Escape')
+  await page.setViewportSize({ width: 1320, height: 840 })
   check((await page.locator('.entry-row').count()) === 1, 'trigger filter failed')
   await button('结果对比').click()
   const counts = await page.locator('tbody tr td:last-child').allInnerTexts()

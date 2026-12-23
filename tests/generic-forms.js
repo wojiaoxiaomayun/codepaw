@@ -30,6 +30,8 @@
       async call(method, ...args) {
         const [name, body] = JSON.parse(JSON.stringify(args))
         switch (method) {
+          case 'Board.TrayState':
+            return true
           case 'Board.WorkspaceChanges':
             return structuredClone({ version, records, state: { todosImported: '1', concurrency: '3' } })
           case 'Board.Projects':
@@ -98,9 +100,29 @@
   const modal = page.locator('dialog[open]')
   const button = (name, parent = modal) =>
     parent.getByRole('button', { name, exact: typeof name === 'string' })
-  const noNative = async () => check(!(await page.locator('select').count()), 'native select')
+  const noNative = async () =>
+    check(
+      !(await page
+        .locator('select,input[type="date"],input[type="time"],input[type="datetime-local"]')
+        .count()),
+      'native picker',
+    )
   await page.goto('http://127.0.0.1:51389/?desktop')
   await page.locator('.resources-nav').click()
+  const fav = page.locator('.tree .group-row').filter({ hasText: '收藏' })
+  const recent = page.locator('.tree .group-row').filter({ hasText: '最近使用' })
+  await fav.click()
+  await recent.hover()
+  const checkGap = async () => {
+    const a = await fav.boundingBox()
+    const b = await recent.boundingBox()
+    check(b.y - a.y - a.height >= 4 || b.x - a.x - a.width >= 4, 'adjacent resource highlights touch')
+  }
+  await checkGap()
+  await page.screenshot({ path: 'build/resources-spacing.png', animations: 'disabled' })
+  await page.setViewportSize({ width: 840, height: 630 })
+  await checkGap()
+  await page.setViewportSize({ width: 1280, height: 850 })
   await button('新建资源', page).first().click()
   await noNative()
   const form = await modal.innerText()
@@ -150,6 +172,19 @@
   await modal.getByRole('checkbox', { name: 'D:\\素材' }).click()
   await modal.getByLabel('定时执行').click()
   await button(/重复规则/).click()
+  await page.getByRole('option', { name: '指定日期' }).click()
+  await noNative()
+  await button(/执行日期/).click()
+  const calendar = page.getByRole('dialog', { name: '执行日期' })
+  await calendar.getByTitle('下个月').click()
+  const plannedDate = await calendar.locator('[data-date]:not(.outside)').nth(12).getAttribute('data-date')
+  await calendar.getByRole('button', { name: plannedDate }).click()
+  check((await button(/执行日期/).innerText()).includes(plannedDate), 'missing selected date')
+  await button(/小时 ·/).click()
+  await page.getByRole('option', { name: '17 时', exact: true }).click()
+  await button(/分钟 ·/).click()
+  await page.getByRole('option', { name: '42 分', exact: true }).click()
+  await button(/重复规则/).click()
   await page.getByRole('option', { name: '每周' }).click()
   await modal.getByText('会话、通知与输出', { exact: true }).click()
   await button(/通知 ·/).click()
@@ -170,6 +205,7 @@
       advanced.paths.length === 1 &&
       advanced.notify === 'silent' &&
       advanced.structured &&
+      advanced.plan.time === '17:42' &&
       advanced.plan.kind === 'weekly',
     'optional settings lost',
   )

@@ -4,6 +4,8 @@ import { call } from 'mygo-runtime'
 import { CalendarClock, FolderOpen, MessagesSquare, Play, ShieldCheck, X } from 'lucide-vue-next'
 import { connected, message, projects, listThreads, type Thread } from './board'
 import ChoiceMenu from './ChoiceMenu.vue'
+import DatePicker from './DatePicker.vue'
+import TimeField from './TimeField.vue'
 import SessionOptions from './SessionOptions.vue'
 import ResourceLinks from './ResourceLinks.vue'
 import { expandResources, matches, resourceDocs } from './resources'
@@ -199,6 +201,10 @@ watch(
 async function save(start = false) {
   const t = form.value
   if (saving.value || !ready.value || !t.name.trim() || !text.value.trim()) return
+  if (enabled.value && t.plan.kind === 'once' && !t.plan.date) {
+    problem.value = '请选择执行日期'
+    return
+  }
   if (range.value === 'rolling') {
     if (!Number.isInteger(days.value) || days.value < 1 || days.value > 365) {
       problem.value = '请输入 1 至 365 天'
@@ -381,11 +387,11 @@ async function save(start = false) {
           <label v-if="form.plan.kind === 'interval'"
             >间隔分钟<input type="number" min="1" max="525600" required v-model.number="form.plan.minutes"
           /></label>
-          <label v-else>时间<input type="time" v-model="form.plan.time" required /></label>
+          <div class="lib-label" v-else>时间<TimeField v-model="form.plan.time" /></div>
         </div>
-        <label v-if="form.plan.kind === 'once'"
-          >日期<input type="date" required v-model="form.plan.date"
-        /></label>
+        <div v-if="form.plan.kind === 'once'" class="lib-label">
+          日期<DatePicker v-model="form.plan.date" :zone="form.zone" label="执行日期" />
+        </div>
         <div class="inline" v-if="form.plan.kind === 'weekly'">
           <label v-for="(d, i) in weekdays" :key="d" class="inline"
             ><input type="checkbox" v-model="form.plan.days" :value="i" />{{ d }}</label

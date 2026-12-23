@@ -46,6 +46,7 @@ import {
 import { writeStore, schedulerError, nativeStore } from './store'
 import TaskEditor from './TaskEditor.vue'
 import ChoiceMenu from './ChoiceMenu.vue'
+import DatePicker from './DatePicker.vue'
 import { createMarkdown } from './markdown'
 const md = createMarkdown()
 md.disable('image')
@@ -102,13 +103,12 @@ async function saveMemory() {
 }
 const active = computed(() => taskList.value.find((t) => t.id === selectedTask.value))
 const history = computed(() => runs.value.filter((r) => r.taskId === active.value?.id))
-const filtered = computed(() => {
-  const dates = new Intl.DateTimeFormat('sv-SE', { timeZone: active.value?.zone })
-  return history.value.filter(
-    (r) =>
-      (!source.value || r.source === source.value) && (!day.value || dates.format(r.created) === day.value),
-  )
-})
+const dates = computed(() => new Intl.DateTimeFormat('sv-SE', { timeZone: active.value?.zone }))
+const bySource = computed(() => history.value.filter((r) => !source.value || r.source === source.value))
+const markedDays = computed(() => new Set(bySource.value.map((r) => dates.value.format(r.created))))
+const filtered = computed(() =>
+  bySource.value.filter((r) => !day.value || dates.value.format(r.created) === day.value),
+)
 const current = computed(() => filtered.value.find((r) => r.id === selected.value) || filtered.value[0])
 const tabs = computed(() =>
   active.value?.structured || history.value.some((r) => r.result)
@@ -405,24 +405,25 @@ function ask(t: Task) {
           </button>
           <p v-if="history[0]">{{ result(history[0]) }}</p>
         </div>
-        <div class="row tools">
-          <button
-            v-for="option in tabs"
-            :key="option"
-            :class="['plain', { picked: tab === option }]"
-            @click="tab = option"
-          >
-            {{ option }}
-          </button>
-          <input
-            v-if="tab === '执行记录'"
-            type="date"
-            v-model="day"
-            class="lib-select ml"
-            aria-label="按执行日期筛选"
-            :title="'执行日期 · ' + active.zone"
-          />
-          <div v-if="tab === '执行记录'" class="source-picker">
+        <div class="row task-toolbar">
+          <div class="row task-tabs">
+            <button
+              v-for="option in tabs"
+              :key="option"
+              :class="['plain', { picked: tab === option }]"
+              @click="tab = option"
+            >
+              {{ option }}
+            </button>
+          </div>
+          <div v-if="tab === '执行记录'" class="row task-filters ml">
+            <DatePicker
+              label="按执行日期筛选"
+              v-model="day"
+              :zone="active.zone"
+              :marked="markedDays"
+              clearable
+            />
             <ChoiceMenu
               kind="field"
               label="按触发来源筛选"
@@ -643,7 +644,7 @@ function ask(t: Task) {
   font-size: 13px;
 }
 .schedule-filters .plain,
-.tools .plain {
+.task-tabs .plain {
   padding: 6px 12px;
 }
 .task-grid {
@@ -756,7 +757,7 @@ function ask(t: Task) {
   padding: 14px 18px;
 }
 .wrap,
-.tools {
+.task-toolbar {
   flex-wrap: wrap;
 }
 .dir {
@@ -764,15 +765,23 @@ function ask(t: Task) {
   padding-left: 0;
   margin: 6px 0;
 }
-.tools {
+.task-toolbar {
   padding: 16px 0;
+  gap: 12px;
+}
+.task-filters,
+.task-tabs {
+  flex-wrap: wrap;
+  gap: 8px;
 }
 .brief {
   max-width: 300px;
 }
-.tools .lib-select,
-.source-picker :deep(.choice-trigger.field) {
-  width: auto;
+.task-filters :deep(.date-trigger),
+.task-filters :deep(.choice-trigger.field) {
+  width: max-content;
+  min-width: 110px;
+  flex: none;
   font-size: 12px;
   padding: 6px 10px;
 }

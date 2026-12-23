@@ -15,6 +15,7 @@ const props = defineProps<{
   label: string
   kind: 'model' | 'effort' | 'access' | 'thread' | 'branch' | 'project' | 'concurrency' | 'field'
   searchPlaceholder?: string
+  matchWidth?: boolean
   triggerClass?: string
   options: Choice[]
   value: string
@@ -65,7 +66,8 @@ function place() {
   if (!trigger.value || !menu.value || !menu.value.matches(':popover-open')) return
   const box = trigger.value.getBoundingClientRect(),
     panel = menu.value
-  if (props.kind === 'field') panel.style.width = Math.min(innerWidth - 20, Math.max(box.width, 216)) + 'px'
+  if (props.kind === 'field')
+    panel.style.width = Math.min(innerWidth - 20, Math.max(box.width, props.matchWidth ? 112 : 216)) + 'px'
   const above = box.top - 18,
     below = innerHeight - box.bottom - 18
   const upward = above > below && (props.form || props.compact || below < panel.offsetHeight)
