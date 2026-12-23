@@ -120,6 +120,7 @@ export type Session = SessionConfig & {
   draft: Draft
   queue: QueuedMessage[]
   queuePaused: boolean
+  queueSorting?: boolean
   starting: boolean
   sending?: string
   prompts: Prompt[]
@@ -940,6 +941,7 @@ function readyForNext(s: Session) {
   return (
     s.queue.length > 0 &&
     !s.queuePaused &&
+    !s.queueSorting &&
     connected.value &&
     !s.active &&
     !s.starting &&
@@ -953,7 +955,7 @@ async function sendNext(s: Session) {
   const next = s.queue[0]
   s.sending = next.id
   try {
-    if (await send(s, next.draft)) s.queue.shift()
+    if (await send(s, next.draft)) s.queue = s.queue.filter((q) => q.id !== next.id)
     else s.queuePaused = true
   } finally {
     s.sending = undefined

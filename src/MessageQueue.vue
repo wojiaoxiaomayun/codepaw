@@ -1,14 +1,52 @@
 <script setup lang="ts">
-import { ref } from 'vue'
-import { ChevronRight, CornerUpLeft, LoaderCircle, Pause, Pencil, Play, X } from 'lucide-vue-next'
+import { computed, ref, watch } from 'vue'
+import {
+  ChevronRight,
+  CornerUpLeft,
+  GripVertical,
+  LoaderCircle,
+  Pause,
+  Pencil,
+  Play,
+  X,
+} from 'lucide-vue-next'
 import { connected, removeQueued, steer, steerBlock, type QueuedMessage, type Session } from './board'
 import { hasDraft, quoteLabel, type Draft } from './draft'
 import { shortLabel } from './textPreview'
 import { pastePreview } from './pastes'
+import { useListOrder } from './listOrder'
 
 const props = defineProps<{ s: Session }>()
 const emit = defineEmits<{ edit: [] }>()
 const open = ref(true)
+const pending = computed(() => props.s.queue.filter((q) => q.id !== props.s.sending))
+const { dragging, marker, drag, hover, drop, end, step } = useListOrder(
+  'application/x-codepaw-queued-message',
+  () => pending.value,
+  (from, to) => {
+    const items = pending.value.slice()
+    if (!items[from] || !items[to] || from === to) return
+    items.splice(to, 0, items.splice(from, 1)[0])
+    // Leave any turn/start or turn/steer already in flight in its original slot.
+    const { s } = props
+    let index = 0
+    s.queue = s.queue.map((q) => (q.id === s.sending ? q : items[index++]))
+  },
+)
+// If a turn finishes during a drag, wait for the drop or cancellation.
+// Unmounting the pane also releases the hold without changing manual pause.
+watch(
+  dragging,
+  (id, _, onCleanup) => {
+    if (!id) return
+    const { s } = props
+    s.queueSorting = true
+    onCleanup(() => {
+      s.queueSorting = false
+    })
+  },
+  { flush: 'sync' },
+)
 function summary(draft: Draft) {
   return [
     shortLabel(pastePreview(draft.text, draft.pastes).trim()),
@@ -47,9 +85,35 @@ function edit(item: QueuedMessage) {
       </button>
     </div>
     <div v-if="open" class="queue-items scroll">
-      <div v-for="(item, i) in s.queue" :key="item.id" class="queued row">
+      <div
+        v-for="(item, i) in s.queue"
+        :key="item.id"
+        class="queued row"
+        :class="{ moving: dragging === item.id }"
+        :draggable="pending.length > 1 && item.id !== s.sending"
+        :data-drop="
+          marker && pending[marker.index] === item ? (marker.after ? 'after' : 'before') : undefined
+        "
+        @dragstart.stop="drag($event, item.id)"
+        @dragover="hover($event, pending.indexOf(item))"
+        @drop="drop"
+        @dragend="end"
+      >
         <LoaderCircle v-if="s.sending === item.id" :size="13" class="spin" />
-        <span v-else class="number">{{ i + 1 }}</span>
+        <template v-else>
+          <span
+            v-if="pending.length > 1"
+            class="grip"
+            tabindex="0"
+            title="拖动排序 · Alt + ↑ / ↓"
+            :aria-label="'调整第 ' + (i + 1) + ' 条消息的发送顺序'"
+            aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
+            @keydown.alt.up.prevent.stop="step($event, pending.indexOf(item), -1)"
+            @keydown.alt.down.prevent.stop="step($event, pending.indexOf(item), 1)"
+            ><GripVertical :size="14"
+          /></span>
+          <span class="number">{{ i + 1 }}</span>
+        </template>
         <span class="truncate" :title="summary(item.draft)">{{ summary(item.draft) }}</span>
         <button
           v-if="s.active"
@@ -104,9 +168,33 @@ function edit(item: QueuedMessage) {
   overscroll-behavior: contain;
 }
 .queued {
+  position: relative;
   gap: 3px;
   min-height: 28px;
   padding-left: 3px;
+}
+.queued[draggable='true'] {
+  cursor: grab;
+  user-select: none;
+}
+.grip {
+  display: flex;
+  align-items: center;
+  height: 24px;
+  color: var(--dim);
+}
+.queued:hover .grip,
+.grip:focus-visible {
+  color: var(--accent);
+}
+.queued.moving {
+  opacity: 0.45;
+}
+.queued[data-drop='before'] {
+  box-shadow: inset 0 2px var(--accent);
+}
+.queued[data-drop='after'] {
+  box-shadow: inset 0 -2px var(--accent);
 }
 .queued .truncate {
   flex: 1;
