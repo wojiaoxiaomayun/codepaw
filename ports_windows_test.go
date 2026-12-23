@@ -10,6 +10,7 @@ import (
 	"net/netip"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -25,7 +26,11 @@ func TestPortFixture(t *testing.T) {
 	if role == "" {
 		return
 	}
-	time.AfterFunc(30*time.Second, func() { os.Exit(2) })
+	// A pair of real ConPTY shells can take longer to start on busy hosts.
+	// Keep the first listener alive while the second shell loads its profile.
+	if role != "terminal" {
+		time.AfterFunc(30*time.Second, func() { os.Exit(2) })
+	}
 	listen := func(network, address string) net.Listener {
 		l, err := net.Listen(network, address)
 		if err != nil {
@@ -36,6 +41,10 @@ func TestPortFixture(t *testing.T) {
 	}
 	first := listen("tcp4", "127.0.0.1:0")
 	defer first.Close()
+	if role == "terminal" {
+		time.Sleep(90 * time.Second)
+		return
+	}
 	if role == "hold" {
 		time.Sleep(15 * time.Second)
 		return
@@ -44,7 +53,7 @@ func TestPortFixture(t *testing.T) {
 	if _, err := os.Stdin.Read(signal[:]); err != nil {
 		return
 	}
-	if role == "server" || role == "tree" {
+	if role == "server" || role == "tree" || role == "shell" {
 		cmd := exec.Command(os.Args[0], "-test.run=^TestPortFixture$")
 		cmd.Env = append(os.Environ(), "CODEPAW_PORT_FIXTURE=child")
 		cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
@@ -93,7 +102,9 @@ func startPortFixture(t *testing.T, b *Board, role string) (string, func() strin
 			cmd.Wait()
 		}
 	})
-	if err := b.ports.attach(cmd.Process); err != nil {
+	if role == "shell" {
+		mustOK(t, b.ports.attachTerminal("tab", "project", cmd.Process))
+	} else if err := b.ports.attach(cmd.Process); err != nil {
 		t.Fatal(err)
 	}
 	if role == "tree" {
@@ -134,6 +145,9 @@ func startPortFixture(t *testing.T, b *Board, role string) (string, func() strin
 	if err := cmd.Wait(); err != nil {
 		t.Fatal(err)
 	}
+	if role == "shell" {
+		b.ports.terminalExited("tab")
+	}
 	return first, next
 }
 
@@ -152,6 +166,9 @@ func TestPortServices(t *testing.T) {
 		return list[0]
 	}
 	original := one(a, addr)
+	if original.Source != "codex" || original.Project != "" {
+		t.Fatalf("unexpected Codex origin: %+v", original)
+	}
 	outside := one(b, other)
 	if err := a.StopPortService(outside.ID); !errors.Is(err, errPortChanged) {
 		t.Fatal("accepted another instance's listener", err)
@@ -163,6 +180,16 @@ func TestPortServices(t *testing.T) {
 	now := one(a, addr)
 	if now.PID != original.PID || len(now.Addresses) != 2 || !slices.Contains(now.Addresses, extra) {
 		t.Fatal("expected both listeners under the same process", now)
+	}
+	for _, address := range now.Addresses {
+		if err := a.StopPort(now.ID, netip.MustParseAddrPort(address).Port()); !errors.Is(err, errSharedPorts) {
+			t.Fatal("per-port stop must reject a shared process", err)
+		}
+		conn, err := net.DialTimeout("tcp", address, time.Second)
+		if err != nil {
+			t.Fatal("shared listener was closed", err)
+		}
+		conn.Close()
 	}
 	reconnected, _ := startPortFixture(t, a, "server")
 	if list, err := a.ListPortServices(); err != nil || len(list) != 2 {
@@ -192,6 +219,101 @@ func TestPortServices(t *testing.T) {
 	conn.Close()
 }
 
+func TestTerminalBackgroundService(t *testing.T) {
+	b := new(Board)
+	defer b.ports.close()
+	codex, _ := startPortFixture(t, b, "server")
+	terminal, _ := startPortFixture(t, b, "shell")
+	list, err := b.ListPortServices()
+	mustOK(t, err)
+	index := slices.IndexFunc(list, func(s portService) bool { return slices.Contains(s.Addresses, terminal) })
+	if len(list) != 2 || index < 0 || list[index].Source != "terminal" || list[index].Project != "project" {
+		t.Fatalf("terminal service lost after shell exit: %+v", list)
+	}
+	mustOK(t, b.StopPort(list[index].ID, netip.MustParseAddrPort(terminal).Port()))
+	list, err = b.ListPortServices()
+	mustOK(t, err)
+	if len(list) != 1 || !slices.Contains(list[0].Addresses, codex) || list[0].Source != "codex" || len(b.ports.terminals) != 0 {
+		t.Fatalf("expected only Codex to remain: %+v, jobs: %v", list, b.ports.terminals)
+	}
+	mustOK(t, b.StopPortService(list[0].ID))
+}
+
+// Two actual ConPTY shells, without an app-server connection. A stop must
+// affect only the chosen listener and leave its shell available for input.
+func TestTerminalPortServices(t *testing.T) {
+	b := new(Board)
+	defer b.ports.close()
+	defer b.closeTerminals()
+	t.Setenv("CODEPAW_PORT_FIXTURE", "terminal")
+	projects := []string{t.TempDir(), t.TempDir()}
+	var tabs []string
+	for _, project := range projects {
+		id, err := b.TerminalStart(project, 100, 16)
+		mustOK(t, err)
+		tabs = append(tabs, id)
+	}
+	command := "& '" + strings.ReplaceAll(os.Args[0], "'", "''") + "' '-test.run=^TestPortFixture$'\r"
+	for _, id := range tabs {
+		mustOK(t, b.TerminalWrite(id, command))
+	}
+	deadline := time.Now().Add(60 * time.Second)
+	found := make(map[string]portService)
+	for len(found) < len(tabs) && time.Now().Before(deadline) {
+		list, err := b.ListPortServices()
+		mustOK(t, err)
+		for _, s := range list {
+			if !strings.EqualFold(s.Executable, os.Args[0]) {
+				continue
+			}
+			if s.Source != "terminal" || !slices.Contains(projects, s.Project) || len(s.Addresses) != 1 {
+				t.Fatalf("unexpected terminal listener: %+v", s)
+			}
+			found[s.Project] = s
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	if len(found) != len(tabs) {
+		t.Fatalf("expected one listener per terminal: %v", found)
+	}
+	for i, project := range projects {
+		s := found[project]
+		port := netip.MustParseAddrPort(s.Addresses[0]).Port()
+		if err := b.StopPort(s.ID, 0); !errors.Is(err, errPortChanged) {
+			t.Fatal("accepted empty port", err)
+		}
+		if err := b.StopPort(s.ID, port^1); !errors.Is(err, errPortChanged) {
+			t.Fatal("accepted a different port", err)
+		}
+		conn, err := net.DialTimeout("tcp", s.Addresses[0], time.Second)
+		mustOK(t, err)
+		conn.Close()
+		mustOK(t, b.StopPort(s.ID, port))
+		if conn, err := net.DialTimeout("tcp", s.Addresses[0], 200*time.Millisecond); err == nil {
+			conn.Close()
+			t.Fatal("listener survived stop")
+		}
+		if err := b.StopPort(s.ID, port); !errors.Is(err, errPortChanged) {
+			t.Fatal("repeated stop accepted", err)
+		}
+		mustOK(t, b.TerminalWrite(tabs[i], "Set-Content -LiteralPath './still-here' -Value $PID\r"))
+		ready := filepath.Join(project, "still-here")
+		for end := time.Now().Add(12 * time.Second); ; time.Sleep(100 * time.Millisecond) {
+			if _, err := os.Stat(ready); err == nil {
+				break
+			}
+			if time.Now().After(end) {
+				t.Fatal("terminal did not resume after stopping the listener")
+			}
+		}
+	}
+	b.closeTerminals()
+	list, err := b.ListPortServices()
+	if err != nil || len(list) != 0 || len(b.ports.terminals) != 0 {
+		t.Fatalf("closed tabs retained jobs: %v, %v, %v", b.ports.terminals, list, err)
+	}
+}
+
 func TestBrowserAddresses(t *testing.T) {
 	binds := []netip.AddrPort{
 		netip.MustParseAddrPort("0.0.0.0:5173"),
@@ -202,6 +324,51 @@ func TestBrowserAddresses(t *testing.T) {
 	if got := browserAddresses(binds); !slices.Equal(got, []string{"127.0.0.1:5173", "[::1]:8080"}) {
 		t.Fatal(got)
 	}
+}
+
+// Exercise the PowerShell → npm → Vite process tree with a temporary project.
+func TestTerminalVitePort(t *testing.T) {
+	if os.Getenv("CODEPAW_CHECK_PORTS") != "1" {
+		t.Skip("opt in to local Vite check")
+	}
+	dir := t.TempDir()
+	vite, err := filepath.Abs("node_modules/vite/bin/vite.js")
+	mustOK(t, err)
+	reservation, err := net.Listen("tcp4", "127.0.0.1:0")
+	mustOK(t, err)
+	addr := reservation.Addr().String()
+	port := netip.MustParseAddrPort(addr).Port()
+	reservation.Close()
+	script := fmt.Sprintf("node %q --host 127.0.0.1 --port %d --strictPort", filepath.ToSlash(vite), port)
+	pkg, err := json.Marshal(map[string]any{"private": true, "scripts": map[string]string{"dev": script}})
+	mustOK(t, err)
+	mustOK(t, os.WriteFile(filepath.Join(dir, "package.json"), pkg, 0600))
+	b := new(Board)
+	defer b.ports.close()
+	defer b.closeTerminals()
+	id, err := b.TerminalStart(dir, 120, 20)
+	mustOK(t, err)
+	mustOK(t, b.TerminalWrite(id, "npm run dev\r"))
+	for deadline := time.Now().Add(45 * time.Second); time.Now().Before(deadline); {
+		time.Sleep(300 * time.Millisecond)
+		list, err := b.ListPortServices()
+		mustOK(t, err)
+		for _, service := range list {
+			if !slices.Contains(service.Addresses, addr) {
+				continue
+			}
+			t.Log(service.Source, service.Project, service.Name, service.PID, addr)
+			if service.Source != "terminal" || service.Project != dir || !strings.EqualFold(service.Name, "node.exe") {
+				t.Fatalf("unexpected Vite service: %+v", service)
+			}
+			conn, err := net.DialTimeout("tcp", addr, time.Second)
+			mustOK(t, err)
+			conn.Close()
+			mustOK(t, b.StopPort(service.ID, port))
+			return
+		}
+	}
+	t.Fatal("Vite listener was not detected")
 }
 
 // Exercise the real app-server command runner without sending a model request.

@@ -16,16 +16,21 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// One unnamed job per Board, retained across app-server reconnects. Children
-// stay in the job when an intermediate shell exits. Closing this handle does
-// not stop any of the services.
+// Keep the Codex job across app-server reconnects. Each terminal has a
+// separate job so even a detached service retains its original project.
 type portTracker struct {
-	mu     sync.Mutex
-	job    windows.Handle
-	server uint32
-	known  map[uint32]int64 // creation time of each verified member of this instance's process tree
-	jobErr error
-	shown  map[string]uint32
+	mu sync.Mutex
+	portGroup
+	terminals map[string]*portGroup
+	shown     map[string]uint32
+}
+
+type portGroup struct {
+	job     windows.Handle
+	server  uint32
+	known   map[uint32]int64 // creation time of each verified member of this instance's process tree
+	jobErr  error
+	project string // initial project directory of the terminal, empty for Codex
 }
 
 type portService struct {
@@ -33,12 +38,44 @@ type portService struct {
 	PID        uint32   `json:"pid"`
 	Name       string   `json:"name"`
 	Executable string   `json:"executable"`
+	Source     string   `json:"source"`
+	Project    string   `json:"project,omitempty"`
 	Addresses  []string `json:"addresses"`
 }
 
-func (p *portTracker) attach(server *os.Process) (err error) {
+func (p *portTracker) attach(server *os.Process) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	return p.portGroup.attach(server)
+}
+
+func (p *portTracker) attachTerminal(id, project string, shell *os.Process) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.terminals == nil {
+		p.terminals = make(map[string]*portGroup)
+	}
+	g := &portGroup{project: project}
+	p.terminals[id] = g
+	return g.attach(shell)
+}
+
+func (p *portTracker) terminalExited(id string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if g := p.terminals[id]; g != nil {
+		delete(g.known, g.server)
+		g.server = 0
+		// A background child can outlive its shell. Retire empty jobs now
+		// and recheck the remaining jobs on subsequent refreshes.
+		if active, err := g.collect(make(map[uint32]*portProcess)); err == nil && !active {
+			g.close()
+			delete(p.terminals, id)
+		}
+	}
+}
+
+func (p *portGroup) attach(server *os.Process) (err error) {
 	defer func() { p.jobErr = err }()
 	if p.known == nil {
 		p.known = make(map[uint32]int64)
@@ -67,6 +104,20 @@ func (p *portTracker) attach(server *os.Process) (err error) {
 		}
 		p.job = job
 	}
+	// ConPTY supplies os.FindProcess handles without PROCESS_SET_QUOTA.
+	// Open an assignment handle while the original process is still pinned.
+	if p.project != "" {
+		h, err := windows.OpenProcess(windows.PROCESS_SET_QUOTA|windows.PROCESS_TERMINATE|windows.PROCESS_QUERY_LIMITED_INFORMATION, false, p.server)
+		if err != nil {
+			return err
+		}
+		defer windows.CloseHandle(h)
+		born, err := processBirth(h)
+		if err != nil || born != p.known[p.server] {
+			return errPortChanged
+		}
+		return windows.AssignProcessToJobObject(p.job, h)
+	}
 	var assigned error
 	if err := server.WithHandle(func(h uintptr) {
 		assigned = windows.AssignProcessToJobObject(p.job, windows.Handle(h))
@@ -79,11 +130,18 @@ func (p *portTracker) attach(server *os.Process) (err error) {
 func (p *portTracker) close() {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	p.portGroup.close()
+	for _, g := range p.terminals {
+		g.close()
+	}
+	p.terminals, p.shown = nil, nil
+}
+
+func (p *portGroup) close() {
 	if p.job != 0 {
 		windows.CloseHandle(p.job)
-		p.job = 0
 	}
-	p.known, p.shown, p.server, p.jobErr = nil, nil, 0, nil
+	*p = portGroup{}
 }
 
 func processBirth(h windows.Handle) (int64, error) {
@@ -125,7 +183,7 @@ func (p *portTracker) monitor(c *client) {
 // older than its parent (reused parent PID) or newer than the snapshot
 // (reused child PID). Once verified, a child can outlive its parent.
 func (p *portTracker) observeTree() error {
-	if len(p.known) == 0 {
+	if len(p.known) == 0 && len(p.terminals) == 0 {
 		return nil
 	}
 	before := time.Now().UnixNano()
@@ -142,6 +200,17 @@ func (p *portTracker) observeTree() error {
 	}
 	if err != windows.ERROR_NO_MORE_FILES {
 		return err
+	}
+	p.portGroup.observe(children, before)
+	for _, g := range p.terminals {
+		g.observe(children, before)
+	}
+	return nil
+}
+
+func (p *portGroup) observe(children map[uint32][]uint32, before int64) {
+	if len(p.known) == 0 {
+		return
 	}
 	next := make(map[uint32]int64)
 	var visit func(uint32, int64)
@@ -167,20 +236,28 @@ func (p *portTracker) observeTree() error {
 		visit(pid, 0)
 	}
 	p.known = next
-	return nil
 }
 
-// JOBOBJECT_BASIC_PROCESS_ID_LIST has two DWORDs followed by pointer-sized IDs.
-func (p *portTracker) listeners() (map[uint32][]netip.AddrPort, error) {
-	result := make(map[uint32][]netip.AddrPort)
-	if err := p.observeTree(); err != nil && (p.job == 0 || p.jobErr != nil) {
-		return nil, err
-	}
-	for pid := range p.known {
-		if pid != p.server {
-			result[pid] = nil
+type portProcess struct {
+	group *portGroup
+	binds []netip.AddrPort
+}
+
+// Return whether this group still owns any children, even non-listeners.
+func (p *portGroup) collect(result map[uint32]*portProcess) (bool, error) {
+	active := false
+	add := func(pid uint32) {
+		if pid != 0 && pid != p.server {
+			active = true
+			if result[pid] == nil {
+				result[pid] = &portProcess{group: p}
+			}
 		}
 	}
+	for pid := range p.known {
+		add(pid)
+	}
+	// JOBOBJECT_BASIC_PROCESS_ID_LIST has two DWORDs followed by pointer-sized IDs.
 	const stride = int(unsafe.Sizeof(uintptr(0)))
 	for size := 64; p.job != 0; size *= 2 {
 		buf := make([]byte, 8+size*stride)
@@ -190,16 +267,40 @@ func (p *portTracker) listeners() (map[uint32][]netip.AddrPort, error) {
 			continue
 		}
 		if err != nil {
-			return nil, err
+			return false, err
 		}
 		count := int(binary.LittleEndian.Uint32(buf[4:]))
 		for i := 0; i < count; i++ {
-			pid := binary.LittleEndian.Uint32(buf[8+i*stride:])
-			if pid != 0 && pid != p.server {
-				result[pid] = nil
-			}
+			add(binary.LittleEndian.Uint32(buf[8+i*stride:]))
 		}
 		break
+	}
+	return active, nil
+}
+
+// Collect all groups before reading the two system TCP tables. The number
+// of process snapshots and TCP table reads does not grow with the tab count.
+func (p *portTracker) listeners() (map[uint32]*portProcess, error) {
+	result := make(map[uint32]*portProcess)
+	treeErr := p.observeTree()
+	if treeErr != nil && p.jobErr != nil {
+		return nil, treeErr
+	}
+	if _, err := p.portGroup.collect(result); err != nil {
+		return nil, err
+	}
+	for id, g := range p.terminals {
+		if treeErr != nil && g.jobErr != nil {
+			return nil, treeErr
+		}
+		active, err := g.collect(result)
+		if err != nil {
+			return nil, err
+		}
+		if g.server == 0 && !active {
+			g.close()
+			delete(p.terminals, id)
+		}
 	}
 	if len(result) != 0 {
 		for _, family := range []int{windows.AF_INET, windows.AF_INET6} {
@@ -214,7 +315,7 @@ func (p *portTracker) listeners() (map[uint32][]netip.AddrPort, error) {
 var getExtendedTCPTable = windows.NewLazySystemDLL("iphlpapi.dll").NewProc("GetExtendedTcpTable")
 var isProcessInJob = windows.NewLazySystemDLL("kernel32.dll").NewProc("IsProcessInJob")
 
-func addListeners(members map[uint32][]netip.AddrPort, family int) error {
+func addListeners(members map[uint32]*portProcess, family int) error {
 	const ownerPIDListener = 3 // TCP_TABLE_OWNER_PID_LISTENER
 	size := uint32(16384)
 	var buf []byte
@@ -243,12 +344,13 @@ func addListeners(members map[uint32][]netip.AddrPort, family int) error {
 	for i := 0; i < count; i++ {
 		row := buf[4+i*rowSize:][:rowSize]
 		pid := binary.LittleEndian.Uint32(row[rowSize-4:])
-		if _, ok := members[pid]; !ok {
+		process := members[pid]
+		if process == nil {
 			continue
 		}
 		addr, _ := netip.AddrFromSlice(row[addressStart : addressStart+addressSize])
 		port := binary.BigEndian.Uint16(row[portStart:])
-		members[pid] = append(members[pid], netip.AddrPortFrom(addr.Unmap(), port))
+		process.binds = append(process.binds, netip.AddrPortFrom(addr.Unmap(), port))
 	}
 	return nil
 }
@@ -278,10 +380,11 @@ func browserAddresses(binds []netip.AddrPort) []string {
 	return addresses
 }
 
-func (p *portTracker) describe(h windows.Handle, pid uint32, binds []netip.AddrPort) (portService, error) {
-	if pid == p.server || len(binds) == 0 {
+func (process *portProcess) describe(h windows.Handle, pid uint32) (portService, error) {
+	if process == nil || pid == process.group.server || len(process.binds) == 0 {
 		return portService{}, errPortChanged
 	}
+	p := process.group
 	born, err := processBirth(h)
 	if err != nil {
 		return portService{}, err
@@ -303,11 +406,20 @@ func (p *portTracker) describe(h windows.Handle, pid uint32, binds []netip.AddrP
 		return portService{}, err
 	}
 	path := windows.UTF16ToString(name[:size])
-	slices.SortFunc(binds, netip.AddrPort.Compare)
-	binds = slices.Compact(binds)
+	source := "codex"
+	if p.project != "" {
+		source = "terminal"
+	}
+	slices.SortFunc(process.binds, netip.AddrPort.Compare)
+	process.binds = slices.Compact(process.binds)
 	return portService{
-		ID:  fmt.Sprintf("%d/%d/%v", pid, born, binds),
-		PID: pid, Name: filepath.Base(path), Executable: path, Addresses: browserAddresses(binds),
+		ID:         fmt.Sprintf("%d/%d/%v", pid, born, process.binds),
+		Source:     source,
+		Project:    p.project,
+		PID:        pid,
+		Name:       filepath.Base(path),
+		Executable: path,
+		Addresses:  browserAddresses(process.binds),
 	}, nil
 }
 
@@ -317,22 +429,22 @@ func (b *Board) ListPortServices() ([]portService, error) {
 	defer p.mu.Unlock()
 	listeners, err := p.listeners()
 	if err != nil {
-		return nil, fmt.Errorf("读取 Codex 端口失败: %w", err)
+		return nil, fmt.Errorf("读取端口失败: %w", err)
 	}
-	if p.jobErr != nil && len(p.known) == 0 {
+	if p.jobErr != nil && len(p.known) == 0 && len(p.terminals) == 0 {
 		return nil, fmt.Errorf("无法跟踪 Codex 进程: %w", p.jobErr)
 	}
 	list := []portService{}
 	p.shown = make(map[string]uint32)
-	for pid, binds := range listeners {
-		if len(binds) == 0 {
+	for pid, process := range listeners {
+		if len(process.binds) == 0 {
 			continue
 		}
 		h, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, pid)
 		if err != nil {
 			continue
 		}
-		service, err := p.describe(h, pid, binds)
+		service, err := process.describe(h, pid)
 		windows.CloseHandle(h)
 		if err == nil {
 			p.shown[service.ID] = pid
@@ -344,8 +456,21 @@ func (b *Board) ListPortServices() ([]portService, error) {
 }
 
 var errPortChanged = errors.New("服务或监听端口已变化，请刷新后重试")
+var errSharedPorts = errors.New("该进程监听多个端口，请确认停止整个服务")
+
+// A per-port request must never silently expand into a multi-port stop.
+func (b *Board) StopPort(id string, port uint16) error {
+	if port == 0 {
+		return errPortChanged
+	}
+	return b.stopPort(id, port)
+}
 
 func (b *Board) StopPortService(id string) error {
+	return b.stopPort(id, 0)
+}
+
+func (b *Board) stopPort(id string, port uint16) error {
 	p := &b.ports
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -364,9 +489,18 @@ func (b *Board) StopPortService(id string) error {
 	if err != nil {
 		return err
 	}
-	service, err := p.describe(h, pid, listeners[pid])
+	process := listeners[pid]
+	service, err := process.describe(h, pid)
 	if err != nil || service.ID != id {
 		return errPortChanged
+	}
+	if port != 0 {
+		if !slices.ContainsFunc(process.binds, func(addr netip.AddrPort) bool { return addr.Port() == port }) {
+			return errPortChanged
+		}
+		if slices.ContainsFunc(process.binds, func(addr netip.AddrPort) bool { return addr.Port() != port }) {
+			return errSharedPorts
+		}
 	}
 	if err := windows.TerminateProcess(h, 1); err != nil {
 		return fmt.Errorf("停止服务失败: %w", err)

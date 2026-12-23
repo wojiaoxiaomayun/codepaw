@@ -2,7 +2,7 @@
 import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, useId, watch } from 'vue'
 import { call } from 'mygo-runtime'
 import { ArrowUpRight, Cable, CircleAlert, Copy, LoaderCircle, RefreshCw, Square } from 'lucide-vue-next'
-import { connected, message, openBrowser, toast } from './board'
+import { connected, message, nameOf, openBrowser, toast } from './board'
 import { copy } from './messageActions'
 
 type Service = {
@@ -10,14 +10,30 @@ type Service = {
   pid: number
   name: string
   executable: string
+  source: 'codex' | 'terminal'
+  project?: string
   addresses: string[]
 }
 
+// One port can have several interface addresses, including IPv6.
+function withPorts(service: Service) {
+  const byPort = new Map<number, string[]>()
+  for (const address of service.addresses) {
+    const port = Number(address.slice(address.lastIndexOf(':') + 1))
+    const existing = byPort.get(port)
+    if (existing) existing.push(address)
+    else byPort.set(port, [address])
+  }
+  const ports = Array.from(byPort, ([number, addresses]) => ({ number, addresses }))
+  return { ...service, ports: ports.sort((a, b) => a.number - b.number) }
+}
+
+type ListedService = ReturnType<typeof withPorts>
 const id = useId()
-const services = shallowRef<Service[]>([])
-const total = computed(() => services.value.reduce((count, s) => count + s.addresses.length, 0))
+const services = shallowRef<ListedService[]>([])
+const total = computed(() => services.value.reduce((count, s) => count + s.ports.length, 0))
 const panel = ref<HTMLElement>()
-const confirming = ref('')
+const confirming = ref<{ id: string; port: number }>()
 const stopping = ref('')
 const busy = ref(false)
 const error = ref('')
@@ -29,24 +45,24 @@ async function refresh() {
   try {
     const result = await call<Service[]>('Board.ListPortServices')
     if (!Array.isArray(result)) throw new Error('未收到端口列表')
-    services.value = result
-    if (!result.some((s) => s.id === confirming.value)) confirming.value = ''
+    services.value = result.map(withPorts)
+    if (!result.some((s) => s.id === confirming.value?.id)) confirming.value = undefined
     error.value = ''
   } catch (e) {
     error.value = message(e)
-    confirming.value = ''
+    confirming.value = undefined
   } finally {
     busy.value = false
   }
 }
 
 function toggle() {
-  confirming.value = ''
+  confirming.value = undefined
   if (panel.value?.matches(':popover-open')) void refresh()
 }
 
-async function confirmStop(service: Service) {
-  confirming.value = service.id
+async function confirmStop(service: ListedService, port: number) {
+  confirming.value = { id: service.id, port }
   await nextTick()
   // Keep the prompt reachable when a process owns many listeners.
   const prompt = panel.value?.querySelector('.confirm')
@@ -54,16 +70,28 @@ async function confirmStop(service: Service) {
   prompt?.querySelector('button')?.focus()
 }
 
-async function stop(service: Service) {
-  if (stopping.value || busy.value || confirming.value !== service.id) return
+async function stop(service: ListedService, port: number) {
+  if (
+    stopping.value ||
+    busy.value ||
+    error.value ||
+    confirming.value?.id !== service.id ||
+    confirming.value.port !== port
+  )
+    return
   stopping.value = service.id
   try {
-    await call('Board.StopPortService', service.id)
-    toast('已停止 ' + service.name + ' · PID ' + service.pid)
+    if (service.ports.length > 1) {
+      await call('Board.StopPortService', service.id)
+      toast('已停止 ' + service.name + ' · 已关闭 ' + service.ports.length + ' 个端口')
+    } else {
+      await call('Board.StopPort', service.id, port)
+      toast('已关闭端口 ' + port)
+    }
   } catch (e) {
     toast(message(e))
   } finally {
-    confirming.value = ''
+    confirming.value = undefined
     stopping.value = ''
     await refresh()
   }
@@ -74,6 +102,7 @@ watch(connected, (ready) => {
   if (ready) void refresh()
 })
 onMounted(() => {
+  void refresh()
   timer = window.setInterval(refresh, 4000)
   document.addEventListener('visibilitychange', refresh)
   window.addEventListener('focus', refresh)
@@ -89,8 +118,8 @@ onUnmounted(() => {
   <button
     class="ports-trigger"
     :popovertarget="id"
-    :title="error || '查看 Codex 启动的端口 · ' + total"
-    :aria-label="'Codex 端口 · ' + total"
+    :title="error || '查看 Codex 和内置终端启动的端口 · ' + total"
+    :aria-label="'运行中的端口 · ' + total"
     aria-haspopup="dialog"
   >
     <Cable :size="16" /><span class="ports-label">端口</span>
@@ -102,7 +131,7 @@ onUnmounted(() => {
     ref="panel"
     popover="auto"
     role="dialog"
-    aria-label="Codex 端口"
+    aria-label="运行中的端口"
     class="ports-panel scroll"
     @toggle="toggle"
   >
@@ -112,49 +141,69 @@ onUnmounted(() => {
         <RefreshCw :class="{ spin: busy }" />
       </button>
     </div>
-    <p class="scope">仅显示当前 CodePaw 实例中由 Codex 启动的服务</p>
+    <p class="scope">仅显示当前实例中由 Codex 和内置终端启动的服务</p>
     <p v-if="error" class="red" role="alert">刷新失败 · {{ error }}</p>
-    <p v-else-if="!total" class="ports-empty" role="status">
-      {{ connected ? '暂未检测到正在监听的端口' : 'Codex 尚未连接' }}
-    </p>
+    <p v-else-if="!total" class="ports-empty" role="status">暂未检测到正在监听的端口</p>
     <section v-for="service in services" :key="service.id" class="service">
-      <div class="row">
-        <i class="dot ok" />
+      <div class="row service-head">
+        <span class="source" :class="{ terminal: service.source === 'terminal' }">
+          {{ service.source === 'terminal' ? '终端' : 'Codex' }}
+        </span>
+        <strong v-if="service.project" class="project truncate" :title="service.project">
+          {{ nameOf(service.project) }}
+        </strong>
+        <span class="ml" />
         <strong class="truncate" :title="service.executable">{{ service.name }}</strong>
         <span class="pid">PID {{ service.pid }}</span>
-        <button
-          v-if="confirming !== service.id"
-          class="plain ml stop"
-          :disabled="!!stopping || !!error"
-          :aria-label="'停止 ' + service.name + ' · PID ' + service.pid"
-          @click="confirmStop(service)"
-        >
-          <Square :size="11" fill="currentColor" />停止
-        </button>
       </div>
-      <div v-for="address in service.addresses" :key="address" class="endpoint row">
-        <button
-          class="address mono"
-          :title="'复制 http://' + address"
-          @click="copy('http://' + address, '地址')"
-        >
-          <span class="truncate">{{ address }}</span><Copy :size="13" />
-        </button>
-        <button
-          class="icon ml"
-          :title="'在浏览器中打开 http://' + address"
-          @click="openBrowser('http://' + address)"
-        >
-          <ArrowUpRight />
-        </button>
-      </div>
-      <div v-if="confirming === service.id" class="confirm">
-        <p>强制结束该进程将关闭上方 {{ service.addresses.length }} 个端口。</p>
-        <div class="row">
-          <button class="plain ml" :disabled="!!stopping" @click="confirming = ''">取消</button>
-          <button class="plain stop danger" :disabled="!!stopping || busy" @click="stop(service)">
-            <LoaderCircle v-if="stopping" class="spin" :size="13" />确认停止
+      <div v-for="port in service.ports" :key="port.number" class="port">
+        <div class="endpoint row">
+          <div class="addresses">
+            <div v-for="address in port.addresses" :key="address" class="row">
+              <button
+                class="address mono"
+                :title="'复制 http://' + address"
+                @click="copy('http://' + address, '地址')"
+              >
+                <span class="truncate">{{ address }}</span><Copy :size="13" />
+              </button>
+              <button
+                class="icon ml"
+                :title="'在浏览器中打开 http://' + address"
+                @click="openBrowser('http://' + address)"
+              >
+                <ArrowUpRight />
+              </button>
+            </div>
+          </div>
+          <button
+            class="plain stop"
+            :disabled="!!stopping || !!error"
+            :aria-label="'关闭端口 ' + port.number"
+            :title="service.ports.length > 1 ? '与其他端口共用进程，查看关闭范围' : '关闭端口 ' + port.number"
+            @click="confirmStop(service, port.number)"
+          >
+            <Square :size="10" fill="currentColor" />关闭
           </button>
+        </div>
+        <div v-if="confirming?.id === service.id && confirming.port === port.number" class="confirm">
+          <template v-if="service.ports.length > 1">
+            <strong>端口 {{ port.number }} 与其他端口共用进程</strong>
+            <p>无法单独关闭。停止 {{ service.name }} 将同时关闭以下 {{ service.ports.length }} 个端口。</p>
+            <div class="affected mono scroll">{{ service.ports.map((p) => p.number).join('、') }}</div>
+          </template>
+          <p v-else>确认停止 {{ service.name }} 并关闭端口 {{ port.number }}？</p>
+          <div class="row">
+            <button class="plain ml" :disabled="!!stopping" @click="confirming = undefined">取消</button>
+            <button
+              class="plain stop danger"
+              :disabled="!!stopping || busy"
+              @click="stop(service, port.number)"
+            >
+              <LoaderCircle v-if="stopping" class="spin" :size="13" />
+              {{ service.ports.length > 1 ? '停止整个服务' : '确认关闭' }}
+            </button>
+          </div>
         </div>
       </div>
     </section>
@@ -185,7 +234,7 @@ onUnmounted(() => {
   position: fixed;
   margin: 0;
   inset: 60px calc(var(--controls, 0px) + 14px) auto auto;
-  width: min(354px, 95vw);
+  width: min(374px, 95vw);
   max-height: min(560px, 100dvh - 76px);
   padding: 14px 17px 6px;
   border: 1px solid var(--edge);
@@ -223,8 +272,25 @@ onUnmounted(() => {
   padding: 10px 0 12px;
   border-top: 1px solid var(--border);
 }
-.service > .row {
+.service-head {
   min-height: 29px;
+}
+.source {
+  flex-shrink: 0;
+  padding: 2px 7px;
+  border-radius: 6px;
+  color: var(--accent);
+  background: var(--highlight);
+  font-size: 12px;
+  font-weight: 550;
+}
+.source.terminal {
+  background: color-mix(in srgb, var(--green) 12%, transparent);
+  color: var(--green);
+}
+.project {
+  color: var(--text);
+  max-width: 45%;
 }
 .service strong {
   font-weight: 550;
@@ -234,6 +300,14 @@ onUnmounted(() => {
   border-radius: 9px;
   background: var(--side);
   padding: 2px 4px;
+}
+.addresses {
+  flex: 1;
+  min-width: 0;
+}
+.stop {
+  flex-shrink: 0;
+  font-size: 12px;
 }
 .address {
   min-width: 0;
@@ -246,7 +320,20 @@ onUnmounted(() => {
 }
 .confirm {
   font-size: 12px;
-  padding-top: 10px;
+  line-height: 1.6;
+  margin: 6px 0;
+  padding: 10px;
+  border: 1px solid color-mix(in srgb, var(--red) 24%, transparent);
+  border-radius: 9px;
+  overflow-wrap: anywhere;
+}
+.confirm strong {
+  color: var(--text);
+}
+.affected {
+  color: var(--red);
+  max-height: 5em;
+  margin-top: 4px;
 }
 .confirm .row {
   margin-top: 8px;

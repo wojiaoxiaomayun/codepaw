@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"log"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -102,6 +103,11 @@ func (b *Board) TerminalStart(cwd string, cols, rows int) (string, error) {
 		return "", fmt.Errorf("无法启动 PowerShell: %w", err)
 	}
 	id := rand.Text()
+	// Register the shell before returning the tab ID, so the very first
+	// command is already covered, even if its launcher exits immediately.
+	if err := b.ports.attachTerminal(id, path, cmd.Process); err != nil {
+		log.Printf("无法跟踪终端作业中的端口: %v", err)
+	}
 	t := &localTerminal{console: console, process: cmd.Process, output: make(chan []byte, 8), stop: make(chan struct{}), done: make(chan struct{})}
 	if pool.tabs == nil {
 		pool.tabs = make(map[string]*localTerminal)
@@ -110,6 +116,7 @@ func (b *Board) TerminalStart(cwd string, cols, rows int) (string, error) {
 	go t.drain()
 	go func() {
 		_ = cmd.Wait()
+		b.ports.terminalExited(id)
 		_ = console.Close()
 		close(t.done)
 	}()

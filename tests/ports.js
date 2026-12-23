@@ -25,7 +25,7 @@ async (page) => {
       platform: 'win32',
       window: { isMaximized: async () => false },
       on: () => () => {},
-      call: async (name, arg) => {
+      call: async (name, arg, port) => {
         if (name === 'Board.Projects') return ['D:\\Studio\\Atlas']
         if (name === 'Board.TrayState') return true
         if (name === 'Board.CheckUpdate') return ''
@@ -37,8 +37,8 @@ async (page) => {
           return structuredClone(window.services)
         }
         if (name === 'Board.OpenTerminalURL') window.opened = arg
-        if (name === 'Board.StopPortService') {
-          window.stops.push(arg)
+        if (name === 'Board.StopPortService' || name === 'Board.StopPort') {
+          window.stops.push([name, arg, port])
           if (window.failStop) throw Error('服务或监听端口已变化，请刷新后重试')
           window.services = window.services.filter((s) => s.id !== arg)
         }
@@ -47,10 +47,11 @@ async (page) => {
   })
   await page.goto('http://127.0.0.1:51389/')
   const trigger = page.locator('.topbar .ports-trigger')
-  const panel = page.getByRole('dialog', { name: 'Codex 端口' })
+  const panel = page.getByRole('dialog', { name: '运行中的端口' })
   const refresh = panel.getByTitle('刷新端口')
-  const stop = panel.getByRole('button', { name: /停止 node/ })
-  const confirm = panel.getByRole('button', { name: '确认停止' })
+  const closePort = (port) => panel.getByRole('button', { name: '关闭端口 ' + port, exact: true })
+  const stop = closePort(5173)
+  const confirm = panel.getByRole('button', { name: '停止整个服务' })
   await page.waitForFunction(() => window.read)
   await trigger.click()
   await panel.getByText('暂未检测到正在监听的端口').waitFor()
@@ -73,6 +74,8 @@ async (page) => {
         name: 'node.exe',
         executable: 'C:\\Program Files\\nodejs\\node.exe',
         pid: 13628,
+        source: 'terminal',
+        project: 'D:\\Studio\\hky-article-submit',
         addresses: ['127.0.0.1:5173', '[::1]:5174'],
       },
       {
@@ -80,6 +83,7 @@ async (page) => {
         name: 'python.exe',
         executable: 'D:\\Python\\python.exe',
         pid: 2220,
+        source: 'codex',
         addresses: ['127.0.0.1:8000'],
       },
     ]
@@ -89,12 +93,19 @@ async (page) => {
   await panel.waitFor()
   check((await trigger.locator('b').innerText()) === '3', 'wrong port count')
   check((await panel.locator('.service').count()) === 2, 'listeners should be grouped by process')
+  check((await panel.locator('.endpoint .stop').count()) === 3, 'one close button per port')
+  await panel.getByText('终端', { exact: true }).waitFor()
+  await panel.getByText('hky-article-submit', { exact: true }).waitFor()
+  await panel.getByText('Codex', { exact: true }).waitFor()
   await page.mouse.move(50, 60)
   await page.screenshot({ path: 'build/ports-dark.png', animations: 'disabled' })
   await stop.click()
-  await panel.getByText(/关闭上方 2 个端口/).waitFor()
+  await panel.getByText(/同时关闭以下 2 个端口/).waitFor()
+  await panel.getByText('5173、5174').waitFor()
+  check(!(await panel.getByText('确认关闭').count()), 'shared service should require full stop')
   await panel.getByText('取消').click()
-  await stop.click()
+  await closePort(5174).click()
+  await panel.getByText(/端口 5174 与其他端口共用进程/).waitFor()
   await page.evaluate(() => (window.services[0].id = 'replacement'))
   await refresh.click()
   await stop.waitFor()
@@ -123,7 +134,14 @@ async (page) => {
   await confirm.click()
   await panel.locator('.service').filter({ hasText: 'node.exe' }).waitFor({ state: 'detached' })
   check((await trigger.locator('b').innerText()) === '1', 'stopped unrelated services')
-  check(await page.evaluate(() => window.stops.join() === 'replacement,replacement'), 'wrong service ID')
+  check(
+    await page.evaluate(
+      () =>
+        window.stops.length === 2 &&
+        window.stops.every(([method, id]) => method === 'Board.StopPortService' && id === 'replacement'),
+    ),
+    'wrong shared stop',
+  )
   await page.keyboard.press('Escape')
 
   await page.emulateMedia({ reducedMotion: 'reduce' })
@@ -154,12 +172,24 @@ async (page) => {
     window.services[0].id = 'many'
   })
   await refresh.click()
-  await panel.getByRole('button', { name: /停止 python/ }).click()
+  await closePort(8019).click()
+  await panel.getByText(/8000、8001.*8019/).waitFor()
   const bounds = await panel.boundingBox()
   const button = await confirm.boundingBox()
   check(button.y + button.height <= bounds.y + bounds.height, 'confirmation out of view')
   await panel.getByText('取消').click()
-  await page.evaluate(() => (window.services = []))
+  await page.evaluate(() => {
+    window.services[0].id = 'single'
+    window.services[0].addresses = ['127.0.0.1:8000', '192.168.1.1:8000']
+  })
+  await refresh.click()
+  check((await trigger.locator('b').innerText()) === '1', 'multiple interfaces double counted')
+  await closePort(8000).click()
+  await panel.getByRole('button', { name: '确认关闭' }).click()
+  check(
+    await page.evaluate(() => window.stops.at(-1).join() === 'Board.StopPort,single,8000'),
+    'wrong single-port request',
+  )
   await panel.getByText('暂未检测到正在监听的端口').waitFor()
   check((await trigger.isVisible()) && !(await trigger.locator('b').count()), 'stale port count')
   check(!errors.length, errors.join('\n'))

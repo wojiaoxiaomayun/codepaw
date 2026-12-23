@@ -89,7 +89,7 @@ func launchTracked(cmd *exec.Cmd, ports *portTracker, emit func(string)) (*clien
 		return nil, err
 	}
 	// Initialization can itself launch long-lived command runners. Proxy
-	// probes and interactive terminals never enter the board's tracker.
+	// probes are excluded, and terminal shells have their own jobs.
 	if ports != nil {
 		if err := ports.attach(cmd.Process); err != nil {
 			log.Printf("无法跟踪 Codex 作业中的端口: %v", err)
