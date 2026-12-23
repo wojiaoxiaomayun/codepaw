@@ -14,6 +14,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"golang.org/x/sys/windows"
 )
 
 // The server owns a listener itself and starts a second process only after
@@ -42,7 +44,7 @@ func TestPortFixture(t *testing.T) {
 	if _, err := os.Stdin.Read(signal[:]); err != nil {
 		return
 	}
-	if role == "server" {
+	if role == "server" || role == "tree" {
 		cmd := exec.Command(os.Args[0], "-test.run=^TestPortFixture$")
 		cmd.Env = append(os.Environ(), "CODEPAW_PORT_FIXTURE=child")
 		cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
@@ -51,6 +53,10 @@ func TestPortFixture(t *testing.T) {
 			t.Fatal(err)
 		}
 		cmd.Process.Release()
+		if role == "tree" {
+			// Keep the parent alive until the test has observed the child once.
+			time.Sleep(25 * time.Second)
+		}
 		os.Exit(0)
 	}
 	second := listen("tcp6", "[::1]:0")
@@ -58,11 +64,11 @@ func TestPortFixture(t *testing.T) {
 	_, _ = os.Stdin.Read(signal[:])
 }
 
-func startPortFixture(t *testing.T, b *Board) (string, func() string) {
+func startPortFixture(t *testing.T, b *Board, role string) (string, func() string) {
 	t.Helper()
 	cmd := exec.Command(os.Args[0], "-test.run=^TestPortFixture$")
 	hideConsole(cmd)
-	cmd.Env = append(os.Environ(), "CODEPAW_PORT_FIXTURE=server")
+	cmd.Env = append(os.Environ(), "CODEPAW_PORT_FIXTURE="+role)
 	// Keep the test ends of both pipes open across the server exiting.
 	input, stdin, err := os.Pipe()
 	if err != nil {
@@ -90,6 +96,11 @@ func startPortFixture(t *testing.T, b *Board) (string, func() string) {
 	if err := b.ports.attach(cmd.Process); err != nil {
 		t.Fatal(err)
 	}
+	if role == "tree" {
+		windows.CloseHandle(b.ports.job)
+		b.ports.job = 0
+		b.ports.jobErr = windows.ERROR_ACCESS_DENIED
+	}
 	scanner := bufio.NewScanner(out)
 	read := func() string {
 		if !scanner.Scan() {
@@ -110,6 +121,16 @@ func startPortFixture(t *testing.T, b *Board) (string, func() string) {
 		return read()
 	}
 	first := next()
+	if role == "tree" {
+		if err := b.ports.observeTree(); err != nil {
+			t.Fatal(err)
+		}
+		if err := cmd.Process.Kill(); err != nil {
+			t.Fatal(err)
+		}
+		_ = cmd.Wait()
+		return first, next
+	}
 	if err := cmd.Wait(); err != nil {
 		t.Fatal(err)
 	}
@@ -120,8 +141,8 @@ func TestPortServices(t *testing.T) {
 	a, b := new(Board), new(Board)
 	defer a.ports.close()
 	defer b.ports.close()
-	addr, addPort := startPortFixture(t, a)
-	other, _ := startPortFixture(t, b)
+	addr, addPort := startPortFixture(t, a, "server")
+	other, _ := startPortFixture(t, b, "tree")
 	one := func(board *Board, want string) portService {
 		t.Helper()
 		list, err := board.ListPortServices()
@@ -143,7 +164,7 @@ func TestPortServices(t *testing.T) {
 	if now.PID != original.PID || len(now.Addresses) != 2 || !slices.Contains(now.Addresses, extra) {
 		t.Fatal("expected both listeners under the same process", now)
 	}
-	reconnected, _ := startPortFixture(t, a)
+	reconnected, _ := startPortFixture(t, a, "server")
 	if list, err := a.ListPortServices(); err != nil || len(list) != 2 {
 		t.Fatal("lost listeners after reconnecting", list, err)
 	}
@@ -158,6 +179,11 @@ func TestPortServices(t *testing.T) {
 		t.Fatal(err)
 	}
 	one(b, other)
+	// A PID alone is not proof of ownership after a process has exited.
+	b.ports.known[outside.PID]--
+	if err := b.StopPortService(outside.ID); !errors.Is(err, errPortChanged) {
+		t.Fatal("accepted a mismatched creation time", err)
+	}
 	b.ports.close()
 	conn, err := net.DialTimeout("tcp", other, time.Second)
 	if err != nil {
@@ -237,4 +263,65 @@ func TestPortCodexCommand(t *testing.T) {
 			return
 		}
 	}
+}
+
+// A separate PowerShell can exit before the first toolbar poll.
+func TestPortCodexBackground(t *testing.T) {
+	if os.Getenv("CODEPAW_CHECK_PORTS") != "1" {
+		t.Skip("opt in to local Codex command check")
+	}
+	dir := t.TempDir()
+	t.Setenv("CODEX_HOME", dir)
+	b := new(Board)
+	if err := b.Connect("auto", ""); err != nil {
+		t.Fatal(err)
+	}
+	defer b.ports.close()
+	defer b.rpc.stop()
+	script := `$ErrorActionPreference = 'Stop'
+$nodePath = (& node -p 'process.execPath')
+$serverCode = "const s = require('http').createServer((req,res)=>res.end('OK')); s.listen(0,'127.0.0.1',()=>require('fs').writeFileSync('test-port.txt',String(s.address().port)));setTimeout(()=>process.exit(),30000)"
+$p = Start-Process -FilePath $nodePath -ArgumentList ('-e "' + $serverCode + '"') -WorkingDirectory $PWD -WindowStyle Hidden -PassThru
+for ($i=0; $i -lt 60 -and !(Test-Path -LiteralPath 'test-port.txt'); $i++){Start-Sleep -Milliseconds 100}
+Write-Output "$($p.Id) $(Get-Content -LiteralPath 'test-port.txt')"`
+	ctx, cancel := context.WithTimeout(context.Background(), 55*time.Second)
+	defer cancel()
+	var res struct {
+		ExitCode       int
+		Stdout, Stderr string
+	}
+	data, err := b.rpc.call(ctx, "command/exec", object{
+		"command":       []string{"powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script},
+		"cwd":           dir,
+		"timeoutMs":     45000,
+		"sandboxPolicy": object{"type": "dangerFullAccess"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(data, &res); err != nil {
+		t.Fatal(err)
+	}
+	var pid uint32
+	var port uint16
+	if _, err := fmt.Sscan(res.Stdout, &pid, &port); err != nil || res.ExitCode != 0 {
+		t.Fatalf("could not start test service: %+v", res)
+	}
+	addr := fmt.Sprintf("127.0.0.1:%d", port)
+	t.Log(pid, addr)
+	conn, err := net.DialTimeout("tcp", addr, time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn.Close()
+	list, err := b.ListPortServices()
+	for _, s := range list {
+		if s.PID == pid && slices.Contains(s.Addresses, addr) {
+			if err := b.StopPortService(s.ID); err != nil {
+				t.Fatal(err)
+			}
+			return
+		}
+	}
+	t.Fatalf("lost live background listener: %v, %v", list, err)
 }

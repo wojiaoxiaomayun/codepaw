@@ -10,6 +10,7 @@ import (
 	"slices"
 	"sync"
 	"syscall"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -22,6 +23,8 @@ type portTracker struct {
 	mu     sync.Mutex
 	job    windows.Handle
 	server uint32
+	known  map[uint32]int64 // creation time of each verified member of this instance's process tree
+	jobErr error
 	shown  map[string]uint32
 }
 
@@ -33,16 +36,28 @@ type portService struct {
 	Addresses  []string `json:"addresses"`
 }
 
-func (p *portTracker) attach(server *os.Process) error {
+func (p *portTracker) attach(server *os.Process) (err error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	defer func() { p.jobErr = err }()
+	if p.known == nil {
+		p.known = make(map[uint32]int64)
+	}
+	delete(p.known, p.server)
+	p.server = uint32(server.Pid)
+	if err := server.WithHandle(func(h uintptr) {
+		if born, err := processBirth(windows.Handle(h)); err == nil {
+			p.known[p.server] = born
+		}
+	}); err != nil {
+		return err
+	}
 	if p.job == 0 {
 		job, err := windows.CreateJobObject(nil, nil)
 		if err != nil {
 			return err
 		}
-		// Don't block tools that explicitly require a separate job. Such
-		// processes will not be offered for management.
+		// Don't block tools that explicitly require a separate job.
 		var limits windows.JOBOBJECT_EXTENDED_LIMIT_INFORMATION
 		limits.BasicLimitInformation.LimitFlags = windows.JOB_OBJECT_LIMIT_BREAKAWAY_OK
 		if _, err = windows.SetInformationJobObject(job, windows.JobObjectExtendedLimitInformation,
@@ -58,9 +73,6 @@ func (p *portTracker) attach(server *os.Process) error {
 	}); err != nil {
 		return err
 	}
-	if assigned == nil {
-		p.server = uint32(server.Pid)
-	}
 	return assigned
 }
 
@@ -70,18 +82,107 @@ func (p *portTracker) close() {
 	if p.job != 0 {
 		windows.CloseHandle(p.job)
 		p.job = 0
-		p.shown = nil
 	}
+	p.known, p.shown, p.server, p.jobErr = nil, nil, 0, nil
+}
+
+func processBirth(h windows.Handle) (int64, error) {
+	var created, exited, kernel, user windows.Filetime
+	if err := windows.GetProcessTimes(h, &created, &exited, &kernel, &user); err != nil {
+		return 0, err
+	}
+	return created.Nanoseconds(), nil
+}
+
+// A command may launch a service in another job, then exit before the
+// toolbar polls. Observe parentage while a turn is in progress, even when
+// the window is hidden. No command lines, working directories or ports are
+// used to infer ownership.
+func (p *portTracker) monitor(c *client) {
+	tick := time.NewTicker(500 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		select {
+		case <-c.done:
+			return
+		case <-tick.C:
+			c.mu.Lock()
+			busy := len(c.active) != 0
+			c.mu.Unlock()
+			if !busy {
+				continue
+			}
+			p.mu.Lock()
+			if p.server == uint32(c.cmd.Process.Pid) {
+				_ = p.observeTree()
+			}
+			p.mu.Unlock()
+		}
+	}
+}
+
+// Only follow edges whose parent is independently verified. Reject a child
+// older than its parent (reused parent PID) or newer than the snapshot
+// (reused child PID). Once verified, a child can outlive its parent.
+func (p *portTracker) observeTree() error {
+	if len(p.known) == 0 {
+		return nil
+	}
+	before := time.Now().UnixNano()
+	snapshot, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
+	if err != nil {
+		return err
+	}
+	defer windows.CloseHandle(snapshot)
+	children := make(map[uint32][]uint32)
+	var entry windows.ProcessEntry32
+	entry.Size = uint32(unsafe.Sizeof(entry))
+	for err = windows.Process32First(snapshot, &entry); err == nil; err = windows.Process32Next(snapshot, &entry) {
+		children[entry.ParentProcessID] = append(children[entry.ParentProcessID], entry.ProcessID)
+	}
+	if err != windows.ERROR_NO_MORE_FILES {
+		return err
+	}
+	next := make(map[uint32]int64)
+	var visit func(uint32, int64)
+	visit = func(pid uint32, parentBirth int64) {
+		if pid == 0 || next[pid] != 0 {
+			return
+		}
+		h, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, pid)
+		if err != nil {
+			return
+		}
+		born, err := processBirth(h)
+		windows.CloseHandle(h)
+		if err != nil || born > before || born < parentBirth || (parentBirth == 0 && p.known[pid] != born) {
+			return
+		}
+		next[pid] = born
+		for _, child := range children[pid] {
+			visit(child, born)
+		}
+	}
+	for pid := range p.known {
+		visit(pid, 0)
+	}
+	p.known = next
+	return nil
 }
 
 // JOBOBJECT_BASIC_PROCESS_ID_LIST has two DWORDs followed by pointer-sized IDs.
 func (p *portTracker) listeners() (map[uint32][]netip.AddrPort, error) {
 	result := make(map[uint32][]netip.AddrPort)
-	if p.job == 0 {
-		return result, nil
+	if err := p.observeTree(); err != nil && (p.job == 0 || p.jobErr != nil) {
+		return nil, err
+	}
+	for pid := range p.known {
+		if pid != p.server {
+			result[pid] = nil
+		}
 	}
 	const stride = int(unsafe.Sizeof(uintptr(0)))
-	for size := 64; ; size *= 2 {
+	for size := 64; p.job != 0; size *= 2 {
 		buf := make([]byte, 8+size*stride)
 		err := windows.QueryInformationJobObject(p.job, windows.JobObjectBasicProcessIdList,
 			uintptr(unsafe.Pointer(&buf[0])), uint32(len(buf)), nil)
@@ -178,14 +279,23 @@ func browserAddresses(binds []netip.AddrPort) []string {
 }
 
 func (p *portTracker) describe(h windows.Handle, pid uint32, binds []netip.AddrPort) (portService, error) {
-	var member int32
-	ok, _, _ := isProcessInJob.Call(uintptr(h), uintptr(p.job), uintptr(unsafe.Pointer(&member)))
-	if ok == 0 || member == 0 || pid == p.server || len(binds) == 0 {
+	if pid == p.server || len(binds) == 0 {
 		return portService{}, errPortChanged
 	}
-	var created, exited, kernel, user windows.Filetime
-	if err := windows.GetProcessTimes(h, &created, &exited, &kernel, &user); err != nil {
+	born, err := processBirth(h)
+	if err != nil {
 		return portService{}, err
+	}
+	if p.known[pid] != born {
+		// A null job means "any job" to Windows. Never use it for authorization.
+		if p.job == 0 {
+			return portService{}, errPortChanged
+		}
+		var member int32
+		ok, _, _ := isProcessInJob.Call(uintptr(h), uintptr(p.job), uintptr(unsafe.Pointer(&member)))
+		if ok == 0 || member == 0 {
+			return portService{}, errPortChanged
+		}
 	}
 	name := make([]uint16, 32768)
 	size := uint32(len(name))
@@ -196,7 +306,7 @@ func (p *portTracker) describe(h windows.Handle, pid uint32, binds []netip.AddrP
 	slices.SortFunc(binds, netip.AddrPort.Compare)
 	binds = slices.Compact(binds)
 	return portService{
-		ID:  fmt.Sprintf("%d/%d/%v", pid, created.Nanoseconds(), binds),
+		ID:  fmt.Sprintf("%d/%d/%v", pid, born, binds),
 		PID: pid, Name: filepath.Base(path), Executable: path, Addresses: browserAddresses(binds),
 	}, nil
 }
@@ -208,6 +318,9 @@ func (b *Board) ListPortServices() ([]portService, error) {
 	listeners, err := p.listeners()
 	if err != nil {
 		return nil, fmt.Errorf("读取 Codex 端口失败: %w", err)
+	}
+	if p.jobErr != nil && len(p.known) == 0 {
+		return nil, fmt.Errorf("无法跟踪 Codex 进程: %w", p.jobErr)
 	}
 	list := []portService{}
 	p.shown = make(map[string]uint32)

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, useId, watch } from 'vue'
 import { call } from 'mygo-runtime'
-import { ArrowUpRight, Cable, Copy, LoaderCircle, RefreshCw, Square } from 'lucide-vue-next'
+import { ArrowUpRight, Cable, CircleAlert, Copy, LoaderCircle, RefreshCw, Square } from 'lucide-vue-next'
 import { connected, message, toast } from './board'
 import { copy } from './messageActions'
 
@@ -28,10 +28,9 @@ async function refresh() {
   busy.value = true
   try {
     const result = await call<Service[]>('Board.ListPortServices')
-    if (!Array.isArray(result)) return
+    if (!Array.isArray(result)) throw new Error('未收到端口列表')
     services.value = result
     if (!result.some((s) => s.id === confirming.value)) confirming.value = ''
-    if (!result.length && panel.value?.matches(':popover-open')) panel.value.hidePopover()
     error.value = ''
   } catch (e) {
     error.value = message(e)
@@ -96,14 +95,15 @@ onUnmounted(() => {
 
 <template>
   <button
-    v-if="total"
     class="ports-trigger"
     :popovertarget="id"
-    :title="'查看 Codex 启动的端口 · ' + total"
+    :title="error || '查看 Codex 启动的端口 · ' + total"
     :aria-label="'Codex 端口 · ' + total"
     aria-haspopup="dialog"
   >
-    <Cable :size="16" /><span class="ports-label">端口</span><b :key="total">{{ total }}</b>
+    <Cable :size="16" /><span class="ports-label">端口</span>
+    <CircleAlert v-if="error" class="red" :size="14" />
+    <b v-else-if="total" :key="total">{{ total }}</b>
   </button>
   <div
     :id="id"
@@ -122,6 +122,9 @@ onUnmounted(() => {
     </div>
     <p class="scope">仅显示当前 CodePaw 实例中由 Codex 启动的服务</p>
     <p v-if="error" class="red" role="alert">刷新失败 · {{ error }}</p>
+    <p v-else-if="!total" class="ports-empty" role="status">
+      {{ connected ? '暂未检测到正在监听的端口' : 'Codex 尚未连接' }}
+    </p>
     <section v-for="service in services" :key="service.id" class="service">
       <div class="row">
         <i class="dot ok" />
@@ -213,6 +216,12 @@ onUnmounted(() => {
 .ports-panel > p {
   margin: 0 0 12px;
   overflow-wrap: anywhere;
+}
+.ports-empty {
+  border-top: 1px solid var(--border);
+  padding: 22px 0 12px;
+  color: var(--muted);
+  text-align: center;
 }
 .service {
   padding: 10px 0 12px;

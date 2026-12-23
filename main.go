@@ -133,7 +133,7 @@ func (b *Board) Connect(mode, address string) error {
 	if err != nil {
 		return err
 	}
-	c, err := launch(cmd, func(line string) {
+	c, err := launchTracked(cmd, &b.ports, func(line string) {
 		line = b.undo.observe(line)
 		if strings.Contains(line, `"localImage"`) {
 			line = string(b.images.link([]byte(line)))
@@ -143,12 +143,8 @@ func (b *Board) Connect(mode, address string) error {
 	if err != nil {
 		return fmt.Errorf("无法启动 Codex: %w", err)
 	}
-	// Attach the initialized server before accepting turns. Proxy probes and
-	// the user's interactive terminals are launched independently.
-	if err := b.ports.attach(cmd.Process); err != nil {
-		log.Printf("无法跟踪 Codex 端口: %v", err)
-	}
 	b.rpc = c
+	go b.ports.monitor(c)
 	return nil
 }
 

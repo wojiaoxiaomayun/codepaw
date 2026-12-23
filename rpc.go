@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -70,6 +71,10 @@ func findCodex() (string, error) {
 }
 
 func launch(cmd *exec.Cmd, emit func(string)) (*client, error) {
+	return launchTracked(cmd, nil, emit)
+}
+
+func launchTracked(cmd *exec.Cmd, ports *portTracker, emit func(string)) (*client, error) {
 	hideConsole(cmd)
 	in, err := cmd.StdinPipe()
 	if err != nil {
@@ -82,6 +87,13 @@ func launch(cmd *exec.Cmd, emit func(string)) (*client, error) {
 	}
 	if err = cmd.Start(); err != nil {
 		return nil, err
+	}
+	// Initialization can itself launch long-lived command runners. Proxy
+	// probes and interactive terminals never enter the board's tracker.
+	if ports != nil {
+		if err := ports.attach(cmd.Process); err != nil {
+			log.Printf("无法跟踪 Codex 作业中的端口: %v", err)
+		}
 	}
 	c := &client{cmd: cmd, stdin: in, calls: map[string]chan envelope{}, questions: map[string]string{}, active: map[string]bool{}, done: make(chan struct{}), emit: emit}
 	go c.read(out)
