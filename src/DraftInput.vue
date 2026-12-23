@@ -50,6 +50,7 @@ import PasteEditor from './PasteEditor.vue'
 import ReplyQuotes from './ReplyQuotes.vue'
 import { foldPaste, outsidePastes } from './pastes'
 import { attachThread, threadChoices } from './threadReferences'
+import { byId, expandResources, label as resourceLabel, matches, previewResource, resourceDocs } from './resources'
 import { fileToken, isMarkdown, isPreviewImage, previewInputs, type InsertRange } from './fileRefs'
 
 const props = defineProps<{
@@ -106,7 +107,7 @@ const placeholder = computed(
     (props.session?.active
       ? '补充要求，Ctrl+Enter 立即引导，Enter 排队…'
       : (props.session ? (props.session.threadId ? '继续对话' : '输入任务') : '描述你想让 Codex 完成的任务') +
-        '，@ 引用文件或会话，/ 查看命令'),
+        '，@ 引用文件、会话或资源，/ 查看命令'),
 )
 async function addFiles(source: Promise<FileSource[]>) {
   const draft = props.draft
@@ -215,7 +216,7 @@ type Result = { path: string; match_type: string }
 const match = ref<Match>()
 const files = ref<Result[]>([]),
   skills = ref<Skill[]>([])
-const filters = ['全部', '文件', '会话'] as const
+const filters = ['全部', '文件', '会话', '资源'] as const
 const filter = ref<(typeof filters)[number]>('全部')
 const threads = ref<Thread[]>([])
 const threadBusy = ref(false)
@@ -234,7 +235,7 @@ function inspect() {
   if (!range || !focused() || range.start !== range.end) return close()
   const { end, left } = range
   const file =
-    filter.value === '会话'
+    filter.value === '会话'||filter.value === '资源'
       ? left.match(/(?:^|[^a-zA-Z0-9_.+@-])(@[^\n@"]*)$/u)
       : left.match(/(?:^|[^a-zA-Z0-9_.+@-])(@[^\s@"]*)$/u)
   const command = left.match(/(?:^|\s)(\/skills[ \t][^\s]*|\/[\w\p{L}-]*|\$[\w.-]*)$/u)
@@ -431,11 +432,28 @@ const sessionRows = computed<Row[]>(() => {
     }
   })
 })
+const resourceRows = computed<Row[]>(()=>resourceDocs.value.filter(r=>matches(r,match.value?.query||'')).map(r=>({
+  icon:FileText,label:r.name,note:resourceLabel(r),title:previewResource(r.id).slice(0,500),
+  run(){
+    replace('')
+    if(!props.draft.files.some(f=>f.kind==='resource'&&f.data===r.id))
+      props.draft.files.push({kind:'resource',data:r.id,name:r.name,size:0})
+  },
+})))
+function insertResource(i:number,id:string){
+  try{
+    const text=expandResources([id]).text
+    props.draft.files.splice(i,1)
+    focusInput()
+    replace(text+'\n')
+  }catch(e){toast(message(e))}
+}
 const rows = computed(() => {
   if (match.value?.kind !== 'file' || filter.value === '文件') return fileRows.value
   if (filter.value === '会话') return sessionRows.value
+  if (filter.value === '资源') return resourceRows.value
   const primary = fileRows.value
-  const references = sessionRows.value
+  const references = [...resourceRows.value,...sessionRows.value]
   if (!references.length) return primary
   if (needsProject.value && match.value.query) return [...references, ...primary]
   return [...primary.slice(0, 3), ...references.slice(0, 4), ...primary.slice(3), ...references.slice(4)]
@@ -446,7 +464,7 @@ watch([match, filter], ([m, scope], _, cleanup) => {
   threads.value = []
   threadError.value = ''
   threadBusy.value = false
-  if (m?.kind !== 'file' || scope === '文件') return
+  if (m?.kind !== 'file' || scope === '文件' || scope==='资源') return
   threadBusy.value = true
   let stale = false
   const timer = setTimeout(
@@ -475,7 +493,7 @@ watch([match, () => props.cwd, filter], ([m, cwd, scope], _, cleanup) => {
   busy.value = false
   files.value = []
   if (m?.kind !== 'skill') cachedCwd = ''
-  if (!m || !cwd || m.kind === 'command' || (m.kind === 'file' && scope === '会话')) return
+  if (!m || !cwd || m.kind === 'command' || (m.kind === 'file' && (scope === '会话'||scope==='资源'))) return
   if (m.kind === 'skill' && cachedCwd === cwd) return
   busy.value = true
   let stale = false
@@ -609,6 +627,16 @@ function keys(e: KeyboardEvent) {
         >
           <img :src="file.data" :alt="file.name" />
         </button>
+        <template v-else-if="file.kind === 'resource' && file.data">
+          <button class="thread-chip" :popovertarget="id+'-resource-'+i" :title="'预览资源 · '+file.name">
+            <FileText :size="14"/>{{byId(file.data)?.name || '已失效 · '+file.name}}
+          </button>
+          <div popover="auto" class="thread-preview" :id="id+'-resource-'+i">
+            <strong>资源上下文</strong>
+            <pre class="scroll" style="white-space:pre-wrap;max-height:250px;overflow-wrap:anywhere">{{previewResource(file.data)}}</pre>
+            <button class="plain" @click="insertResource(i,file.data!)">转为可编辑文本</button>
+          </div>
+        </template>
         <template v-else-if="file.kind === 'thread'">
           <button class="thread-chip" :popovertarget="id + '-thread-' + i" :title="'预览引用 · ' + file.name">
             <MessageSquare :size="15" /><span class="truncate">{{ file.name }}</span>

@@ -1,8 +1,9 @@
 import { reactive, ref } from 'vue'
+import { expandResources } from './resources'
 import { pasteElements, pastePreview, validPastes, type PasteRange, type TextElement } from './pastes'
 
 export type Attachment = {
-  kind: 'image' | 'text' | 'path' | 'skill' | 'thread'
+  kind: 'image' | 'text' | 'path' | 'skill' | 'thread' | 'resource'
   name: string
   size: number
   data?: string
@@ -152,6 +153,8 @@ export function inputs(draft: Draft): Content[] {
       return ['[引用会话 ' + JSON.stringify(f.name) + ']\n会话 ID：' + f.threadId + '\n[/引用会话]']
     return []
   })
+  const refs=draft.files.filter(f=>f.kind==='resource').map(f=>f.data||'')
+  if(refs.length) snippets.push('[文本附件 "资源库"]\n'+expandResources(refs).text+'\n[/文本附件]')
   const text = [prompt, ...(draft.quotes || []).map(quoteBlock), ...snippets].filter(Boolean).join('\n\n')
   if (text) {
     const part: Content = { type: 'text', text }

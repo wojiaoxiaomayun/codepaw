@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref } from 'vue'
-import { MessageSquarePlus } from 'lucide-vue-next'
+import { MessageSquarePlus, BookMarked } from 'lucide-vue-next'
+import { pickedText } from './resources'
+import { navigate } from './board'
 
 const emit = defineEmits<{ add: [text: string] }>()
 const action = ref<HTMLButtonElement>()
@@ -64,12 +66,15 @@ function up() {
 function move() {
   if (action.value?.matches(':popover-open')) update()
 }
-function add() {
+function add(save=false) {
   const current = selection()
   hide()
   if (!current) return
   window.getSelection()?.removeAllRanges()
-  emit('add', current.text)
+  if(save) {
+    pickedText.value=current.text
+    navigate('resources')
+  } else emit('add', current.text)
 }
 onMounted(() => {
   const options = { capture: true, signal: listeners.signal }
@@ -87,9 +92,10 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <button ref="action" class="add-quote" popover="auto" type="button" @mousedown.prevent @click="add">
-    <MessageSquarePlus :size="14" />添加到对话
-  </button>
+  <div ref="action" class="add-quote row" popover="auto" @mousedown.prevent>
+    <button type="button" @click="add()"><MessageSquarePlus :size="14" />添加到对话</button>
+    <button type="button" title="保存到资源库" @click="add(true)"><BookMarked :size="14" />保存到资源库</button>
+  </div>
 </template>
 
 <style scoped>

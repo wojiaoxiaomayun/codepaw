@@ -144,7 +144,7 @@ export const connected = ref(false),
 export const history = ref<Thread[]>([]),
   models = ref<Model[]>([]),
   sessions = ref<Session[]>([])
-type View = 'all' | 'todos' | 'git' | 'history'
+type View = 'all' | 'todos' | 'git' | 'history' | 'resources'
 export const view = ref<View>('all'),
   focus = ref('')
 export const notice = ref(''),
@@ -531,6 +531,7 @@ watch([selectedGroup, projectGroups], () => {
   if (groupFilter.value && (!selectedGroup.value || !projectGroups.value.length)) groupFilter.value = ''
 })
 export function navigate(to: View, scope: { project?: string; group?: string } = {}) {
+  if (to === 'resources') scope = {group:''}
   if (to !== 'history') shelf.value = 'all'
   const project = scope.project || ''
   const group = project ? '' : (scope.group ?? groupFilter.value)
@@ -805,7 +806,13 @@ export async function send(s: Session, source?: string | Draft) {
     toast('请移除其他项目的技能后重新选择')
     return
   }
-  const input = inputs(draft)
+  let input: Content[]
+  try {
+    input = inputs(draft)
+  } catch(e) {
+    toast(message(e))
+    return
+  }
   const codePawReferenceIds = draft.files.flatMap((f) =>
     f.kind === 'thread' && f.threadId ? [f.threadId] : [],
   )
