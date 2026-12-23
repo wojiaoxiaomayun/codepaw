@@ -75,13 +75,18 @@ const running = ref<GitAction>()
 const problem = ref('')
 const edits = new Map<string, string>()
 type BatchAction = 'stageAll' | 'unstageAll'
-const confirming = ref<BatchAction>('stageAll')
+type Discard = { files: GitFile[]; stamp: string }
+const confirming = ref<BatchAction | Discard>('stageAll')
+const discard = computed(() => (typeof confirming.value === 'string' ? undefined : confirming.value))
+let discardJob: AbortController | undefined
 const selectedFile = computed(() => repo.value?.files.find((f) => fileKey(f) === selected.value))
 const staged = computed(() => repo.value?.files.filter((f) => f.staged) || [])
 const conflicts = computed(() => repo.value?.files.filter((f) => f.kind === 'U') || [])
 const unstaged = computed(() => repo.value?.files.filter((f) => !f.staged && f.kind !== 'U') || [])
 const stageable = computed(() => unstaged.value.filter((f) => !f.blocked))
-const confirmFiles = computed(() => (confirming.value === 'stageAll' ? stageable.value : staged.value))
+const confirmFiles = computed(() =>
+  discard.value?.files ?? (confirming.value === 'stageAll' ? stageable.value : staged.value),
+)
 const hiddenCount = computed(() => confirmFiles.value.filter((f) => !matches(f)).length)
 const confirmLabel = computed(() => (confirming.value === 'stageAll' ? '全部暂存' : '全部取消暂存'))
 const merging = computed(() => repo.value?.operation === 'MERGE_HEAD')
@@ -165,6 +170,7 @@ function reset() {
   epoch++
   statusJob?.abort()
   draftJob?.abort()
+  discardJob?.abort()
   confirm.value?.close()
   running.value = undefined
   problem.value = ''
@@ -203,7 +209,7 @@ function showConflicts() {
   search.value = ''
   if (conflicts.value.length) selected.value = fileKey(conflicts.value[0])
 }
-async function write(action: GitFile | BatchAction | GitAction | Resolution) {
+async function write(action: GitFile | BatchAction | GitAction | Resolution | Discard) {
   const s = repo.value
   if (
     !s ||
@@ -265,6 +271,14 @@ async function write(action: GitFile | BatchAction | GitAction | Resolution) {
         if (token === epoch) draft.value = replacedDraft.value = generatedNote.value = ''
       }
       toast(notices.join(' · ') || '已是最新状态')
+    } else if ('files' in action) {
+      const paths = action.files.map((file) => file.path)
+      await call('Board.GitDiscard', s.root, s.version, paths, action.stamp)
+      if (token === epoch) {
+        const selected = action.files.find((file) => fileKey(file) === prefer)
+        if (selected) prefer = fileKey({ ...selected, staged: true })
+        toast('已撤销 ' + paths.length + ' 个文件的未暂存更改')
+      }
     } else if ('choice' in action) {
       await call('Board.GitResolve', s.root, s.version, action.path, action.stamp, action.choice, action.text)
       if (token === epoch) {
@@ -294,7 +308,28 @@ function askBatch(action: BatchAction) {
   if (!hiddenCount.value) return void write(action)
   confirm.value?.showModal()
 }
+async function askDiscard(files: GitFile[]) {
+  const s = repo.value
+  if (!s || busy.value || s.operation || !files.length) return
+  const job = (discardJob = new AbortController())
+  confirming.value = { files, stamp: '' }
+  confirm.value?.showModal()
+  try {
+    const stamp = await callWith<string>(
+      'Board.GitDiscardStamp',
+      [s.root, s.version, files.map((file) => file.path)],
+      { signal: job.signal },
+    )
+    if (!job.signal.aborted && discard.value) discard.value.stamp = stamp
+  } catch (e) {
+    if (job.signal.aborted) return
+    confirm.value?.close()
+    problem.value = message(e)
+    void refresh()
+  }
+}
 function confirmWrite() {
+  if (discard.value && !discard.value.stamp) return
   confirm.value?.close()
   void write(confirming.value)
 }
@@ -456,12 +491,15 @@ async function copy() {
             :files="files"
             :conflicts="i === 0"
             :locked="merging"
+            :allow-discard="i === 2 && !repo.operation"
+            :filtered="!!search.trim()"
             :staged="i === 1"
             :batch-count="i === 1 ? staged.length : stageable.length"
             :selected="selected"
             :disabled="busy"
             @select="selected = fileKey($event)"
             @stage="write"
+            @discard="askDiscard"
             @batch="askBatch(i === 1 ? 'unstageAll' : 'stageAll')"
           />
           <div v-if="!repo.files.length" class="no-rows">没有更改</div>
@@ -485,23 +523,40 @@ async function copy() {
           merging ? '点击「完成合并」记录合并结果' : '当前分支没有未提交的更改'
         }}</span>
       </div>
-      <dialog ref="confirm" @click.self="confirm?.close()">
+      <dialog ref="confirm" @click.self="confirm?.close()" @close="discardJob?.abort()">
         <div class="modal">
           <div class="row modal-title">
-            <GitCommitHorizontal :size="20" />
-            <h3>{{ confirmLabel }}？</h3>
+            <Undo2 v-if="discard" :size="20" class="red" />
+            <GitCommitHorizontal v-else :size="20" />
+            <h3>{{ discard ? '撤销未暂存更改' : confirmLabel }}？</h3>
           </div>
           <p class="truncate" :title="repo.root">{{ repo.root }}</p>
-          <p class="stage-notice">
+          <p v-if="discard" class="stage-notice">
+            将以下 {{ confirmFiles.length }} 个文件恢复到暂存区版本。已暂存的内容和未跟踪文件不受影响。
+            <strong class="red">未暂存的修改将丢失，无法撤回。</strong>
+          </p>
+          <p v-else class="stage-notice">
             将{{ confirming === 'stageAll' ? '暂存' : '取消暂存' }}以下 {{ confirmFiles.length }} 个文件，其中
             {{ hiddenCount }} 个被当前筛选隐藏。
           </p>
           <ul class="scroll">
-            <li v-for="f in confirmFiles" :key="f.path">{{ f.from ? f.from + ' → ' : '' }}{{ f.path }}</li>
+            <li v-for="f in confirmFiles" :key="f.path">
+              <template v-if="discard">{{ f.kind === 'D' ? '恢复文件' : '撤销修改' }} · </template>
+              <template v-else-if="f.from">{{ f.from }} → </template>
+              {{ f.path }}
+            </li>
           </ul>
           <div class="row dialog-actions">
             <button class="secondary ml" autofocus @click="confirm?.close()">取消</button>
-            <button class="primary" @click="confirmWrite">确认{{ confirmLabel }}</button>
+            <button
+              v-if="discard"
+              class="secondary discard-confirm"
+              :disabled="!discard.stamp"
+              @click="confirmWrite"
+            >
+              {{ discard.stamp ? '确认撤销' : '正在核对文件…' }}
+            </button>
+            <button v-else class="primary" @click="confirmWrite">确认{{ confirmLabel }}</button>
           </div>
         </div>
       </dialog>
@@ -622,6 +677,19 @@ async function copy() {
 }
 .stage-notice {
   margin-top: 14px;
+  line-height: 1.7;
+}
+.stage-notice strong {
+  display: block;
+  font-weight: 550;
+}
+.dialog-actions .discard-confirm {
+  color: var(--red);
+  border-color: color-mix(in srgb, var(--red) 40%, transparent);
+  background: color-mix(in srgb, var(--red) 10%, transparent);
+}
+.discard-confirm:not(:disabled):hover {
+  background: color-mix(in srgb, var(--red) 20%, transparent);
 }
 .searchbar {
   margin: 12px 13px 3px;
@@ -681,7 +749,9 @@ async function copy() {
   overflow-wrap: anywhere;
 }
 .modal ul {
+  margin: 14px 0;
   padding-left: 18px;
+  line-height: 1.7;
   max-height: 23vh;
   overflow-wrap: anywhere;
 }

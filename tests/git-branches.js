@@ -24,6 +24,8 @@ async (page) => {
         throw Error(method)
       },
       callWith:async(method,[root])=>{
+        if(method==='Board.GitPending' && root===projects[0])
+          return {branch:window.state.current,total:1,unstaged:1,staged:0,conflicts:0}
         if(method!=='Board.GitBranches')throw Error(method)
         if(root===projects[1])return {}
         if(root===projects[2])await new Promise(r=>setTimeout(r,280))
@@ -113,6 +115,8 @@ async (page) => {
   const composer = pane.locator('.composer')
   const draft = composer.locator('textarea')
   await branch(pane).getByText('dev').waitFor()
+  const headerBranch = pane.locator('.pane-head .git-branch')
+  await headerBranch.getByText('dev', {exact:true}).waitFor({timeout:3000})
   const checkPosition = async () => {
     const picker = await branch(pane).boundingBox()
     const project = await pane.locator('.folder-control').boundingBox()
@@ -127,6 +131,7 @@ async (page) => {
   await confirm.getByText(/保留本地修改/).waitFor()
   await confirm.getByText('确认切换').click()
   await branch(pane).getByText('feature/picker').waitFor()
+  await headerBranch.getByText('feature/picker', {exact:true}).waitFor({timeout:3000})
   assert(await draft.inputValue()==='检查分支切换后保留的草稿', 'new session draft lost')
   assert(await page.evaluate(()=>window.switched.at(-1).join('|')==='D:\\Studio\\Atlas|v1|refs/heads/feature/picker'),'wrong new session target')
   await page.mouse.move(30,30)

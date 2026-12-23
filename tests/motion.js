@@ -102,6 +102,22 @@ async (page) => {
   await settle()
 
   await page.emulateMedia({ reducedMotion: 'reduce' })
+  await panes.last().locator('textarea').focus()
+  await settle()
+  check(
+    await panes
+      .last()
+      .locator('.composer-glow')
+      .evaluate((el) => {
+        const lights = el.getAnimations({ subtree: true }).filter((a) => a.animationName === 'composer-orbit')
+        return (
+          getComputedStyle(el).opacity === '1' &&
+          lights.length === 2 &&
+          lights.every((a) => a.playState === 'running')
+        )
+      }),
+    'system motion preference suppressed the enabled composer glow',
+  )
   check(!(await zoom()), 'zoom ignored reduced motion')
   check((await panes.count()) === 1, 'reduced motion prevented zoom')
   await page.keyboard.press('Escape')
@@ -114,10 +130,10 @@ async (page) => {
       () =>
         !document
           .getAnimations()
-          .some(
-            (a) =>
-              a instanceof CSSAnimation || a.id === 'pane-layout' || a.transitionProperty === 'translate',
-          ),
+          .some((a) => {
+            if (a.animationName === 'composer-orbit') return a.playState !== 'paused'
+            return a instanceof CSSAnimation || a.id === 'pane-layout' || a.transitionProperty === 'translate'
+          }),
     ),
     'reduced motion still plays an animation',
   )

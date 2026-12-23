@@ -11,6 +11,7 @@ import {
   ListPlus,
   Minus,
   Plus,
+  Undo2,
 } from 'lucide-vue-next'
 import { changeNames, fileKey, fileTree, type GitFile } from './git'
 
@@ -22,8 +23,16 @@ const props = defineProps<{
   batchCount: number
   conflicts?: boolean
   locked?: boolean
+  allowDiscard: boolean
+  filtered: boolean
 }>()
-const emit = defineEmits<{ select: [file: GitFile]; stage: [file: GitFile]; batch: [] }>()
+const emit = defineEmits<{
+  select: [file: GitFile]
+  stage: [file: GitFile]
+  discard: [files: GitFile[]]
+  batch: []
+}>()
+const discardable = computed(() => props.files.filter((file) => file.discardable))
 const folded = reactive(new Set<string>())
 const expanded = ref(true)
 const limit = ref(350)
@@ -46,6 +55,15 @@ function title(f: GitFile) {
           conflicts ? '合并冲突' : staged ? '已暂存的更改' : '更改'
         }}</span>
         <span class="count">{{ files.length }}</span>
+      </button>
+      <button
+        v-if="allowDiscard && discardable.length"
+        class="plain batch discard"
+        :disabled="disabled"
+        :title="'撤销' + (filtered ? '筛选结果中的' : '全部') + '未暂存更改 · ' + discardable.length + ' 个文件'"
+        @click="emit('discard', discardable)"
+      >
+        <Undo2 :size="15" />{{ filtered ? '撤销筛选项' : '全部撤销' }}
       </button>
       <button
         v-if="!conflicts && !locked"
@@ -93,6 +111,15 @@ function title(f: GitFile) {
             <b :class="'type-' + row.file.kind" class="ml">{{
               row.file.kind === '?' ? 'U' : row.file.kind === 'U' ? '!' : row.file.kind
             }}</b>
+          </button>
+          <button
+            v-if="allowDiscard && row.file.discardable"
+            class="icon stage discard"
+            :title="'撤销未暂存更改 · ' + row.file.path"
+            :disabled="disabled"
+            @click="emit('discard', [row.file])"
+          >
+            <Undo2 />
           </button>
           <button
             v-if="!row.file.blocked && !locked"
@@ -207,5 +234,13 @@ function title(f: GitFile) {
 }
 .stage svg {
   width: 15px;
+}
+.tree-row .discard,
+.tree-header .discard {
+  color: var(--muted);
+}
+.discard:hover:not(:disabled) {
+  color: var(--red);
+  background: color-mix(in srgb, var(--red) 10%, transparent);
 }
 </style>

@@ -156,6 +156,9 @@ async (page) => {
   const stored = await saved()
   check(stored.composerGlow === false, 'disabled glow not saved')
   await checkGlow(false)
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await checkGlow(false)
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
   await expectIcons('violet-dark', 'violet-dark', 3)
   check(
     stored.accent === 'violet' &&
@@ -206,7 +209,7 @@ async (page) => {
   await save()
   await checkGlow(true)
   await page.emulateMedia({ reducedMotion: 'reduce' })
-  await checkGlow(false)
+  await checkGlow(true)
   await page.emulateMedia({ reducedMotion: 'no-preference' })
   check((await saved()).accent === 'violet', 'reset persistence')
   await expectIcons('violet-light', 'violet-light', 4)

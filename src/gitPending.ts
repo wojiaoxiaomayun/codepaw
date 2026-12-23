@@ -3,7 +3,7 @@ import { callWith } from 'mygo-runtime'
 import { normalize, type Session } from './board'
 import { branchRevision } from './git'
 
-type Pending = { total: number; staged: number; unstaged: number; conflicts: number }
+type Pending = { branch: string; total: number; staged: number; unstaged: number; conflicts: number }
 
 // Only mounted session panes subscribe. A project has one timer and one
 // in-flight status check even when it is open in several tiles.
@@ -27,7 +27,7 @@ function track(cwd: string) {
     const current = (job = new AbortController())
     try {
       const next = await callWith<Pending>('Board.GitPending', [cwd], { signal: current.signal })
-      counts.value = next?.total > 0 ? next : undefined
+      counts.value = next?.branch ? next : undefined
     } catch {
       // Git is optional. Missing repositories and unavailable paths have no badge.
       counts.value = undefined
@@ -82,11 +82,13 @@ export function useGitPending(session: () => Session) {
   return computed(() => {
     const counts = project.value?.counts.value
     if (!counts) return
-    const { total, unstaged, staged, conflicts } = counts
-    const lines = [`Git · ${total} 个文件未提交`, `待暂存 ${unstaged} · 已暂存待提交 ${staged}`]
+    const { branch, total, unstaged, staged, conflicts } = counts
+    const summary = `${branch} · ${total ? `${total} 个文件未提交` : '工作区干净'}`
+    const lines = [summary]
+    if (total) lines.push(`待暂存 ${unstaged} · 已暂存待提交 ${staged}`)
     if (conflicts) lines.push(`待解决冲突 ${conflicts}`)
     if (total < unstaged + staged + conflicts) lines.push('部分暂存的文件在总数中只计一次')
     lines.push('点击打开项目 Git')
-    return { total, title: lines.join('\n'), conflicts }
+    return { branch, total, conflicts, summary, title: lines.join('\n') }
   })
 }

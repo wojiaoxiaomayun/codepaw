@@ -9,6 +9,7 @@ import {
   FileDiff,
   Folder,
   FolderOpen,
+  GitBranch,
   GitCommitHorizontal,
   GripVertical,
   LoaderCircle,
@@ -146,13 +147,16 @@ function drop(event: DragEvent) {
         <button
           v-if="pendingGit"
           class="git-pending"
-          :class="{ conflicts: pendingGit.conflicts }"
+          :class="{ clean: !pendingGit.total, conflicts: pendingGit.conflicts }"
           :title="pendingGit.title"
-          :aria-label="'打开项目 Git，' + pendingGit.total + ' 个文件未提交'"
+          :aria-label="'打开项目 Git，' + pendingGit.summary"
           @dblclick.stop
           @click="navigate('git', { project: s.cwd })"
         >
-          <GitCommitHorizontal :size="15" />{{ pendingGit.total }}
+          <span v-if="pendingGit.total" class="git-count row">
+            <GitCommitHorizontal :size="15" />{{ pendingGit.total }}
+          </span>
+          <GitBranch :size="13" /><bdi class="git-branch truncate">{{ pendingGit.branch }}</bdi>
         </button>
         <span class="row status" :class="state(s)"><i class="dot" />{{ stateLabel(s) }}</span>
       </div>

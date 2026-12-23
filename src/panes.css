@@ -131,6 +131,19 @@ main:has(.terminal-panel.expanded) .workspace {
   border-radius: 99px;
   background: color-mix(in srgb, currentColor 10%, transparent);
 }
+.git-pending .git-count {
+  gap: 4px;
+  padding-right: 6px;
+  margin-right: 2px;
+  border-right: 1px solid color-mix(in srgb, currentColor 28%, transparent);
+  line-height: 14px;
+}
+.git-pending .git-branch {
+  max-width: min(20cqw, 160px);
+}
+.pane-state .git-pending.clean {
+  color: var(--muted);
+}
 .pane-state .git-pending.conflicts {
   color: var(--red);
 }
@@ -712,6 +725,11 @@ main:has(.terminal-panel.expanded) .workspace {
     padding: 0 16px;
   }
 }
+@container (max-width: 520px) {
+  .pane-state:has(.git-pending) + .elapsed {
+    display: none;
+  }
+}
 @container (max-width:450px) {
   .elapsed,
   .drag {
@@ -764,14 +782,11 @@ main:has(.terminal-panel.expanded) .workspace {
   .tools .tag {
     display: none;
   }
-  .pane-head {
-    gap: 3px;
-  }
   .pane-heading strong {
     font-size: 12.5px;
   }
 }
-@container (max-width: 265px) {
+@container (max-width: 385px) {
   .pane .pane-head {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto auto;
@@ -796,6 +811,22 @@ main:has(.terminal-panel.expanded) .workspace {
   }
   .pane-actions .icon {
     width: 22px;
+  }
+}
+@container (max-width: 255px) {
+  .pane .pane-head:has(.git-pending) {
+    height: 76px;
+  }
+  .pane-state:has(.git-pending) {
+    display: contents;
+  }
+  .pane-state .git-pending {
+    grid-area: 3 / 1 / 4 / 4;
+    justify-self: end;
+    max-width: 100%;
+  }
+  .git-pending .git-branch {
+    max-width: none;
   }
 }
 @container (max-width: 235px) {

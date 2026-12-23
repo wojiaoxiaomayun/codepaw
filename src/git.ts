@@ -2,7 +2,14 @@ import { ref } from 'vue'
 
 export const branchRevision = ref(0)
 
-export type GitFile = { path: string; from?: string; kind: string; staged: boolean; blocked?: string }
+export type GitFile = {
+  path: string
+  from?: string
+  kind: string
+  staged: boolean
+  blocked?: string
+  discardable?: boolean
+}
 export type GitStatus = {
   root: string
   branch: string

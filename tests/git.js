@@ -63,6 +63,8 @@ async (page) => {
     window.commits = []
     window.batches = []
     window.unstages = []
+    window.discards = []
+    const initialFiles = structuredClone(files)
     let firstGeneration = true
     window.mygo = {
       on: () => () => {},
@@ -70,6 +72,14 @@ async (page) => {
         if (method === 'Board.Connect' || method === 'Board.SyncShortcuts' || method === 'Board.WindowIcon')
           return
         if (method === 'Board.Projects') return paths
+        if (method === 'Board.GitDiscard') {
+          window.discards.push(args)
+          const selected = args[2]
+          for (const file of files.slice()) {
+            if (!file.staged && selected.includes(file.path)) files.splice(files.indexOf(file), 1)
+          }
+          return
+        }
         if (method === 'Board.GitUnstageAll') {
           window.unstages.push(args)
           for (const file of files) {
@@ -108,8 +118,14 @@ async (page) => {
             root,
             branch: 'main',
             version: 'check',
-            files: root === paths[1] ? [] : structuredClone(files),
+            files: root === paths[1] ? [] : files.map((f) => ({
+              ...f, discardable: !f.staged && ['M','D'].includes(f.kind),
+            })),
           }
+        }
+        if (method === 'Board.GitDiscardStamp') {
+          if (root !== paths[0] || path !== 'check') throw Error('wrong discard target')
+          return JSON.stringify(staged)
         }
         if (method === 'Board.GitDiff') {
           if (path.endsWith('png')) return { text: '', note: '二进制文件，无法显示文本差异' }
@@ -128,6 +144,7 @@ async (page) => {
         throw Error(method)
       },
     }
+    window.resetFiles = () => files.splice(0, files.length, ...initialFiles)
   })
   await page.goto('http://127.0.0.1:51389/')
   const git = page.locator('.git-view')
@@ -155,6 +172,16 @@ async (page) => {
   check((await git.locator('.diff-row').first().locator('.cell').count()) === 2, 'not side-by-side')
   await page.mouse.move(40, 40)
   await page.screenshot({ path: 'build/git-dark.png' })
+  const discard = git.locator('.tree-header .discard')
+  const dialog = git.locator('dialog[open]')
+  check(await git.locator('.tree-row .discard').count() === 5, 'wrong eligible files')
+  await discard.click()
+  await dialog.getByText('确认撤销').waitFor()
+  check(await dialog.locator('li').count() === 5, 'wrong discard preview')
+  check((await dialog.innerText()).includes('恢复文件 · docs/intro.md'), 'deleted file not labeled')
+  await dialog.screenshot({ path: 'build/git-discard-confirm.png' })
+  await dialog.getByText('取消', { exact: true }).click()
+  check(await page.evaluate(() => !window.discards.length), 'discarded without confirmation')
   await git.getByTitle('下一处差异').click()
   await git.getByText('2 / 2').waitFor()
   await git.getByTitle('切换为单列对比').click()
@@ -202,6 +229,7 @@ async (page) => {
   await git.locator('.hunk').first().waitFor()
   check((await input.inputValue()) === '更新项目筛选', 'draft not restored')
   await git.getByLabel('筛选文件').fill('logo')
+  check(!(await discard.count()), 'discard shown for untracked file')
   await batch.click()
   await git.getByText(/6 个被当前筛选隐藏/).waitFor()
   check((await git.locator('dialog[open] li').count()) === 7, 'hidden files not listed')
@@ -270,6 +298,25 @@ async (page) => {
     await page.evaluate(() => window.commits.length === 1 && window.commits[0][2] === '更新项目筛选'),
     'commit mismatch',
   )
+  await page.evaluate(() => window.resetFiles())
+  await git.getByTitle('刷新变更').click()
+  await git.locator('.tree-heading').last().click()
+  await git.getByTitle('撤销未暂存更改 · src/views/ProjectList.vue', { exact: true }).click()
+  check(await dialog.locator('li').count() === 1, 'single discard included other files')
+  await dialog.getByText('确认撤销').click()
+  await git.locator('.tree-header .count').getByText('6', { exact: true }).waitFor()
+  check(await git.getByTitle('取消暂存 · src/views/ProjectList.vue').count() === 1, 'lost staged file')
+  await git.getByLabel('筛选文件').fill('src/')
+  await discard.click()
+  check(await dialog.locator('li').count() === 1, 'discard included hidden or untracked files')
+  await dialog.getByText('确认撤销').click()
+  await discard.waitFor({ state: 'hidden' })
+  check(await page.evaluate(() =>
+    window.discards.length === 2 &&
+    window.discards.every(([root, version, files, stamp], i) =>
+      root.endsWith('Atlas') && version === 'check' && JSON.stringify(files) === stamp &&
+      files[0] === ['src/views/ProjectList.vue', 'src/services/projects.ts'][i]),
+  ), 'discard request differed from selection')
   check(!errors.length, errors.join('/'))
-  return 'Git view, diff, stage, batch stage and unstage, project switching, generation, confirmation and narrow layout passed'
+  return 'Git view, diff, stage, unstage, discard, project switching, generation, confirmation and narrow layout passed'
 }

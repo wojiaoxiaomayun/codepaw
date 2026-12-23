@@ -89,8 +89,9 @@ async (page) => {
   const input=git.getByLabel('提交说明')
   const refresh=()=>git.getByTitle('刷新变更').click()
   const checkAlignment=async()=>{
-    const main=await primary.boundingBox()
-    const more=await git.locator('.more-actions').boundingBox()
+    // Both controls move during the page entrance. Measure them in the same frame.
+    const [main, more] = await git.locator('.commit, .more-actions').evaluateAll(buttons =>
+      buttons.map(button => button.getBoundingClientRect().toJSON()))
     check(main.y===more.y&&main.height===more.height,'Git split button edges misaligned')
   }
   await primary.filter({hasText:'1↓'}).waitFor()
@@ -126,6 +127,7 @@ async (page) => {
   check(await page.evaluate(()=>window.writes[1].args[2]==='commitUpdate'&&window.writes[1].args[3]==='延长请求超时'),'default action')
   check(await button('保存并暂存').isDisabled(),'allowed unresolved markers')
   check(await git.locator('.batch').count()===0,'batch active in merge')
+  check(await git.locator('.discard').count()===0,'discard active in merge')
   await page.mouse.move(50,50)
   await page.screenshot({path:'build/git-conflict.png'})
   await button('下一处').click()

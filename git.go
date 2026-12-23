@@ -21,6 +21,7 @@ type gitFile struct {
 	From         string `json:"from,omitempty"`
 	Kind         string `json:"kind"`
 	Staged       bool   `json:"staged"`
+	Discardable  bool   `json:"discardable,omitempty"`
 	Blocked      string `json:"blocked,omitempty"`
 	ours, theirs string
 }
@@ -163,7 +164,7 @@ func parseGitStatus(root, raw string) (gitStatus, error) {
 		if len(line) < 3 || line[0] == '#' {
 			continue
 		}
-		var path, from, xy, sub, ours, theirs string
+		var path, from, xy, sub, indexMode, ours, theirs string
 		switch line[0] {
 		case '?':
 			path, xy = line[2:], ".?"
@@ -179,7 +180,7 @@ func parseGitStatus(root, raw string) (gitStatus, error) {
 			if len(parts) != n {
 				return s, bad
 			}
-			path, xy, sub = parts[n-1], parts[1], parts[2]
+			path, xy, sub, indexMode = parts[n-1], parts[1], parts[2], parts[4]
 			if line[0] == '2' {
 				from, raw, _ = strings.Cut(raw, "\x00")
 				fmt.Fprintf(version, "%s\x00", from)
@@ -208,6 +209,8 @@ func parseGitStatus(root, raw string) (gitStatus, error) {
 			} else if strings.HasSuffix(path, "/") || (!f.Staged && f.Kind == "M" && strings.HasPrefix(sub, "S.")) {
 				f.Blocked = "请在嵌套仓库中处理更改"
 			}
+			f.Discardable = !f.Staged && f.Blocked == "" && (f.Kind == "M" || f.Kind == "D") &&
+				(indexMode == "100644" || indexMode == "100755")
 			if xy[i] == 'R' || xy[i] == 'C' {
 				f.From = from
 			}
@@ -225,10 +228,11 @@ func parseGitStatus(root, raw string) (gitStatus, error) {
 }
 
 type gitPending struct {
-	Total     int `json:"total"`
-	Unstaged  int `json:"unstaged"`
-	Staged    int `json:"staged"`
-	Conflicts int `json:"conflicts"`
+	Branch    string `json:"branch"`
+	Total     int    `json:"total"`
+	Unstaged  int    `json:"unstaged"`
+	Staged    int    `json:"staged"`
+	Conflicts int    `json:"conflicts"`
 }
 
 func pendingCounts(files []gitFile) gitPending {
@@ -265,7 +269,7 @@ func (b *Board) GitPending(ctx context.Context, cwd string) (gitPending, error) 
 	}
 	ctx, cancel := context.WithTimeout(ctx, 12*time.Second)
 	defer cancel()
-	raw, err := runGit(ctx, cwd, "", 8<<20, "status", "--porcelain=v2", "-z", "--untracked-files=all", "--renames")
+	raw, err := runGit(ctx, cwd, "", 8<<20, "status", "--porcelain=v2", "--branch", "--no-ahead-behind", "-z", "--untracked-files=all", "--renames")
 	if err != nil {
 		return gitPending{}, err
 	}
@@ -273,7 +277,9 @@ func (b *Board) GitPending(ctx context.Context, cwd string) (gitPending, error) 
 	if err != nil {
 		return gitPending{}, err
 	}
-	return pendingCounts(s.Files), nil
+	counts := pendingCounts(s.Files)
+	counts.Branch = s.Branch
+	return counts, nil
 }
 
 func (b *Board) GitStatus(ctx context.Context, cwd string) (gitStatus, error) {
