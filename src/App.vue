@@ -243,6 +243,7 @@ onUnmounted(() => window.removeEventListener('keydown', key))
   <div
     class="app"
     :class="{ light, collapsed, compact }"
+    :data-markdown-theme="settings?.markdownTheme ?? savedSettings.markdownTheme"
     :style="{ '--accent': light ? accent.light : accent.dark }"
   >
     <ResizableSidebar :collapsed="collapsed">

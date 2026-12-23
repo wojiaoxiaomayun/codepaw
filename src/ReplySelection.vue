@@ -16,7 +16,7 @@ function selection() {
   const parent = node instanceof Element ? node : node.parentElement
   const article = parent?.closest('article[data-quotable]')
   if (!article || article.closest('.pane') !== action.value?.closest('.pane')) return
-  if (parent?.closest('.diagram-slot, .copy-code')) return
+  if (parent?.closest('.diagram-slot, .copy-code, .copy-table')) return
   const text = selected.toString().replace(/^[\r\n]+|[\r\n]+$/g, '')
   if (text.trim()) return { range, text, article }
 }

@@ -108,6 +108,9 @@ Ctrl + N 新建，Ctrl + K 查历史，Ctrl + B 折叠侧栏。
 
 ### 外观
 
+- 在「设置 → 外观 → Markdown 渲染主题」中可切换 CodePaw（默认圆角表格）、GitHub（网格和隔行底色）或 Notion（简洁横线）。AI 回复和 Markdown 文件预览共用设置，适配深浅模式。切换时可直接预览，保存后下次启动仍会保留。
+- 将鼠标移到表格上，点击右上角的复制按钮即可复制原始 Markdown 表格，包含链接、转义字符和列对齐标记。宽表格可在表格区域内横向滚动。
+
 - 首次使用和“全部恢复默认”时采用鸢紫主题。已保存的主题色保持不变，早期未记录主题色的会话设置沿用青柠。首页和空白会话的插画、Geist 和 Geist Mono 字体均随应用打包。
 - “主题色”有青柠、薄荷、晴空、靛蓝、鸢紫、蔷薇、珊瑚和琥珀八款预设。点击色块或用方向键切换可即时预览。右上角的深浅模式切换会保留选色，项目分组和状态提示各自保留原色。
 - 侧栏、窗口、托盘和任务栏都使用抱云猫图标。蓝云底部的光晕随主题色预览，取消后恢复原色。点击“保存设置”或切换深浅模式后，面板会同步桌面快捷方式的图标。桌面上还没有快捷方式时，可以在色板下方点击“创建桌面快捷方式”，使用已保存的颜色。
@@ -340,6 +343,9 @@ playwright-cli -s=cbfiles close
 playwright-cli -s=cbmedia open about:blank
 playwright-cli -s=cbmedia run-code --filename=tests/preview-media.js
 playwright-cli -s=cbmedia close
+playwright-cli -s=cbmdtheme open about:blank
+playwright-cli -s=cbmdtheme run-code --filename=tests/markdown-theme.js
+playwright-cli -s=cbmdtheme close
 playwright-cli -s=cbtimes open about:blank
 playwright-cli -s=cbtimes run-code --filename=tests/turn-times.js
 playwright-cli -s=cbtimes close

@@ -6,9 +6,12 @@ export type SessionConfig = { model: string; effort: string; access: Access }
 
 export { accents }
 
+export const markdownThemes = { codepaw: 'CodePaw', github: 'GitHub', notion: 'Notion' } as const
+
 export type ProxyMode = 'auto' | 'direct' | 'manual'
 export type Preferences = SessionConfig & {
   accent: keyof typeof accents
+  markdownTheme: keyof typeof markdownThemes
   proxyMode: ProxyMode
   proxyAddress: string
   restoreSessions: boolean
@@ -45,6 +48,7 @@ export function factoryDefaults(): Preferences {
     effort: '',
     access: 'workspace',
     accent: 'violet',
+    markdownTheme: 'codepaw',
     proxyMode: 'auto',
     proxyAddress: '',
     restoreSessions: true,
@@ -76,6 +80,8 @@ function read(): Preferences {
         autoUpdate: data.autoUpdate !== false,
         accent,
       }
+      if (typeof data.markdownTheme === 'string' && Object.hasOwn(markdownThemes, data.markdownTheme))
+        settings.markdownTheme = data.markdownTheme
       if (data.proxyMode === 'direct') settings.proxyMode = 'direct'
       if (data.proxyMode === 'manual' && typeof data.proxyAddress === 'string') {
         try {

@@ -23,6 +23,7 @@ import { appName, defaultsWarning, message, proxyBusy, toast } from './board'
 import {
   accents,
   factoryDefaults,
+  markdownThemes,
   proxyAddress,
   ProxyAddressError,
   savedDefaults,
@@ -278,6 +279,50 @@ async function save() {
           </button>
         </div>
         <p v-if="desktop.error" class="red" role="alert">{{ desktop.error }}</p>
+        <section class="md-settings" aria-labelledby="settings-markdown">
+          <div class="row">
+            <h4 id="settings-markdown">Markdown 渲染主题</h4>
+            <div class="segments" role="group" aria-labelledby="settings-markdown">
+              <button
+                v-for="(label, id) in markdownThemes"
+                :key="id"
+                :aria-pressed="draft.markdownTheme === id"
+                :class="{ chosen: draft.markdownTheme === id }"
+                @click="draft.markdownTheme = id"
+              >
+                {{ label }}
+              </button>
+            </div>
+          </div>
+          <p class="scope">用于 AI 回复和 Markdown 文件预览。</p>
+          <div class="markdown md-sample">
+            <div class="md-table">
+              <div class="md-table-scroll scroll">
+                <table aria-label="Markdown 表格示例">
+                  <thead>
+                    <tr>
+                      <th>功能</th>
+                      <th>快捷键</th>
+                      <th>操作</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr>
+                      <td>搜索</td>
+                      <td><code>Ctrl + F</code></td>
+                      <td>查找文件内容</td>
+                    </tr>
+                    <tr>
+                      <td>定位</td>
+                      <td><code>Ctrl + G</code></td>
+                      <td>跳转到指定行</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </section>
       </div>
 
       <div
@@ -419,7 +464,7 @@ async function save() {
   display: grid;
   grid-template-columns: 162px minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr);
-  height: min(434px, 100dvh - 28px);
+  height: min(524px, 100dvh - 28px);
 }
 .categories {
   background: var(--field), var(--side);
@@ -538,7 +583,7 @@ h4 {
   align-items: center;
   justify-content: center;
   gap: 10px;
-  padding: 15px 0;
+  padding: 9px 0;
   border-radius: 9px;
   border: 1px solid var(--border);
   color: var(--normal);
@@ -581,11 +626,37 @@ h4 {
   stroke-width: 3;
 }
 .shortcut {
-  border-top: 1px solid var(--border);
-  margin-top: 22px;
-  padding: 14px 0;
+  margin-top: 14px;
   flex-wrap: wrap;
   font-size: 13px;
+}
+.md-settings {
+  margin-top: 16px;
+  border-top: 1px solid var(--border);
+  padding-top: 14px;
+}
+.md-settings > .row {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.md-settings h4 {
+  margin: 0;
+}
+.md-settings .scope {
+  margin: 2px 0 10px;
+}
+.md-settings .segments button {
+  font-size: 12.5px;
+  padding: 4px 11px;
+}
+.md-sample {
+  font-size: 13px;
+}
+.md-sample :is(th, td) {
+  padding: 6px 12px;
+}
+#settings-appearance > .scope {
+  margin-bottom: 12px;
 }
 .preference {
   display: grid;

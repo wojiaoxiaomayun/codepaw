@@ -1,12 +1,8 @@
 <script lang="ts">
-import MarkdownIt from 'markdown-it'
-import { installFileRefs } from './fileRefs'
+import { copyTable, createMarkdown } from './markdown'
 import { documentImagePath, readImage } from './previewFiles'
 
-const md = new MarkdownIt({ html: false, linkify: true })
-md.linkify.set({ fuzzyLink: false, fuzzyEmail: false }).add('//', null)
-// Reuse web links without enabling nested project previews in this panel.
-installFileRefs(md)
+const md = createMarkdown()
 md.renderer.rules.image = (tokens, i, _, env) => {
   const token = tokens[i]
   const path =
@@ -34,8 +30,11 @@ const total = ref(0)
 const active = ref(0)
 defineExpose({ keys: (event: KeyboardEvent) => tools.value?.keys(event) })
 
-function follow(event: MouseEvent | KeyboardEvent) {
-  const link = (event.target as Element).closest<HTMLElement>('.web-link')
+function markdownAction(event: MouseEvent | KeyboardEvent) {
+  const target = event.target as Element
+  const table = target.closest<HTMLButtonElement>('.copy-table')
+  if (table && event.type === 'click') return void copyTable(table, props.source)
+  const link = target.closest<HTMLElement>('.web-link')
   if (
     !link?.dataset.url ||
     (event instanceof KeyboardEvent ? event.repeat : !window.getSelection()?.isCollapsed)
@@ -137,7 +136,7 @@ function step(delta: number) {
   const viewport = box.getBoundingClientRect()
   if (rect.top < viewport.top || rect.bottom > viewport.bottom)
     box.scrollTop += rect.top - viewport.top - viewport.height / 3
-  const parent = current.startContainer.parentElement?.closest('pre, table')
+  const parent = current.startContainer.parentElement?.closest('pre, .md-table-scroll')
   if (parent) {
     const bounds = parent.getBoundingClientRect()
     if (rect.left < bounds.left || rect.right > bounds.right)
@@ -173,8 +172,8 @@ onUnmounted(() => {
     :class="{ wide: full }"
     aria-label="Markdown 预览"
     tabindex="0"
-    @click="follow"
-    @keydown.enter="follow"
+    @click="markdownAction"
+    @keydown.enter="markdownAction"
     @contextmenu.prevent.stop
     v-html="html"
   />
@@ -195,31 +194,10 @@ onUnmounted(() => {
   padding: 28px max(32px, (100% - 800px) / 2);
   font-size: 15px;
 }
-.document-body :deep(:is(h1, h2, h3, h4, h5, h6)) {
-  color: var(--text);
-  line-height: 1.45;
-  margin: 1.3em 0 0.55em;
-  letter-spacing: normal;
-}
-.document-body :deep(h1) {
-  font-size: 1.65em;
-}
-.document-body :deep(h2) {
-  font-size: 1.35em;
-}
-.document-body :deep(:first-child) {
-  margin-top: 0;
-}
 .document-body :deep(img) {
   max-width: 100%;
   height: auto;
   vertical-align: middle;
-}
-.document-body :deep(th) {
-  background: var(--raised);
-}
-.document-body :deep(:is(table, pre)) {
-  margin-block: 14px;
 }
 .document-body :deep(::highlight(document-match)) {
   color: var(--text);

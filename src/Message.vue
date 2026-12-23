@@ -1,15 +1,11 @@
 <script lang="ts">
-import MarkdownIt from 'markdown-it'
+import { copyIcon, copyTable, createMarkdown } from './markdown'
 import { isDiagram } from './diagrams'
-import { installFileRefs } from './fileRefs'
-const md = new MarkdownIt({ html: false, linkify: true, breaks: true })
+const md = createMarkdown(true)
 md.disable('image')
-// Require an explicit scheme so filenames and package names stay local.
-md.linkify.set({ fuzzyLink: false, fuzzyEmail: false }).add('//', null)
 // Keep conversation content from navigating the privileged desktop webview.
 const validateLink = md.validateLink
 md.validateLink = (url) => validateLink(url) || /^file:\/\/\/[a-z]:\//i.test(url)
-installFileRefs(md)
 // Keep the renderer responsible for escaping all code and language hints.
 // The static button is outside <pre>, so copying captures just the source.
 for (const rule of ['fence', 'code_block'] as const) {
@@ -23,7 +19,9 @@ for (const rule of ['fence', 'code_block'] as const) {
     const code = render(tokens, idx, options, env, self)
     if (!env?.reply) return code
     return (
-      '<div class="code-block"><button type="button" class="icon copy-code" aria-label="复制代码" title="复制代码"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M16 5V4a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h1"/></svg></button>' +
+      '<div class="code-block"><button type="button" class="icon copy-code" aria-label="复制代码" title="复制代码">' +
+      copyIcon +
+      '</button>' +
       code +
       '</div>'
     )
@@ -160,6 +158,8 @@ function markdownAction(event: MouseEvent | KeyboardEvent) {
     return
   }
   if (event.type !== 'click') return
+  const table = target.closest<HTMLButtonElement>('.copy-table')
+  if (table) return void copyTable(table, markdownSource.value)
   const button = target.closest('.copy-code')
   const block = button?.parentElement?.querySelector('pre code')
   if (block) void copy(block.textContent || '', '代码')
