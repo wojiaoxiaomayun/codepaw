@@ -179,7 +179,13 @@ onMounted(recoverRuns)
               <component :is="column.icon" :size="16" />
               <strong>{{ column.label }}</strong><span class="count">{{ column.items.length }}</span>
             </div>
-            <ul v-if="column.items.length" class="scroll">
+            <TransitionGroup
+              v-if="column.items.length"
+              tag="ul"
+              class="scroll"
+              move-class="todo-move"
+              :css="false"
+            >
               <TodoCard
                 v-for="item in column.items"
                 :key="item.id"
@@ -189,7 +195,7 @@ onMounted(recoverRuns)
                 @run="run(item)"
                 @edit="editor = { item }"
               />
-            </ul>
+            </TransitionGroup>
             <div v-else class="empty-lane">{{ column.id === 'pending' ? '还没有待办' : '暂无任务' }}</div>
           </div>
         </div>

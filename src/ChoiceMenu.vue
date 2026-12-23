@@ -359,15 +359,6 @@ button.choice-trigger:disabled {
 .choice-panel:popover-open {
   display: flex;
   flex-direction: column;
-  animation: reveal 0.105s ease-out;
-}
-@keyframes reveal {
-  from {
-    opacity: 0.35;
-  }
-  to {
-    opacity: 1;
-  }
 }
 .access-panel {
   width: min(315px, calc(100vw - 20px));

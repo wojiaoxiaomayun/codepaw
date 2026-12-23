@@ -1,0 +1,234 @@
+/* Keep interactive targets and the terminal at their final layout size. */
+@media (prefers-reduced-motion: no-preference) {
+  .app {
+    --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+    --ease-move: cubic-bezier(0.4, 0, 0.2, 1);
+  }
+
+  /* The sidebar leaves above the new layout. Dragging the splitter stays instant. */
+  .sidebar-enter-active {
+    z-index: 1;
+    transition: translate 240ms var(--ease-out);
+  }
+  #board-sidebar.sidebar-leave-active {
+    position: absolute;
+    inset-block: 0;
+    z-index: 1;
+    transition: translate 180ms var(--ease-move);
+  }
+  .sidebar-enter-from,
+  .sidebar-leave-to {
+    translate: -100% 0;
+  }
+
+  /* Size the moving highlight from the first grid track, including text zoom. */
+  #board-sidebar nav {
+    position: relative;
+    isolation: isolate;
+    --step: calc(100% + 4px);
+  }
+  #board-sidebar nav::before {
+    content: '';
+    position: absolute;
+    grid-area: 1 / 1 / 2 / 2;
+    pointer-events: none;
+    inset: 0;
+    z-index: -1;
+    border-radius: 12px;
+    background: var(--selected);
+    opacity: 0;
+    transition:
+      translate 260ms var(--ease-move),
+      opacity 130ms;
+  }
+  #board-sidebar nav:has(.picked)::before {
+    opacity: 1;
+  }
+  #board-sidebar nav:has(.picked:nth-child(2))::before {
+    translate: 0 var(--step);
+  }
+  #board-sidebar nav:has(.picked:nth-child(3))::before {
+    translate: 0 calc(2 * var(--step));
+  }
+  #board-sidebar nav:has(.picked:nth-child(4))::before {
+    translate: 0 calc(3 * var(--step));
+  }
+  #board-sidebar nav button.picked {
+    background: transparent;
+    color: var(--accent);
+  }
+  .disclosure svg,
+  .settings .preference input::before {
+    transition: transform 180ms var(--ease-move);
+  }
+  .settings .preference input,
+  .project-row {
+    transition: background-color 150ms;
+  }
+  .has-groups .branch,
+  .settings [role='tabpanel'],
+  main > :is(.todo-view, .git-view, .history-view, .blank) {
+    animation: surface-in 230ms var(--ease-out);
+  }
+
+  .pane {
+    animation: fade-in 210ms var(--ease-out);
+  }
+  .pane.dragging {
+    box-shadow:
+      inset 0 0 0 2px var(--accent),
+      var(--shadow);
+  }
+  .pane .status {
+    transition:
+      background-color 180ms,
+      color 180ms;
+  }
+  .pane .status.running .dot {
+    animation: working 2s ease-in-out infinite;
+  }
+  .pane .status:is(.done, .waiting, .failed) .dot {
+    animation: signal 540ms ease-out;
+  }
+  .pane > :is(.approval, .question-card),
+  .terminal-panel.expanded .terminal-bar {
+    animation: surface-in 210ms var(--ease-out);
+  }
+  .task-cards:not(.folded) {
+    animation: rail-in 240ms var(--ease-out);
+  }
+  .task-cards.folded .task-card {
+    animation: surface-in 200ms var(--ease-out);
+  }
+  .task-cards .task-card .task-link {
+    animation: fade-in 180ms ease-out;
+    transition:
+      border-color 150ms,
+      box-shadow 150ms,
+      scale 120ms;
+  }
+  .task-card .task-link:hover {
+    box-shadow: 0 3px 10px color-mix(in srgb, var(--project) 12%, transparent);
+  }
+  .task-card .task-link:active {
+    scale: 0.985;
+  }
+
+  /* TransitionGroup detects movement by the longest transition on a row. */
+  .lane .todo-row {
+    animation: todo-in 200ms var(--ease-out);
+  }
+  .lane .todo-row.todo-move {
+    transition:
+      transform 260ms var(--ease-move),
+      border-color 160ms;
+  }
+  .todo-row.done .todo-check svg {
+    stroke-dasharray: 24;
+    animation: check-in 260ms 60ms var(--ease-out) backwards;
+  }
+  .todo-view .progress .track i {
+    transition: width 320ms var(--ease-move);
+  }
+
+  button:is(.primary, .secondary, .send, .todo-check, .run, .icon) {
+    transition:
+      background-color 130ms,
+      color 130ms,
+      scale 110ms var(--ease-out);
+  }
+  button:is(.primary, .secondary, .run):enabled:active {
+    scale: 0.97;
+  }
+  button:is(.icon, .send, .todo-check):enabled:active {
+    scale: 0.9;
+  }
+  dialog[open] {
+    animation: dialog-in 230ms var(--ease-out);
+  }
+  dialog[open]::backdrop {
+    animation: fade-in 180ms ease-out;
+  }
+  [popover]:popover-open {
+    animation: fade-in 130ms ease-out;
+  }
+  .toast-enter-active,
+  .toast-leave-active {
+    transition:
+      opacity 160ms,
+      translate 200ms var(--ease-out);
+    pointer-events: none;
+  }
+  .toast-enter-from,
+  .toast-leave-to {
+    opacity: 0;
+    translate: 0 8px;
+  }
+}
+
+@keyframes surface-in {
+  from {
+    opacity: 0.45;
+    translate: 0 7px;
+  }
+}
+@keyframes rail-in {
+  from {
+    clip-path: inset(0 0 0 calc(100% - 48px));
+  }
+  to {
+    clip-path: inset(0);
+  }
+}
+@keyframes todo-in {
+  from {
+    opacity: 0.6;
+    border-color: var(--lane-color);
+    background-color: var(--lane-tint);
+  }
+}
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes dialog-in {
+  from {
+    opacity: 0;
+    translate: 0 10px;
+    scale: 0.985;
+  }
+}
+@keyframes working {
+  50% {
+    opacity: 0.55;
+  }
+}
+@keyframes signal {
+  from {
+    box-shadow: 0 0 0 0 currentColor;
+  }
+  to {
+    box-shadow: 0 0 0 6px transparent;
+  }
+}
+@keyframes check-in {
+  from {
+    stroke-dashoffset: 24;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .collapsed > #board-sidebar {
+    display: none;
+  }
+  .app .spin,
+  .app .quota-panel .spinning {
+    animation: none;
+  }
+  .app .choice-trigger .arrow,
+  .app .track > :is(i, span),
+  .app .turn-tick::before {
+    transition: none;
+  }
+}

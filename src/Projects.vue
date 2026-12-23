@@ -4,7 +4,6 @@ import {
   ArrowDown,
   ArrowUp,
   Check,
-  ChevronDown,
   ChevronRight,
   Ellipsis,
   Folder,
@@ -323,7 +322,7 @@ defineExpose({ reveal, edit, openSessionMenu })
           :disabled="!!filter"
           @click="fold(section.id, !folded(section.id))"
         >
-          <ChevronRight v-if="folded(section.id)" /><ChevronDown v-else />
+          <ChevronRight />
         </button>
         <button
           class="bucket-label"
@@ -534,6 +533,9 @@ defineExpose({ reveal, edit, openSessionMenu })
 }
 .bucket-head .icon:hover {
   background: var(--edge);
+}
+.disclosure[aria-expanded='true'] svg {
+  transform: rotate(90deg);
 }
 .bucket-head .icon svg {
   width: 14px;

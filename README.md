@@ -36,6 +36,8 @@ Windows 多会话桌面面板。MyGo 承载 Vue 3 界面，Go 后端通过标准
 
 Ctrl + N 新建，Ctrl + K 查历史，Ctrl + B 折叠侧栏。
 
+放大会话时，内容会从原来的平铺位置展开。拖动交换会话、切换侧栏和勾选待办时也有动效。系统启用“减少动态效果”后，界面会直接切换。
+
 拖动左侧栏右边缘可调整宽度，松开后会在本机记住。双击分隔线恢复默认宽度。也可以按 Tab 聚焦分隔线，用左右方向键调节，Home 和 End 可直接调到最窄或最宽。
 
 ## 系统托盘
@@ -256,6 +258,9 @@ go vet ./...
 playwright-cli -s=cbtest open about:blank
 playwright-cli -s=cbtest run-code --filename=tests/panel.js
 playwright-cli -s=cbtest close
+playwright-cli -s=cbmotion open about:blank
+playwright-cli -s=cbmotion run-code --filename=tests/motion.js
+playwright-cli -s=cbmotion close
 playwright-cli -s=cbterminalai open about:blank
 playwright-cli -s=cbterminalai run-code --filename=tests/terminal-ai.js
 playwright-cli -s=cbterminalai close

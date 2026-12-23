@@ -71,6 +71,7 @@ import { appVersion, updateHint, useAutoUpdate } from './updates'
 import { loadEditors } from './editors'
 import Projects from './Projects.vue'
 import ResizableSidebar from './ResizableSidebar.vue'
+import { animatePaneLayout } from './paneMotion'
 import { ungrouped } from './groups'
 const sidebar = ref<InstanceType<typeof Projects>>()
 const terminalPanel = ref<InstanceType<typeof TerminalPanel>>()
@@ -151,6 +152,10 @@ const groups = computed(() => {
     map.get(key)!.list.push(s)
   }
   return [...map.values()]
+})
+const workspace = ref<HTMLElement>()
+watch([groups, columns], () => {
+  if (workspace.value) animatePaneLayout(workspace.value)
 })
 function grid(n: number) {
   const cols = n === 1 ? 1 : n <= 4 ? (n === 3 && columns.value ? 3 : 2) : n <= 9 ? 3 : 4
@@ -244,7 +249,7 @@ onUnmounted(() => window.removeEventListener('keydown', key))
     :class="{ light, collapsed, compact }"
     :style="{ '--accent': light ? accent.light : accent.dark }"
   >
-    <ResizableSidebar v-show="!collapsed">
+    <ResizableSidebar :collapsed="collapsed">
       <div class="brand row">
         <span class="brand-mark" v-html="codePawMark"></span>
         <span>Code<b>Paw</b></span>
@@ -257,7 +262,7 @@ onUnmounted(() => window.removeEventListener('keydown', key))
           v{{ appVersion }}
         </button>
       </div>
-      <button v-if="!collapsed" class="primary new" title="新建会话" @click="newSession()">
+      <button class="primary new" title="新建会话" @click="newSession()">
         <Plus :size="18" />新建会话 <kbd class="ml">Ctrl N</kbd>
       </button>
       <nav>
@@ -309,8 +314,16 @@ onUnmounted(() => window.removeEventListener('keydown', key))
 
     <main>
       <header class="topbar row">
-        <button class="icon" title="切换侧栏  Ctrl B" @click="collapsed = !collapsed"><PanelLeft /></button
-        ><span class="divider" />
+        <button
+          class="icon"
+          title="切换侧栏  Ctrl B"
+          aria-controls="board-sidebar"
+          :aria-expanded="!collapsed"
+          @click="collapsed = !collapsed"
+        >
+          <PanelLeft />
+        </button>
+        <span class="divider" />
         <h2>{{ titles[view] }}</h2>
         <button
           v-if="selectedGroup"
@@ -400,7 +413,11 @@ onUnmounted(() => window.removeEventListener('keydown', key))
         <button v-else class="secondary" @click="navigate(view, { group: '' })">查看全部项目</button>
       </div>
       <div v-else-if="view === 'history'" class="history-view scroll"><HistoryList /></div>
-      <div v-else-if="visible.length" :class="['workspace', 'scroll', { grouped: groupedByProject }]">
+      <div
+        v-else-if="visible.length"
+        ref="workspace"
+        :class="['workspace', 'scroll', { grouped: groupedByProject }]"
+      >
         <section v-for="group in groups" :key="group.path" class="group">
           <div v-if="groupedByProject" class="group-title row">
             <Folder :size="16" :style="{ color: color(group.path) }" />{{ nameOf(group.path)
@@ -499,6 +516,8 @@ onUnmounted(() => window.removeEventListener('keydown', key))
       <img v-if="preview" :src="preview" alt="图片预览" />
       <button class="icon" title="关闭预览"><X /></button>
     </dialog>
-    <div v-if="notice" role="status" class="toast">{{ notice }}</div>
+    <Transition name="toast">
+      <div v-if="notice" role="status" class="toast">{{ notice }}</div>
+    </Transition>
   </div>
 </template>

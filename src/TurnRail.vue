@@ -30,7 +30,9 @@ const start = ref(0),
   count = ref(40)
 const ticks = computed(() => props.turns.slice(start.value, start.value + count.value))
 function update() {
-  const el = marks.value!
+  // A queued scroll event can arrive after the rail was unmounted.
+  const el = marks.value
+  if (!el) return
   start.value = Math.max(0, Math.floor(el.scrollTop / step) - 2)
   count.value = Math.ceil(el.clientHeight / step) + 5
   hovered.value = -1

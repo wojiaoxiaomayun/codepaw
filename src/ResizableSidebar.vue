@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 
+defineProps<{ collapsed: boolean }>()
+
 const storageKey = 'codepaw.sidebarWidth'
 const minimum = 180
 const viewport = ref(window.innerWidth)
@@ -46,30 +48,39 @@ function drag(event: PointerEvent) {
 </script>
 
 <template>
-  <aside id="board-sidebar" :style="{ width: width + 'px' }" :class="{ narrow: width < 225 }">
-    <slot />
-    <div
-      class="sidebar-resizer"
-      role="separator"
-      tabindex="0"
-      aria-label="调整侧栏宽度"
-      aria-controls="board-sidebar"
-      aria-orientation="vertical"
-      :aria-valuemin="minimum"
-      :aria-valuemax="maximum"
-      :aria-valuenow="width"
-      :aria-valuetext="width + ' 像素'"
-      title="拖动调整侧栏宽度，双击恢复默认"
-      @pointerdown.prevent="start"
-      @pointermove="drag"
-      @lostpointercapture="persist"
-      @dblclick="setWidth(null)"
-      @keydown.left.prevent="setWidth(width - 16)"
-      @keydown.right.prevent="setWidth(width + 16)"
-      @keydown.home.prevent="setWidth(minimum)"
-      @keydown.end.prevent="setWidth(maximum)"
-    ></div>
-  </aside>
+  <Transition name="sidebar">
+    <aside
+      v-show="!collapsed"
+      id="board-sidebar"
+      :inert="collapsed"
+      :aria-hidden="collapsed"
+      :style="{ width: width + 'px' }"
+      :class="{ narrow: width < 225 }"
+    >
+      <slot />
+      <div
+        class="sidebar-resizer"
+        role="separator"
+        tabindex="0"
+        aria-label="调整侧栏宽度"
+        aria-controls="board-sidebar"
+        aria-orientation="vertical"
+        :aria-valuemin="minimum"
+        :aria-valuemax="maximum"
+        :aria-valuenow="width"
+        :aria-valuetext="width + ' 像素'"
+        title="拖动调整侧栏宽度，双击恢复默认"
+        @pointerdown.prevent="start"
+        @pointermove="drag"
+        @lostpointercapture="persist"
+        @dblclick="setWidth(null)"
+        @keydown.left.prevent="setWidth(width - 16)"
+        @keydown.right.prevent="setWidth(width + 16)"
+        @keydown.home.prevent="setWidth(minimum)"
+        @keydown.end.prevent="setWidth(maximum)"
+      ></div>
+    </aside>
+  </Transition>
 </template>
 
 <style scoped>
