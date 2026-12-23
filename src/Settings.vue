@@ -17,6 +17,7 @@ import {
   RotateCcw,
   ShieldAlert,
   SlidersHorizontal,
+  Sparkles,
   X,
 } from 'lucide-vue-next'
 import { appName, defaultsWarning, message, proxyBusy, toast } from './board'
@@ -244,8 +245,46 @@ async function save() {
         role="tabpanel"
         aria-labelledby="tab-appearance"
       >
-        <h4 id="settings-accent">主题色</h4>
-        <p class="scope">选择颜色即可预览界面、窗口和任务栏图标的效果。</p>
+        <h4 id="settings-interface">界面选项</h4>
+        <div class="appearance-options" role="group" aria-labelledby="settings-interface">
+          <div v-if="desktop.supported" class="row shortcut" aria-live="polite">
+            <Monitor :size="16" />桌面快捷方式
+            <span v-if="desktop.exists && !desktop.error" class="ml">
+              {{
+                desktop.busy
+                  ? '正在同步桌面图标'
+                  : draft.accent === savedSettings.accent
+                    ? '桌面图标已同步'
+                    : '保存后同步桌面图标'
+              }}
+            </span>
+            <button
+              v-else
+              class="plain ml accent"
+              :disabled="desktop.busy"
+              :title="`使用已保存的主题色创建 ${appName} 快捷方式`"
+              @click="syncDesktop(light, true)"
+            >
+              {{ desktop.busy ? '正在同步桌面图标' : '创建桌面快捷方式' }}
+            </button>
+            <p v-if="desktop.error" class="red" role="alert">{{ desktop.error }}</p>
+          </div>
+          <label class="preference row">
+            <Sparkles :size="16" />输入框炫光
+            <span id="glow-hint" class="ml">聚焦时沿边框显示流光</span>
+            <input
+              type="checkbox"
+              role="switch"
+              v-model="draft.composerGlow"
+              aria-label="输入框炫光"
+              aria-describedby="glow-hint"
+            />
+          </label>
+        </div>
+        <div class="row accent-heading">
+          <h4 id="settings-accent">主题色</h4>
+          <p class="scope">选择颜色即可预览界面和图标配色</p>
+        </div>
         <div class="swatches" role="radiogroup" aria-labelledby="settings-accent">
           <label
             v-for="(color, id) in accents"
@@ -257,28 +296,6 @@ async function save() {
             {{ color.label }}
           </label>
         </div>
-        <div v-if="desktop.supported" class="row shortcut" aria-live="polite">
-          <Monitor :size="16" />桌面快捷方式
-          <span v-if="desktop.exists && !desktop.error" class="ml">
-            {{
-              desktop.busy
-                ? '正在同步桌面图标'
-                : draft.accent === savedSettings.accent
-                  ? '桌面图标已同步'
-                  : '保存后同步桌面图标'
-            }}
-          </span>
-          <button
-            v-else
-            class="plain ml accent"
-            :disabled="desktop.busy"
-            :title="`使用已保存的主题色创建 ${appName} 快捷方式`"
-            @click="syncDesktop(light, true)"
-          >
-            {{ desktop.busy ? '正在同步桌面图标' : '创建桌面快捷方式' }}
-          </button>
-        </div>
-        <p v-if="desktop.error" class="red" role="alert">{{ desktop.error }}</p>
         <section class="md-settings" aria-labelledby="settings-markdown">
           <div class="row">
             <h4 id="settings-markdown">Markdown 渲染主题</h4>
@@ -464,7 +481,7 @@ async function save() {
   display: grid;
   grid-template-columns: 162px minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr);
-  height: min(524px, 100dvh - 28px);
+  height: min(560px, 100dvh - 28px);
 }
 .categories {
   background: var(--field), var(--side);
@@ -485,7 +502,7 @@ h3 {
   margin-bottom: 4px;
 }
 [role='tab'] svg,
-.shortcut svg {
+.appearance-options svg {
   color: var(--muted);
 }
 button[role='tab'][aria-selected='true'] {
@@ -575,7 +592,8 @@ h4 {
 .swatches {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
-  gap: 10px;
+  gap: 8px;
+  margin: 8px 0 16px;
 }
 .swatches label {
   position: relative;
@@ -583,7 +601,7 @@ h4 {
   align-items: center;
   justify-content: center;
   gap: 10px;
-  padding: 9px 0;
+  padding: 7px 0;
   border-radius: 9px;
   border: 1px solid var(--border);
   color: var(--normal);
@@ -625,20 +643,34 @@ h4 {
 .sample svg {
   stroke-width: 3;
 }
-.shortcut {
-  margin-top: 14px;
+.appearance-options {
+  margin: 10px 0 16px;
+  padding-inline: 14px;
+  background: color-mix(in srgb, var(--raised) 55%, var(--surface));
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+.appearance-options > .row {
+  display: flex;
+  min-height: 48px;
+  gap: 4px 10px;
+  padding-block: 8px;
   flex-wrap: wrap;
   font-size: 13px;
 }
-.md-settings {
-  margin-top: 16px;
+.appearance-options > .row + .row {
   border-top: 1px solid var(--border);
-  padding-top: 14px;
 }
+.shortcut .red {
+  flex-basis: 100%;
+}
+.accent-heading,
 .md-settings > .row {
   justify-content: space-between;
   flex-wrap: wrap;
 }
+.accent-heading h4,
+.accent-heading .scope,
 .md-settings h4 {
   margin: 0;
 }
@@ -654,9 +686,6 @@ h4 {
 }
 .md-sample :is(th, td) {
   padding: 6px 12px;
-}
-#settings-appearance > .scope {
-  margin-bottom: 12px;
 }
 .preference {
   display: grid;
@@ -739,6 +768,16 @@ h4 {
   }
   .dialog-actions button {
     padding-inline: 8px;
+  }
+}
+@media (max-width: 500px) {
+  .appearance-options .preference input {
+    margin-left: auto;
+  }
+  #glow-hint {
+    order: 1;
+    flex-basis: 100%;
+    padding-left: 26px;
   }
 }
 </style>

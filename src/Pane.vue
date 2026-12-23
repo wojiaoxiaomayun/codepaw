@@ -240,6 +240,7 @@ function drop(event: DragEvent) {
       @diff="stream?.reviewCurrent()"
     >
       <template #before>
+        <span class="composer-glow" aria-hidden="true"><i /></span>
         <MessageQueue v-if="s.queue.length" :s="s" @edit="composer?.focus()" />
       </template>
       <SessionOptions

@@ -6,6 +6,7 @@ async (page) => {
     if (!ok) throw Error(why)
   }
   await page.setViewportSize({ width: 1376, height: 860 })
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
   await page.addInitScript(() => {
     if (!sessionStorage.seeded) {
       // Simulate a saved session preference from before accent colors were added.
@@ -64,6 +65,20 @@ async (page) => {
   const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('codepaw.sessionDefaults.v1')))
   const radio = (label) => dialog.getByRole('radio', { name: label, exact: true })
   const appearance = dialog.getByRole('tab', { name: '外观' })
+  const glow = dialog.getByRole('switch', { name: '输入框炫光' })
+  const checkGlow = async (enabled) => {
+    await page.locator('.session-launch textarea').focus()
+    const states = await page.locator('.session-launch .composer-glow').evaluate((el) =>
+      el
+        .getAnimations({ subtree: true })
+        .filter((a) => a.animationName === 'composer-orbit')
+        .map((a) => a.playState),
+    )
+    check(
+      enabled ? states.length === 2 && states.every((s) => s === 'running') : !states.length,
+      'expected composer glow ' + (enabled ? 'on' : 'off') + ', got ' + JSON.stringify(states),
+    )
+  }
   const session = dialog.getByRole('tab', { name: '模型与权限' })
   const openAppearance = async () => {
     await gear.click()
@@ -108,6 +123,7 @@ async (page) => {
   await page.locator('.access-panel:popover-open .choice-row').filter({ hasText: '项目编辑' }).click()
   await openAppearance()
   check(await radio('青柠').isChecked(), 'legacy radio')
+  check(await glow.isChecked(), 'old settings should enable composer glow')
   await expectIcons('lime-dark', 'lime-dark', 1)
   check(!(await page.evaluate(() => window.icons.shell[0][1])), 'startup should not create links')
   await verifyAll()
@@ -118,8 +134,10 @@ async (page) => {
   await dialog.getByText('保存后同步桌面图标').waitFor()
   await expectIcons('violet-dark', 'lime-dark', 2)
   await shot('dark')
+  await glow.uncheck()
   await dialog.getByText('取消').click()
   await dialog.waitFor({ state: 'detached' })
+  await checkGlow(true)
   check((await color()) === green, 'cancel must roll back')
   await expectIcons('lime-dark', 'lime-dark', 2)
   await openAppearance()
@@ -133,8 +151,11 @@ async (page) => {
   await openAppearance()
   await click('鸢紫')
   const purple = await color()
+  await glow.uncheck()
   await save()
   const stored = await saved()
+  check(stored.composerGlow === false, 'disabled glow not saved')
+  await checkGlow(false)
   await expectIcons('violet-dark', 'violet-dark', 3)
   check(
     stored.accent === 'violet' &&
@@ -150,6 +171,7 @@ async (page) => {
   await page.reload()
   await gear.waitFor()
   check((await color()) === purple, 'reload')
+  await checkGlow(false)
   await expectIcons('violet-dark', 'violet-dark', 1)
   await page.screenshot({ animations: 'disabled', path: 'build/accents-board.png' })
   await page.setViewportSize({ width: 820, height: 590 })
@@ -159,6 +181,7 @@ async (page) => {
   await expectIcons('violet-light', 'violet-light', 2)
   await openAppearance()
   check(await radio('鸢紫').isChecked(), 'light lost selection')
+  check(!(await glow.isChecked()), 'light mode lost glow setting')
   await verifyAll()
   await click('晴空')
   await session.click()
@@ -179,7 +202,12 @@ async (page) => {
   await openAppearance()
   await dialog.getByText('恢复默认').click()
   check(await radio('鸢紫').isChecked(), 'reset should restore violet')
+  check(await glow.isChecked(), 'reset should restore composer glow')
   await save()
+  await checkGlow(true)
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await checkGlow(false)
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
   check((await saved()).accent === 'violet', 'reset persistence')
   await expectIcons('violet-light', 'violet-light', 4)
   await page.evaluate(() =>
@@ -199,5 +227,5 @@ async (page) => {
   check(await radio('鸢紫').isChecked(), 'fresh install should use violet')
   await expectIcons('violet-light', 'violet-light', 1)
   check(errors.length === 0, errors.join(', '))
-  return '8 accents, window and desktop icons, create, preview, cancel, save, reload, light mode, session isolation, reset and legacy settings passed'
+  return '8 accents, composer glow, reduced motion, window and desktop icons, preview, cancel, save, reload, light mode, session isolation, reset and legacy settings passed'
 }

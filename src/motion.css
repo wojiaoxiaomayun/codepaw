@@ -1,3 +1,7 @@
+.composer-glow {
+  display: none;
+}
+
 /* Keep interactive targets and the terminal at their final layout size. */
 @media (prefers-reduced-motion: no-preference) {
   .app {
@@ -71,6 +75,62 @@
     animation: surface-in 230ms var(--ease-out);
   }
 
+  /* The inner mask keeps both moving lights on the rim. Only their glow spills out. */
+  .session-launch,
+  .pane > .composer {
+    position: relative;
+  }
+  .glow-enabled .composer-glow {
+    display: block;
+    position: absolute;
+    inset: -1px;
+    border-radius: inherit;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 320ms ease;
+    filter: drop-shadow(0 0 3px var(--accent)) drop-shadow(0 0 8px var(--accent));
+  }
+  :focus-within > .composer-glow {
+    opacity: 1;
+  }
+  .composer-glow i {
+    position: absolute;
+    inset: 0;
+    overflow: clip;
+    border-radius: inherit;
+    padding: 2px;
+    mask: linear-gradient(white 0 0) content-box, linear-gradient(white 0 0);
+    mask-composite: exclude;
+  }
+  .composer-glow i::before,
+  .composer-glow i::after {
+    content: '';
+    position: absolute;
+    width: min(540px, 85%);
+    height: min(280px, 170%);
+    background: radial-gradient(
+      ellipse closest-side,
+      color-mix(in srgb, var(--glint), var(--text) 36%),
+      var(--glint) 22%,
+      var(--accent) 54%,
+      transparent
+    );
+    offset-path: border-box;
+    offset-rotate: 0deg;
+    animation: composer-orbit 6s linear infinite paused;
+  }
+  .composer-glow i::before {
+    --glint: light-dark(#067aea, #48e6ff);
+    animation-delay: -0.75s;
+  }
+  .composer-glow i::after {
+    --glint: light-dark(#dc409a, #ff80d3);
+    animation-delay: -3.75s;
+  }
+  :focus-within > .composer-glow i::before,
+  :focus-within > .composer-glow i::after {
+    animation-play-state: running;
+  }
   .pane {
     animation: fade-in 210ms var(--ease-out);
   }
@@ -166,6 +226,11 @@
   }
 }
 
+@keyframes composer-orbit {
+  to {
+    offset-distance: 100%;
+  }
+}
 @keyframes surface-in {
   from {
     opacity: 0.45;

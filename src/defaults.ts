@@ -11,6 +11,7 @@ export const markdownThemes = { codepaw: 'CodePaw', github: 'GitHub', notion: 'N
 export type ProxyMode = 'auto' | 'direct' | 'manual'
 export type Preferences = SessionConfig & {
   accent: keyof typeof accents
+  composerGlow: boolean
   markdownTheme: keyof typeof markdownThemes
   proxyMode: ProxyMode
   proxyAddress: string
@@ -48,6 +49,7 @@ export function factoryDefaults(): Preferences {
     effort: '',
     access: 'workspace',
     accent: 'violet',
+    composerGlow: true,
     markdownTheme: 'codepaw',
     proxyMode: 'auto',
     proxyAddress: '',
@@ -74,6 +76,7 @@ function read(): Preferences {
         model: data.model,
         effort: data.effort,
         access: data.access,
+        composerGlow: data.composerGlow !== false,
         restoreSessions: data.restoreSessions !== false,
         notifications: data.notifications !== false,
         closeToTray: data.closeToTray !== false,

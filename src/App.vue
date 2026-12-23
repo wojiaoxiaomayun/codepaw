@@ -244,7 +244,7 @@ onUnmounted(() => window.removeEventListener('keydown', key))
 <template>
   <div
     class="app"
-    :class="{ light, collapsed }"
+    :class="{ light, collapsed, 'glow-enabled': settings?.composerGlow ?? savedSettings.composerGlow }"
     :data-markdown-theme="settings?.markdownTheme ?? savedSettings.markdownTheme"
     :style="{ '--accent': light ? accent.light : accent.dark }"
   >
@@ -469,6 +469,7 @@ onUnmounted(() => window.removeEventListener('keydown', key))
             <template v-else>开始<em class="underlined">新会话</em></template>
           </h1>
           <div class="session-launch">
+            <span class="composer-glow" aria-hidden="true"><i /></span>
             <ProjectPicker
               ref="introProject"
               class="intro-targets"
