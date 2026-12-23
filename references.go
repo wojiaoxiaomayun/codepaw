@@ -33,7 +33,7 @@ type referencePage struct {
 
 // Board appends these blocks after the actual prompt. Skip the entire suffix
 // so a file containing a closing marker cannot leak the remainder of the file.
-var attachmentStart = regexp.MustCompile(`(?m)^\[(?:文本附件|本地文件|引用会话) "(?:[^"\\\n]|\\.)*"\]\n`)
+var attachmentStart = regexp.MustCompile(`(?m)^\[(?:(?:文本附件|本地文件|引用会话) "(?:[^"\\\n]|\\.)*"|引用回复)\]\n`)
 
 func referencePrompt(text string) string {
 	text = strings.TrimSpace(strings.ReplaceAll(text, "\r\n", "\n"))

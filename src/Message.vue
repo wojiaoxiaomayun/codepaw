@@ -43,6 +43,7 @@ import {
   FileSymlink,
   ImageOff,
   MessageSquare,
+  MessageSquareQuote,
   Pencil,
 } from 'lucide-vue-next'
 import { openBrowser, type Item } from './board'
@@ -193,12 +194,13 @@ function markdownAction(event: MouseEvent | KeyboardEvent) {
         <details
           v-if="section.name"
           class="sent-file"
-          :class="{ 'sent-thread': section.thread, 'sent-paste': section.paste }"
+          :class="{ 'sent-thread': section.thread, 'sent-paste': section.paste, 'sent-quote': section.quote }"
           :open="open.has(i)"
           @toggle="toggle($event, i)"
         >
           <summary class="row">
-            <MessageSquare v-if="section.thread" class="accent" :size="14" />
+            <MessageSquareQuote v-if="section.quote" class="accent" :size="14" />
+            <MessageSquare v-else-if="section.thread" class="accent" :size="14" />
             <FileSymlink v-else-if="section.path" :size="14" />
             <FileCode2 v-else :size="14" />
             <span class="truncate" :title="section.path ? section.text : section.name"
@@ -271,6 +273,7 @@ function markdownAction(event: MouseEvent | KeyboardEvent) {
       ref="article"
       v-html="body.html"
       class="markdown"
+      :data-quotable="it.type === 'agentMessage' ? '' : undefined"
       :data-source-root="cwd"
       @mousedown.left="markdownAction"
       @click="markdownAction"
@@ -303,6 +306,12 @@ function markdownAction(event: MouseEvent | KeyboardEvent) {
 </template>
 
 <style scoped>
+.sent-quote pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: inherit;
+  border-left: 2px solid var(--accent);
+}
 .reply-documents {
   margin: 10px 0;
   padding-block: 3px;

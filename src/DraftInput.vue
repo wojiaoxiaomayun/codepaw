@@ -46,6 +46,7 @@ import { attach, preview, reading, type Draft, type FileSource } from './draft'
 import { chooseFiles, droppedFiles, pastedFiles } from './localFiles'
 import { longText } from './textPreview'
 import PasteEditor from './PasteEditor.vue'
+import ReplyQuotes from './ReplyQuotes.vue'
 import { foldPaste, outsidePastes } from './pastes'
 import { attachThread, threadChoices } from './threadReferences'
 import { fileToken, previewInputs, type InsertRange } from './fileRefs'
@@ -589,6 +590,7 @@ function keys(e: KeyboardEvent) {
   >
     <input type="file" ref="picker" hidden multiple @change="picked" />
     <slot name="before" />
+    <ReplyQuotes v-if="draft.quotes?.length" :quotes="draft.quotes" @done="focusInput" />
     <div v-if="draft.files.length" class="attachments row scroll">
       <div
         v-for="(file, i) in draft.files"

@@ -2,8 +2,7 @@ import { computed, markRaw, nextTick, reactive, ref, watch } from 'vue'
 import { isDocument, summarizeChanges, type EditSummary, type FileChange } from './turnChanges'
 import { isExecution, recordStep, settleStep } from './execution'
 import { makeTurnTime, type TurnTimes } from './turnTiming'
-import { emptyDraft, hasDraft, inputs, reading, restoreDraft, type Draft, type Content } from './draft'
-import { pastePreview } from './pastes'
+import { draftPreview, emptyDraft, hasDraft, inputs, reading, restoreDraft, type Draft, type Content } from './draft'
 import { savedDefaults, savedSettings, type Access, type SessionConfig } from './defaults'
 import { createQuota } from './quota'
 import { todoProjects } from './todos'
@@ -795,7 +794,7 @@ export async function send(s: Session, source?: string | Draft) {
   if (!s.cwd) return
   const answer = typeof source === 'string'
   if (!answer && s.prompts.length) return
-  const draft = answer ? { text: source, files: [] } : (source ?? s.draft)
+  const draft: Draft = answer ? { text: source, files: [] } : (source ?? s.draft)
   if (!connected.value || s.active || s.starting || s.loading || !hasDraft(draft) || reading(draft)) return
   if (draft.files.some((f) => f.kind === 'skill' && f.cwd && !same(f.cwd, s.cwd))) {
     toast('请移除其他项目的技能后重新选择')
@@ -819,8 +818,7 @@ export async function send(s: Session, source?: string | Draft) {
   freezeTurn(s)
   s.started = Date.now()
   s.status = 'idle'
-  if (!s.threadId)
-    s.title = (pastePreview(draft.text, draft.pastes).trim() || draft.files[0].name).replace(/\s+/g, ' ').slice(0, 64)
+  if (!s.threadId) s.title = draftPreview(draft).replace(/\s+/g, ' ').slice(0, 64)
   try {
     if (!s.loaded) {
       const res = await request<Start>(s.threadId ? 'thread/resume' : 'thread/start', {

@@ -2,7 +2,7 @@
 import { ref } from 'vue'
 import { ChevronRight, CornerUpLeft, LoaderCircle, Pause, Pencil, Play, X } from 'lucide-vue-next'
 import { connected, removeQueued, steer, steerBlock, type QueuedMessage, type Session } from './board'
-import { hasDraft, type Draft } from './draft'
+import { hasDraft, quoteLabel, type Draft } from './draft'
 import { shortLabel } from './textPreview'
 import { pastePreview } from './pastes'
 
@@ -10,7 +10,11 @@ const props = defineProps<{ s: Session }>()
 const emit = defineEmits<{ edit: [] }>()
 const open = ref(true)
 function summary(draft: Draft) {
-  return [shortLabel(pastePreview(draft.text, draft.pastes).trim()), ...draft.files.map((f) => f.name)]
+  return [
+    shortLabel(pastePreview(draft.text, draft.pastes).trim()),
+    ...(draft.quotes || []).map((quote) => '“' + shortLabel(quoteLabel(quote)) + '”'),
+    ...draft.files.map((f) => f.name),
+  ]
     .filter(Boolean)
     .join(' · ')
 }

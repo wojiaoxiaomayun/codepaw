@@ -58,6 +58,7 @@ Ctrl + N 新建，Ctrl + K 查历史，Ctrl + B 折叠侧栏。
 ## 消息操作
 
 - 可以复制自己发送的消息和模型的正式回复。正式回复中的代码块可单独复制。执行过程、计划、思考摘要和中间说明不显示复制按钮。
+- 选中回复里的文字或代码，点「添加到对话」，引用会放入该会话的草稿。可以连续添加多段。悬停或单击输入框上方的引用卡片，能查看原文、逐条写评论或移除引用。评论框里按 Enter 完成编辑，Shift + Enter 换行。发送消息时才会附上所选原文和评论。
 - 回复中的 HTTP 和 HTTPS 网址可以单击，用系统默认浏览器打开。支持带标题的 Markdown 链接、直接写出的网址和单独放在行内代码中的网址。悬停可查看目标地址，代码块中的示例保持原样。
 - 单次粘贴超过 1,000 个字符或 15 行时，输入框会在光标处插入折叠的文本块。可以粘贴多段，点文本块查看或修改原文，点「×」单独移除。手动输入不会触发。发送时按原顺序传递完整文字，照常占用模型上下文。对话中可分别展开每一段，缺少位置标记的历史记录仍按整条长消息折叠。
 - 正文超过 400 个字符或 8 行时，输入框显示行数和字符数，可点「展开编辑」。聊天和历史会话里的长消息默认最多预览 4 行，点「展开全文」可在气泡内滚动阅读。折叠仅影响显示，发送、复制和编辑仍使用完整正文，实际可发送的长度受模型上下文限制。
@@ -324,6 +325,9 @@ playwright-cli -s=cbqueue close
 playwright-cli -s=cbmessages open about:blank
 playwright-cli -s=cbmessages run-code --filename=tests/message-actions.js
 playwright-cli -s=cbmessages close
+playwright-cli -s=cbquotes open about:blank
+playwright-cli -s=cbquotes run-code --filename=tests/reply-quotes.js
+playwright-cli -s=cbquotes close
 playwright-cli -s=cbtimes open about:blank
 playwright-cli -s=cbtimes run-code --filename=tests/turn-times.js
 playwright-cli -s=cbtimes close

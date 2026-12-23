@@ -1,5 +1,5 @@
 import { reactive, ref } from 'vue'
-import { pasteElements, validPastes, type PasteRange, type TextElement } from './pastes'
+import { pasteElements, pastePreview, validPastes, type PasteRange, type TextElement } from './pastes'
 
 export type Attachment = {
   kind: 'image' | 'text' | 'path' | 'skill' | 'thread'
@@ -9,9 +9,11 @@ export type Attachment = {
   cwd?: string
   threadId?: string
 }
+export type ReplyQuote = { text: string; comment: string }
 export type Draft = {
   text: string
   files: Attachment[]
+  quotes?: ReplyQuote[]
   pendingFiles?: number
   pastes?: PasteRange[]
   mentions?: PasteRange[]
@@ -25,7 +27,14 @@ export type Content = {
   text_elements?: TextElement[]
 }
 export const emptyDraft = (): Draft => ({ text: '', files: [] })
-export const hasDraft = (d: Draft) => !!(d.text.trim() || d.files.length)
+export const hasDraft = (d: Draft) => !!(d.text.trim() || d.files.length || d.quotes?.length)
+export const quoteLabel = (quote: ReplyQuote) => quote.comment.trim() || quote.text.trim()
+export function draftPreview(draft: Draft) {
+  const first = draft.quotes?.[0]
+  return (
+    pastePreview(draft.text, draft.pastes).trim() || draft.files[0]?.name || (first ? quoteLabel(first) : '')
+  )
+}
 export const reading = (d: Draft) =>
   !!d.pendingFiles || d.files.some((f) => f.kind !== 'thread' && f.data === undefined)
 export const preview = ref('')
@@ -119,6 +128,15 @@ export function restoreDraft(draft: Draft, current: Draft) {
   }
   current.text = [draft.text, current.text].filter(Boolean).join('\n')
   current.files.unshift(...draft.files)
+  if (draft.quotes?.length) current.quotes = [...draft.quotes, ...(current.quotes || [])]
+}
+
+// Prefix every quoted line, including blank lines and literal attachment
+// markers. Only the user's own comment appears outside the blockquote.
+function quoteBlock({ text, comment }: ReplyQuote) {
+  const body = text.replace(/^/gm, '> ')
+  const note = comment.trim().replaceAll('\n', '\n  ')
+  return '[引用回复]\n' + body + (note ? '\n用户评论：' + note : '') + '\n[/引用回复]'
 }
 
 export function inputs(draft: Draft): Content[] {
@@ -134,7 +152,7 @@ export function inputs(draft: Draft): Content[] {
       return ['[引用会话 ' + JSON.stringify(f.name) + ']\n会话 ID：' + f.threadId + '\n[/引用会话]']
     return []
   })
-  const text = [prompt, ...snippets].filter(Boolean).join('\n\n')
+  const text = [prompt, ...(draft.quotes || []).map(quoteBlock), ...snippets].filter(Boolean).join('\n\n')
   if (text) {
     const part: Content = { type: 'text', text }
     if (ranges.length) part.text_elements = pasteElements(body, ranges, prompt.slice(0, -body.length))

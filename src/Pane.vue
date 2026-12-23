@@ -39,6 +39,7 @@ import {
   type Session,
 } from './board'
 import MessageStream from './MessageStream.vue'
+import ReplySelection from './ReplySelection.vue'
 import GitBranchPicker from './GitBranchPicker.vue'
 import ProjectPicker from './ProjectPicker.vue'
 import { formatTurnTime } from './turnTiming'
@@ -89,6 +90,12 @@ function guide() {
   if (!ready.value) return
   if (!blocked.value) stream.value?.toBottom()
   void steer(props.s)
+  composer.value?.focus()
+}
+function addQuote(text: string) {
+  const draft = props.s.draft
+  draft.quotes ??= []
+  draft.quotes.push({ text, comment: '' })
   composer.value?.focus()
 }
 function reopenQuestion() {
@@ -198,6 +205,7 @@ function lineClass(line: string) {
         ><span v-for="(line,i) in textDiff.split('\n')" :key="i" :class="lineClass(line)">{{line+'\n'}}</span></pre>
       </div>
     </div>
+    <ReplySelection @add="addQuote" />
     <Approval v-if="s.prompts.length" :p="s.prompts[0]" :key="s.prompts[0].id" :s="s" />
     <ProjectPicker
       v-if="!s.threadId"

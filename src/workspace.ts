@@ -35,10 +35,16 @@ async function storage(mode: IDBTransactionMode, action: (store: IDBObjectStore)
 function draft(d: Draft): Draft {
   return {
     text: d.text,
+    quotes: d.quotes?.map(({ text, comment }) => ({ text, comment })),
     pastes: d.pastes?.map(({ from, to }) => ({ from, to })),
     mentions: d.mentions?.map(({ from, to }) => ({ from, to })),
     files: d.files.filter((f) => f.kind === 'thread' || f.data !== undefined).map((f) => ({ ...f })),
   }
+}
+function draftLength(draft: Draft) {
+  let length = draft.text.length
+  for (const quote of draft.quotes || []) length += quote.text.length + quote.comment.length
+  return length
 }
 
 function snapshot(layout: Layout) {
@@ -82,7 +88,7 @@ async function save(data: Snapshot | undefined) {
       const drafts = [data.initial, ...data.panes.flatMap((p) => [p.draft, ...p.queue])]
       if (
         drafts.some((d) => d.files.some((f) => f.kind === 'image' || f.kind === 'text')) ||
-        drafts.reduce((n, d) => n + d.text.length, 0) > 250000
+        drafts.reduce((n, d) => n + draftLength(d), 0) > 250000
       ) {
         await storage('readwrite', (store) => store.put(data, key))
         if (id === revision) localStorage.setItem(key, 'db')

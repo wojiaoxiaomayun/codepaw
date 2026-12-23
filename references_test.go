@@ -11,6 +11,9 @@ import (
 )
 
 func TestReferenceText(t *testing.T) {
+	if got := referencePrompt("继续解释\n\n[引用回复]\n> 之前的内容\n用户评论：这里呢？\n[/引用回复]"); got != "继续解释" {
+		t.Fatal(got)
+	}
 	var page referencePage
 	err := json.Unmarshal([]byte(`{"data":[{"id":"second","items":[
  {"type":"userMessage","content":[{"type":"text","text":"# Files mentioned by the user:\r\nHIDDEN_PATH\r\n## My request:\r\n项目问题\n\n[文本附件 \"demo.txt\"]\nHIDDEN_FILE\n[/文本附件]\nHIDDEN_TAIL"},{"type":"image","url":"HIDDEN_URL"},{"type":"localImage","path":"HIDDEN_LOCAL"}]},

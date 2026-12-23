@@ -29,6 +29,11 @@ export async function messageDraft(item: Item, cwd: string) {
   const parts = userSections(item)
   const pasted = parts.some((p) => p.paste)
   for (const p of parts) {
+    if (p.quote) {
+      draft.quotes ??= []
+      draft.quotes.push(p.quote)
+      continue
+    }
     if (!p.name) {
       if (p.paste) {
         const from = draft.text.length
