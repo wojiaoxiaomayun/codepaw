@@ -75,6 +75,16 @@ func (p *portTracker) terminalExited(id string) {
 	}
 }
 
+// Each shortcut owns a dedicated job. A build tool may have launched
+// several processes below PowerShell (for example npm -> node -> vite).
+func (p *portTracker) stopCommand(id string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if g := p.terminals[id]; g != nil && g.job != 0 && g.jobErr == nil {
+		_ = windows.TerminateJobObject(g.job, 1)
+	}
+}
+
 func (p *portGroup) attach(server *os.Process) (err error) {
 	defer func() { p.jobErr = err }()
 	if p.known == nil {

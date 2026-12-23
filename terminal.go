@@ -56,11 +56,13 @@ type terminalPool struct {
 }
 
 type localTerminal struct {
-	console pty.Pty
-	process *os.Process
-	output  chan []byte
-	stop    chan struct{}
-	done    chan struct{}
+	console  pty.Pty
+	process  *os.Process
+	output   chan []byte
+	stop     chan struct{}
+	done     chan struct{}
+	command  bool
+	exitCode int // published by closing done
 }
 
 func validDimensions(cols, rows int) bool {
@@ -72,6 +74,10 @@ func (b *Board) TerminalStart(cwd string, cols, rows int) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	return b.startTerminal(path, path, cols, rows, nil)
+}
+
+func (b *Board) startTerminal(project, path string, cols, rows int, task *projectCommand) (string, error) {
 	if !validDimensions(cols, rows) {
 		return "", errors.New("无效的终端尺寸")
 	}
@@ -95,9 +101,17 @@ func (b *Board) TerminalStart(cwd string, cols, rows int) (string, error) {
 	}
 	// The directory is passed as a working directory, never as shell input.
 	// Let PowerShell load its normal profiles, including custom prompt modules.
-	cmd := console.Command(shell, "-NoLogo")
+	args := []string{"-NoLogo"}
+	env := codexEnv()
+	if task != nil {
+		args = append(args, "-Command", task.Command+"\nif (-not $?) { if ($LASTEXITCODE) { exit $LASTEXITCODE }; exit 1 }")
+		for key, value := range task.Env {
+			env = append(env, key+"="+value)
+		}
+	}
+	cmd := console.Command(shell, args...)
 	cmd.Dir = path
-	cmd.Env = codexEnv()
+	cmd.Env = env
 	if err = cmd.Start(); err != nil {
 		console.Close()
 		return "", fmt.Errorf("无法启动 PowerShell: %w", err)
@@ -105,10 +119,13 @@ func (b *Board) TerminalStart(cwd string, cols, rows int) (string, error) {
 	id := rand.Text()
 	// Register the shell before returning the tab ID, so the very first
 	// command is already covered, even if its launcher exits immediately.
-	if err := b.ports.attachTerminal(id, path, cmd.Process); err != nil {
+	if err := b.ports.attachTerminal(id, project, cmd.Process); err != nil {
 		log.Printf("无法跟踪终端作业中的端口: %v", err)
 	}
-	t := &localTerminal{console: console, process: cmd.Process, output: make(chan []byte, 8), stop: make(chan struct{}), done: make(chan struct{})}
+	t := &localTerminal{
+		console: console, process: cmd.Process, output: make(chan []byte, 8),
+		stop: make(chan struct{}), done: make(chan struct{}), command: task != nil, exitCode: -1,
+	}
 	if pool.tabs == nil {
 		pool.tabs = make(map[string]*localTerminal)
 	}
@@ -116,6 +133,9 @@ func (b *Board) TerminalStart(cwd string, cols, rows int) (string, error) {
 	go t.drain()
 	go func() {
 		_ = cmd.Wait()
+		if cmd.ProcessState != nil {
+			t.exitCode = cmd.ProcessState.ExitCode()
+		}
 		b.ports.terminalExited(id)
 		_ = console.Close()
 		close(t.done)
@@ -149,23 +169,34 @@ func (p *terminalPool) get(id string) *localTerminal {
 }
 
 func (b *Board) TerminalRead(ctx context.Context, id string) (string, error) {
+	chunk, err := b.readTerminal(ctx, id)
+	return chunk.Data, err
+}
+
+type terminalChunk struct {
+	Data     string `json:"data"`
+	ExitCode int    `json:"exitCode"`
+}
+
+func (b *Board) readTerminal(ctx context.Context, id string) (terminalChunk, error) {
 	t := b.terminals.get(id)
 	if t == nil {
-		return "", nil
+		return terminalChunk{ExitCode: -1}, nil
 	}
 	select {
 	case raw, ok := <-t.output:
 		if !ok {
 			b.TerminalClose(id)
-			return "", nil
+			<-t.done
+			return terminalChunk{ExitCode: t.exitCode}, nil
 		}
 		// A read can split a UTF-8 character. xterm decodes the original bytes.
-		return base64.StdEncoding.EncodeToString(raw), nil
+		return terminalChunk{Data: base64.StdEncoding.EncodeToString(raw)}, nil
 	case <-t.stop:
-		return "", nil
+		return terminalChunk{ExitCode: -1}, nil
 	case <-ctx.Done():
 		b.TerminalClose(id)
-		return "", ctx.Err()
+		return terminalChunk{}, ctx.Err()
 	}
 }
 
@@ -208,6 +239,9 @@ func (b *Board) TerminalClose(id string) {
 	pool.mu.Unlock()
 	if t != nil {
 		close(t.stop)
+		if t.command {
+			b.ports.stopCommand(id)
+		}
 		_ = t.process.Kill()
 		<-t.done
 	}

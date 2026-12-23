@@ -39,6 +39,7 @@ import {
   type Session,
 } from './board'
 import MessageStream from './MessageStream.vue'
+import CommandRail from './CommandRail.vue'
 import ReplySelection from './ReplySelection.vue'
 import GitBranchPicker from './GitBranchPicker.vue'
 import ProjectPicker from './ProjectPicker.vue'
@@ -102,6 +103,7 @@ function reopenQuestion() {
 }
 function drop(event: DragEvent) {
   dragging.value = false
+  if (event.dataTransfer?.types.includes('application/x-codepaw-command')) return
   const id = event.dataTransfer?.getData('application/x-board')
   if (id) swap(id, props.s.key)
   else composer.value?.addDrop(event)
@@ -188,6 +190,7 @@ function drop(event: DragEvent) {
           </button>
         </div>
       </MessageStream>
+      <CommandRail v-if="s.cwd" :key="s.cwd" :cwd="s.cwd" />
     </div>
     <ReplySelection @add="addQuote" />
     <Approval v-if="s.prompts.length" :p="s.prompts[0]" :key="s.prompts[0].id" :s="s" />

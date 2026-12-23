@@ -18,6 +18,7 @@ import {
   Settings2,
   SquareTerminal,
   Trash2,
+  Zap,
   X,
 } from 'lucide-vue-next'
 import {
@@ -47,6 +48,7 @@ import {
   type ProjectGroup,
 } from './groups'
 import { useContextMenu } from './contextMenu'
+import { manage } from './projectCommands'
 import GroupEditor from './GroupEditor.vue'
 import EditorIcon from './EditorIcon.vue'
 import { incomplete } from './todos'
@@ -192,6 +194,10 @@ function openFolder() {
 function openTerminal() {
   menu.value?.hidePopover()
   emit('terminal', menuProject.value, sessionMenu.value)
+}
+function commandSettings() {
+  menu.value?.hidePopover()
+  manage(menuProject.value)
 }
 function openProjectView(target: 'git' | 'todos') {
   menu.value?.hidePopover()
@@ -354,6 +360,7 @@ defineExpose({ reveal, edit, openSessionMenu })
         <div class="move-title truncate" :title="menuProject">{{ nameOf(menuProject) }}</div>
         <button @click="openFolder"><FolderOpen />在文件夹中打开</button>
         <button @click="openTerminal"><SquareTerminal />在终端中打开</button>
+        <button @click="commandSettings"><Zap />快捷指令管理</button>
         <hr />
         <button @click="openProjectView('git')"><GitBranch />打开 Git</button>
         <button @click="openProjectView('todos')"><ListTodo />打开 Todos</button>

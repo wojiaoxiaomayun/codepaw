@@ -1,14 +1,15 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, nextTick, ref } from 'vue'
+import { computed, defineAsyncComponent, nextTick, ref, watch } from 'vue'
 import { ChevronDown, ChevronUp, Copy, FolderOpen, Plus, RotateCw, Terminal, X } from 'lucide-vue-next'
 import { chooseFolder, nameOf, same } from './board'
 import ChoiceMenu from './ChoiceMenu.vue'
 import { useContextMenu } from './contextMenu'
 import { projectOptions } from './projectOptions'
 import TerminalAnalysis from './TerminalAnalysis.vue'
+import { stop, terminalRequest, type Run } from './projectCommands'
 const TerminalScreen = defineAsyncComponent(() => import('./TerminalScreen.vue'))
 defineProps<{ light: boolean }>()
-type Tab = { key: string; cwd: string; exited: boolean; target?: string }
+type Tab = { key: string; cwd: string; exited: boolean; target?: string; task?: Run }
 const tabs = ref<Tab[]>([])
 const active = ref('')
 const selected = computed(() => tabs.value.find((t) => t.key === active.value))
@@ -65,6 +66,22 @@ function open(path: string, target?: string) {
   tabs.value.push(tab)
   select(tab.key)
 }
+watch(terminalRequest, (request) => {
+  if (!request) return
+  terminalRequest.value = undefined
+  const { run } = request
+  if (!tabs.value.some((tab) => tab.key === run.key)) {
+    tabs.value.push({
+      key: run.key,
+      cwd: run.cwd,
+      task: run,
+      get exited() {
+        return !!run.ended
+      },
+    })
+  }
+  select(run.key)
+})
 async function pickProject() {
   if (projectOptions.value.length) return picker.value?.open()
   const picked = await chooseFolder()
@@ -96,6 +113,8 @@ function remove() {
   const key = actionTab.value?.key
   const i = tabs.value.findIndex((t) => t.key === key)
   if (i < 0) return
+  const task = tabs.value[i].task
+  if (task) void stop(task)
   tabs.value.splice(i, 1)
   actionTab.value = undefined
   if (key !== active.value) {
@@ -116,7 +135,8 @@ function restart(tab: Tab) {
   select(tab.key)
 }
 function caption(tab: Tab) {
-  const family = tabs.value.filter((t) => same(t.cwd, tab.cwd))
+  if (tab.task) return nameOf(tab.cwd) + ' · ' + tab.task.task.name
+  const family = tabs.value.filter((t) => !t.task && same(t.cwd, tab.cwd))
   const index = family.indexOf(tab)
   return nameOf(tab.cwd) + (index > 0 ? ' · ' + (index + 1) : '')
 }
@@ -188,7 +208,7 @@ defineExpose({ open, toggle })
       <div class="terminal-actions row ml">
         <span v-if="expanded && selected" class="shell-label">PowerShell</span>
         <button
-          v-if="expanded && selected?.exited"
+          v-if="expanded && selected?.exited && !selected.task"
           class="icon"
           title="重新启动终端"
           @click="restart(selected)"
@@ -237,6 +257,7 @@ defineExpose({ open, toggle })
       :active="expanded && tab.key === active"
       :light="light"
       :cwd="tab.cwd"
+      :task="tab.task"
       @menu="(event, output) => analysis?.open(event, output)"
       @exit="tab.exited = true"
     />

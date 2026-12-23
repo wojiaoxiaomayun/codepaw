@@ -59,6 +59,8 @@ import { restoreWorkspace } from './workspace'
 import Pane from './Pane.vue'
 import TaskCards from './TaskCards.vue'
 import TerminalPanel from './TerminalPanel.vue'
+import CommandManager from './CommandManager.vue'
+import { commandDialog } from './projectCommands'
 import WindowButtons from './WindowButtons.vue'
 import DraftInput from './DraftInput.vue'
 import FilePreview from './FilePreview.vue'
@@ -512,6 +514,7 @@ onUnmounted(() => window.removeEventListener('keydown', key))
       @close="settings = undefined"
     />
     <FilePreview :light="light" />
+    <CommandManager v-if="commandDialog" :request="commandDialog" />
     <dialog ref="lightbox" class="lightbox" @click="lightbox?.close()" @close="preview = ''">
       <img v-if="preview" :src="preview" alt="图片预览" />
       <button class="icon" title="关闭预览"><X /></button>

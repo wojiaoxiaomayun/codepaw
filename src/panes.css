@@ -180,6 +180,12 @@ main:has(.terminal-panel.expanded) .workspace {
   font-size: 14px;
   overflow-wrap: anywhere;
 }
+.body:has(> .command-rail) .flow {
+  padding-right: clamp(19px, calc(55px - max(0px, (100cqw - 890px) / 2)), 55px);
+}
+@container (max-height: 80px) {
+  .command-rail { display: none !important; }
+}
 .history-load {
   margin: 0 auto;
   height: 42px;
