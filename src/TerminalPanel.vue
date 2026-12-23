@@ -7,12 +7,13 @@ import { projectOptions } from './projectOptions'
 import TerminalAnalysis from './TerminalAnalysis.vue'
 const TerminalScreen = defineAsyncComponent(() => import('./TerminalScreen.vue'))
 const props = defineProps<{ cwd: string; light: boolean }>()
-type Tab = { key: string; cwd: string; exited: boolean; hasSelection: boolean; target?: string }
+type Tab = { key: string; cwd: string; exited: boolean; target?: string }
 const tabs = ref<Tab[]>([])
 const active = ref('')
 const selected = computed(() => tabs.value.find((t) => t.key === active.value))
 const expanded = ref(false)
 const picker = ref<InstanceType<typeof ChoiceMenu>>()
+const analysis = ref<InstanceType<typeof TerminalAnalysis>>()
 const confirm = ref<HTMLDialogElement>()
 const panel = ref<HTMLElement>()
 const screens = new Map<string, InstanceType<typeof TerminalScreen>>()
@@ -57,7 +58,7 @@ function select(key: string) {
 }
 function open(path: string, target?: string) {
   if (!path) return
-  const tab = { key: crypto.randomUUID(), cwd: path, exited: false, hasSelection: false, target }
+  const tab = { key: crypto.randomUUID(), cwd: path, exited: false, target }
   tabs.value.push(tab)
   select(tab.key)
 }
@@ -93,7 +94,6 @@ function restart(tab: Tab) {
   screens.delete(tab.key)
   tab.key = crypto.randomUUID()
   tab.exited = false
-  tab.hasSelection = false
   select(tab.key)
 }
 function caption(tab: Tab) {
@@ -153,15 +153,6 @@ defineExpose({ open, toggle })
         nameOf(selected.cwd)
       }}</span>
       <div class="terminal-actions row ml">
-        <TerminalAnalysis
-          v-if="expanded && selected"
-          :key="selected.key"
-          v-model:target="selected.target"
-          :cwd="selected.cwd"
-          :has-selection="selected.hasSelection"
-          :read="() => screens.get(active)?.excerpt()"
-          @sent="screens.get(active)?.clearSelection()"
-        />
         <span v-if="expanded && selected" class="shell-label">PowerShell</span>
         <button class="icon" title="新建终端" @click="add(selected?.cwd || cwd)"><Plus /></button>
         <ChoiceMenu
@@ -216,8 +207,16 @@ defineExpose({ open, toggle })
       :active="expanded && tab.key === active"
       :light="light"
       :cwd="tab.cwd"
-      @selection="tab.hasSelection = $event"
+      @menu="(event, output) => analysis?.open(event, output)"
       @exit="tab.exited = true"
+    />
+    <TerminalAnalysis
+      v-if="expanded && selected"
+      :key="selected.key"
+      ref="analysis"
+      v-model:target="selected.target"
+      :cwd="selected.cwd"
+      @sent="screens.get(active)?.clearSelection()"
     />
     <dialog class="terminal-confirm modal" ref="confirm" aria-label="关闭终端">
       <h3>关闭当前终端？</h3>

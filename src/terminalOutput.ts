@@ -1,39 +1,29 @@
-import type { IMarker, Terminal } from '@xterm/xterm'
+import type { Terminal } from '@xterm/xterm'
 import type { Draft } from './draft'
 import { foldPaste } from './pastes'
 
-export type TerminalExcerpt = { text: string; selected: boolean; clipped: boolean }
+export type TerminalExcerpt = { text: string; selected: boolean }
 
-// Read the rendered buffer, not the PTY stream. Colours, cursor movements,
-// overwritten progress messages and invisible hyperlink targets stay out.
-export function terminalExcerpt(term: Terminal, command?: IMarker): TerminalExcerpt {
-  if (term.hasSelection()) {
-    return { text: term.getSelection().replaceAll('\r\n', '\n'), selected: true, clipped: false }
-  }
+// Snapshot the rendered buffer on right-click. Joining soft wraps keeps long
+// lines intact, without sending ANSI codes or hidden hyperlink destinations.
+export function terminalExcerpt(term: Terminal): TerminalExcerpt {
+  if (term.hasSelection()) return { text: term.getSelection(), selected: true }
+
   const buffer = term.buffer.active
-  const start = buffer.type === 'normal' && command && !command.isDisposed ? command.line : 0
-  let clipped = buffer.type === 'normal' && !!command?.isDisposed
-  let text = ''
-  let wrapped = false
-  let lines = 0
-  for (let i = buffer.baseY + buffer.cursorY; i >= start; i--) {
+  const parts: string[] = []
+  for (let i = 0; i < buffer.length; i++) {
     const line = buffer.getLine(i)
     if (!line) break
-    const part = line.translateToString(!wrapped)
-    if (!text && (!part.trim() || /^(?:PS(?: [^>]*)?>|终端已退出)\s*$/.test(part))) continue
-    if ((!wrapped && lines >= 100) || text.length >= 12000) {
-      clipped = true
-      break
-    }
-    if (!wrapped) lines++
-    text = part + (text && !wrapped ? '\n' : '') + text
-    wrapped = line.isWrapped
+    const wraps = buffer.getLine(i + 1)?.isWrapped
+    parts.push(line.translateToString(!wraps))
+    if (!wraps) parts.push('\n')
   }
-  if (text.length > 12000) {
-    clipped = true
-    text = text.slice(-12000).replace(/^[\uDC00-\uDFFF]/, '')
-  }
-  return { text, selected: false, clipped }
+  const text = parts
+    .join('')
+    .trimEnd()
+    .replace(/(?:^|\n)(?:PS(?: [^>\n]*)?>|终端已退出)$/, '')
+    .trimEnd()
+  return { text, selected: false }
 }
 
 export function terminalDraft(output: string): Draft {

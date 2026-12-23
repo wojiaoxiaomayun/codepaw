@@ -1,15 +1,15 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { call } from 'mygo-runtime'
-import { Terminal, type IMarker, type ITheme } from '@xterm/xterm'
-import { terminalExcerpt } from './terminalOutput'
+import { Terminal, type ITheme } from '@xterm/xterm'
+import { terminalExcerpt, type TerminalExcerpt } from './terminalOutput'
 import { FitAddon } from '@xterm/addon-fit'
 import { WebLinksAddon } from '@xterm/addon-web-links'
 import '@xterm/xterm/css/xterm.css'
 import { message, toast } from './board'
 
 const props = defineProps<{ cwd: string; active: boolean; light: boolean }>()
-const emit = defineEmits<{ exit: []; selection: [selected: boolean] }>()
+const emit = defineEmits<{ exit: []; menu: [event: MouseEvent, output: TerminalExcerpt] }>()
 const screen = ref<HTMLDivElement>()
 const starting = ref(true)
 type TerminalStyle = { font?: string; size?: number; cursor?: string; light?: ITheme; dark?: ITheme }
@@ -20,7 +20,9 @@ const colors = computed(() => ({
 }))
 const fit = new FitAddon()
 let term: Terminal | undefined
-let command: IMarker | undefined
+function contextMenu(event: MouseEvent) {
+  if (props.active && term) emit('menu', event, terminalExcerpt(term))
+}
 const linkHint = ref('')
 // Plain URLs and named OSC 8 hyperlinks must both open outside the desktop WebView.
 const links = {
@@ -161,18 +163,7 @@ onMounted(async () => {
   x.loadAddon(new WebLinksAddon(links.activate, links))
   x.open(screen.value!)
   fit.fit()
-  x.onSelectionChange(() => emit('selection', x.hasSelection()))
-  x.onData((data) => {
-    if (data === '\r' && x.buffer.active.type === 'normal') {
-      command?.dispose()
-      const buffer = x.buffer.active
-      const cursor = buffer.baseY + buffer.cursorY
-      let start = cursor
-      while (start > 0 && buffer.getLine(start)?.isWrapped) start--
-      command = x.registerMarker(start - cursor)
-    }
-    send(data)
-  })
+  x.onData(send)
   x.attachCustomKeyEventHandler((event) => {
     if (event.ctrlKey && event.code === 'Backquote') return false
     if (event.ctrlKey && event.key.toLowerCase() === 'c' && x.hasSelection()) {
@@ -216,11 +207,8 @@ onBeforeUnmount(() => {
 })
 defineExpose({
   focus: () => term?.focus(),
-  excerpt: () => term && terminalExcerpt(term, command),
   clearSelection: () => term?.clearSelection(),
   clear: () => {
-    command?.dispose()
-    command = undefined
     term?.clearSelection()
     term?.clear()
     term?.focus()
@@ -232,6 +220,7 @@ defineExpose({
     class="terminal-screen"
     :style="{ backgroundColor: colors.background, color: colors.foreground }"
     :aria-label="'PowerShell · ' + cwd"
+    @contextmenu.capture.prevent.stop="contextMenu"
     @mousedown.self="term?.focus()"
   >
     <div ref="screen" class="console-host" :title="linkHint || undefined"></div>

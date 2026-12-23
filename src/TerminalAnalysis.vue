@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, ref } from 'vue'
-import { MessageSquare, MessageSquarePlus, Sparkles, SquarePen, X } from 'lucide-vue-next'
+import { Check, ChevronRight, Copy, MessageSquare, MessageSquarePlus, Sparkles, X } from 'lucide-vue-next'
 import {
   connected,
   enqueue,
@@ -15,18 +15,24 @@ import {
   view,
   visible,
 } from './board'
-import ChoiceMenu from './ChoiceMenu.vue'
+import { useContextMenu } from './contextMenu'
+import { copy } from './messageActions'
+import { textStats } from './textPreview'
+import ChoiceMenu, { type Choice } from './ChoiceMenu.vue'
 import { terminalDraft, type TerminalExcerpt } from './terminalOutput'
 
-const props = defineProps<{ cwd: string; hasSelection: boolean; read: () => TerminalExcerpt | undefined }>()
+const props = defineProps<{ cwd: string }>()
 const emit = defineEmits<{ sent: [] }>()
 const target = defineModel<string>('target')
 const dialog = ref<HTMLDialogElement>()
-const preview = ref<TerminalExcerpt>()
+const { menu, submenu, trigger, position, showSubmenu, closeSubmenu, leaveSubmenu, keys } = useContextMenu()
+const snapshot = ref<TerminalExcerpt>()
+const preview = ref<string>()
+const stats = computed(() => textStats(preview.value || '').label)
 const destination = ref('')
 const query = ref('')
 const matches = computed(() => previewSessions.value.filter((s) => same(s.cwd, props.cwd)))
-const options = computed(() => {
+const options = computed<Choice[]>(() => {
   const search = query.value.trim().toLowerCase()
   return [
     { value: '', label: '新建会话', icon: MessageSquarePlus },
@@ -38,15 +44,12 @@ const options = computed(() => {
     })),
   ].filter((opt) => opt.label.toLowerCase().includes(search))
 })
-// A tab opened from a conversation stays bound to it even when focus moves.
-// Never silently redirect a selection if that conversation disappears.
+// Mark the tab's previous destination, but always require a menu choice.
 const preferred = computed(() => {
   if (target.value) return matches.value.find((s) => s.key === target.value)
   const current = view.value === 'all' ? visible.value.filter((s) => same(s.cwd, props.cwd)) : []
   if (current.length === 1) return current[0]
 })
-const ambiguous = computed(() => !preferred.value && (!!target.value || matches.value.length > 0))
-const caption = computed(() => preferred.value?.title || (ambiguous.value ? '选择会话' : '新建会话'))
 const chosen = computed(() => matches.value.find((s) => s.key === destination.value))
 const missing = computed(() => !!destination.value && !chosen.value)
 const queued = computed(() => {
@@ -62,47 +65,96 @@ function deliver(text: string) {
   // Reuse normal queue dispatch, including retry on failure and approval waits.
   // The user's draft and its attachments belong to a different message.
   enqueue(s, terminalDraft(text))
-  dialog.value?.close()
+  if (dialog.value?.open) dialog.value.close()
   emit('sent')
   if (view.value !== 'all' || !visible.value.includes(s)) openTask(s)
   toast((s.queuePaused ? '已加入暂停的队列' : waiting ? '已排队分析' : '已提交分析') + ' · ' + nameOf(s.cwd))
 }
 
-async function analyze(review = false) {
-  const excerpt = props.read()
-  if (!excerpt?.text.trim()) return toast('暂无可分析的输出，请先运行命令或选中报错内容')
-  destination.value = preferred.value?.key || ''
-  if (!review && excerpt.selected && !ambiguous.value && connected.value) {
-    deliver(excerpt.text)
+async function open(event: MouseEvent, output: TerminalExcerpt) {
+  closeSubmenu()
+  query.value = ''
+  snapshot.value = output
+  await nextTick()
+  position(event.clientX, event.clientY)
+}
+
+function copySelection() {
+  const output = snapshot.value
+  if (!output?.selected) return
+  menu.value?.hidePopover()
+  void copy(output.text, '终端内容')
+}
+
+async function analyze(key: string) {
+  const output = snapshot.value
+  menu.value?.hidePopover()
+  if (!output?.text.trim()) return toast('暂无可分析的输出，请先运行命令或选中报错内容')
+  destination.value = key
+  if (output.selected) {
+    if (!connected.value) return toast('请先连接 Codex')
+    deliver(output.text.replaceAll('\r\n', '\n'))
     return
   }
-  preview.value = excerpt
-  query.value = ''
+  preview.value = output.text
   await nextTick()
   dialog.value?.showModal()
 }
+
+defineExpose({ open })
 </script>
 
 <template>
-  <div class="terminal-ai row">
-    <button
-      class="analyze"
-      :title="hasSelection ? '发送选中的终端输出给 AI · ' + caption : '预览最近的终端输出并发送给 AI'"
-      @mousedown.prevent
-      @click="analyze()"
-    >
-      <Sparkles :size="14" />{{ hasSelection ? '发送给 AI' : 'AI 分析' }}
+  <div
+    ref="menu"
+    class="terminal-menu context-menu menu-list"
+    popover="auto"
+    role="menu"
+    aria-label="终端操作"
+    @keydown.ctrl.c.prevent="copySelection"
+    @keydown.stop="keys"
+    @toggle.self="!menu?.matches(':popover-open') && (snapshot = undefined)"
+  >
+    <button role="menuitem" aria-label="复制" :disabled="!snapshot?.selected" @click="copySelection">
+      <Copy />复制<kbd class="ml">Ctrl + C</kbd>
     </button>
-    <button
-      class="destination"
-      title="预览输出并选择会话"
-      aria-label="预览输出并选择会话"
-      aria-haspopup="dialog"
-      @mousedown.prevent
-      @click="analyze(true)"
-    >
-      <span class="truncate">{{ caption }}</span><SquarePen :size="13" />
-    </button>
+    <div class="menu-branch" @mouseenter="showSubmenu()" @mouseleave="leaveSubmenu">
+      <button
+        ref="trigger"
+        role="menuitem"
+        aria-haspopup="menu"
+        popovertarget="terminal-sessions"
+        @click.prevent="showSubmenu(true)"
+        @keydown.right.prevent="showSubmenu(true)"
+      >
+        <Sparkles class="accent" />AI 分析<ChevronRight class="ml" />
+      </button>
+      <div
+        id="terminal-sessions"
+        ref="submenu"
+        class="terminal-sessions context-menu menu-list scroll"
+        popover="auto"
+        role="menu"
+        aria-label="接收会话"
+      >
+        <div class="menu-title truncate" :title="cwd">
+          {{ snapshot?.selected ? '发送选中内容' : '预览全部输出' }} · {{ nameOf(cwd) }}
+        </div>
+        <button
+          v-for="opt in options"
+          :key="opt.value"
+          role="menuitem"
+          :title="opt.label"
+          :aria-label="opt.label"
+          @click="analyze(opt.value)"
+        >
+          <component :is="opt.icon" />
+          <span class="truncate">{{ opt.label }}</span>
+          <Check v-if="opt.value === preferred?.key" class="accent" />
+          <span v-if="opt.tag" class="ml status">{{ opt.tag }}</span>
+        </button>
+      </div>
+    </div>
   </div>
   <dialog
     class="terminal-analysis modal"
@@ -111,10 +163,10 @@ async function analyze(review = false) {
     @close="preview = undefined"
     @keydown.stop
   >
-    <template v-if="preview">
+    <template v-if="preview !== undefined">
       <header class="row">
         <Sparkles :size="17" class="accent" />
-        <h3>分析终端输出</h3>
+        <h3>确认发送终端输出</h3>
         <button class="icon ml" title="关闭预览" @click="dialog?.close()"><X /></button>
       </header>
       <div class="row scope">
@@ -131,16 +183,15 @@ async function analyze(review = false) {
           @dismiss="query = ''"
         />
       </div>
-      <label for="terminal-log"
-        >{{ preview.selected ? '选中的内容' : '最近的终端输出' }}
-        <span v-if="preview.clipped"> · 仅保留末尾部分</span>
+      <label for="terminal-log" class="row">
+        全部终端输出<span class="ml status">{{ stats }}</span>
       </label>
       <textarea
         id="terminal-log"
-        v-model="preview.text"
+        v-model="preview"
         autofocus
         spellcheck="false"
-        @keydown.ctrl.enter.prevent="deliver(preview.text)"
+        @keydown.ctrl.enter.prevent="deliver(preview)"
       />
       <p>请在发送前移除密码、密钥等敏感信息。AI 将分析原因并给出解决步骤。</p>
       <div class="row">
@@ -150,8 +201,8 @@ async function analyze(review = false) {
         <button class="secondary ml" @click="dialog?.close()">取消</button>
         <button
           class="primary"
-          :disabled="!connected || missing || !preview.text.trim()"
-          @click="deliver(preview.text)"
+          :disabled="!connected || missing || !preview.trim()"
+          @click="deliver(preview)"
         >
           {{ queued ? '排队分析' : '发送给 AI' }}
         </button>
@@ -161,27 +212,25 @@ async function analyze(review = false) {
 </template>
 
 <style scoped>
-.terminal-ai {
-  margin-right: 9px;
-  gap: 0;
-  border: 1px solid var(--edge);
-  border-radius: 7px;
-  overflow: hidden;
+.terminal-menu {
+  width: 174px;
+}
+.terminal-sessions {
+  width: min(270px, 48vw);
+}
+.menu-title,
+.status {
   font-size: 12px;
-}
-.terminal-ai button {
-  height: 24px;
-  padding: 0 7px;
-  gap: 5px;
-  border-radius: 0;
-}
-.analyze {
-  color: var(--accent);
-}
-.destination {
-  max-width: 125px;
   color: var(--muted);
-  border-left: 1px solid var(--edge);
+}
+.status {
+  flex: none;
+}
+.menu-title {
+  padding: 6px 10px 8px;
+}
+.terminal-sessions button:first-of-type {
+  color: var(--accent);
 }
 .terminal-analysis {
   width: min(640px, 94vw);
@@ -214,18 +263,5 @@ async function analyze(review = false) {
   margin: 10px 0 16px;
   color: var(--muted);
   line-height: 1.6;
-}
-@media (max-width: 940px) {
-  .destination {
-    max-width: 80px;
-  }
-  .terminal-ai {
-    margin-right: 3px;
-  }
-}
-@media (max-width: 650px) {
-  .destination span {
-    display: none;
-  }
 }
 </style>

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref } from 'vue'
+import { computed, nextTick, ref } from 'vue'
 import {
   ArrowDown,
   ArrowUp,
@@ -46,23 +46,27 @@ import {
   ungrouped,
   type ProjectGroup,
 } from './groups'
+import { useContextMenu } from './contextMenu'
 import GroupEditor from './GroupEditor.vue'
 import EditorIcon from './EditorIcon.vue'
 import { incomplete } from './todos'
 import { openInEditor, savedEditors, type ProjectEditor } from './editors'
 
-const emit = defineEmits<{ create: [path: string]; terminal: [path: string, session?: string]; editors: [] }>()
+const emit = defineEmits<{
+  create: [path: string]
+  terminal: [path: string, session?: string]
+  editors: []
+}>()
 const editor = ref<InstanceType<typeof GroupEditor>>()
 const query = ref('')
 const filter = computed(() => normalize(query.value.trim()))
-const moveButton = ref<HTMLButtonElement>()
-const groupMenu = ref<HTMLDivElement>()
+const { menu, submenu, trigger, position, showSubmenu, closeSubmenu, leaveSubmenu, menuScrolled, keys } =
+  useContextMenu()
 const projectList = ref<HTMLDivElement>()
 const sessionMenu = ref<string>()
 const dragging = ref(''),
   over = ref('')
-const menu = ref<HTMLDivElement>(),
-  menuProject = ref(''),
+const menuProject = ref(''),
   menuGroup = ref<ProjectGroup>()
 const currentGroup = computed(() => owners.value.get(normalize(menuProject.value))?.id || ungrouped)
 const grouped = computed(() => projectGroups.value.length > 0)
@@ -159,12 +163,8 @@ function openSessionMenu(e: MouseEvent, path: string, session: string) {
 let menuTrigger: HTMLElement | undefined
 // Scroll events from revealing the trigger can arrive after its menu opens.
 let projectScroll = 0
-let menuScroll = 0
 function listScrolled() {
   if (!sessionMenu.value && projectList.value?.scrollTop !== projectScroll) menu.value?.hidePopover()
-}
-function menuScrolled() {
-  if (menu.value?.scrollTop !== menuScroll) closeGroups()
 }
 async function actions(e: MouseEvent, group?: ProjectGroup, path = '', session?: string) {
   if (!menu.value) return
@@ -181,58 +181,10 @@ async function actions(e: MouseEvent, group?: ProjectGroup, path = '', session?:
   menuGroup.value = group
   menuProject.value = path
   sessionMenu.value = session
-  closeGroups()
+  closeSubmenu()
   await nextTick()
   position(x, y, session ? box : undefined)
 }
-function position(x: number, y: number, anchor?: DOMRect) {
-  const el = menu.value
-  if (!el) return
-  el.showPopover()
-  const left = anchor ? anchor.right - el.offsetWidth : x + 5
-  const top = anchor
-    ? anchor.bottom + 6 + el.offsetHeight <= innerHeight - 8
-      ? anchor.bottom + 6
-      : anchor.top - el.offsetHeight - 6
-    : y - 4
-  place(el, left, top)
-  el.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus({ preventScroll: true })
-}
-function place(el: HTMLElement, left: number, top: number) {
-  el.style.left = Math.max(8, Math.min(innerWidth - el.offsetWidth - 8, left)) + 'px'
-  el.style.top = Math.max(8, Math.min(innerHeight - el.offsetHeight - 8, top)) + 'px'
-  el.scrollTop = 0
-}
-let leaveTimer: number | undefined
-function showGroups(focus = false) {
-  clearTimeout(leaveTimer)
-  const panel = groupMenu.value
-  const parent = menu.value
-  const button = moveButton.value
-  if (!panel || !button || !parent?.matches(':popover-open')) return
-  if (!panel.matches(':popover-open')) {
-    menuScroll = parent.scrollTop
-    panel.showPopover()
-    const box = parent.getBoundingClientRect()
-    const right = box.right + 4
-    const left = right + panel.offsetWidth <= innerWidth - 8 ? right : box.left - panel.offsetWidth - 4
-    place(panel, left, button.getBoundingClientRect().top - 6)
-  }
-  if (focus) panel.querySelector('button')?.focus()
-}
-function closeGroups(restoreFocus = false) {
-  clearTimeout(leaveTimer)
-  const panel = groupMenu.value
-  if (!panel?.matches(':popover-open')) return
-  const focused = panel.contains(document.activeElement)
-  panel.hidePopover()
-  if (restoreFocus || focused) moveButton.value?.focus({ preventScroll: true })
-}
-function leaveGroups() {
-  // Allow the pointer to cross the gap between the two menus.
-  leaveTimer = window.setTimeout(closeGroups, 220)
-}
-onBeforeUnmount(() => clearTimeout(leaveTimer))
 function openFolder() {
   menu.value?.hidePopover()
   void openProjectFolder(menuProject.value)
@@ -252,23 +204,6 @@ function launchEditor(app: ProjectEditor) {
 function configureEditors() {
   menu.value?.hidePopover()
   emit('editors')
-}
-function keys(e: KeyboardEvent) {
-  const groupsOpen = groupMenu.value?.matches(':popover-open')
-  if (groupsOpen && ['ArrowLeft', 'Escape'].includes(e.key)) {
-    e.preventDefault()
-    closeGroups(true)
-    return
-  }
-  const panel = groupsOpen ? groupMenu.value : menu.value
-  if (!panel || !['ArrowDown', 'ArrowUp'].includes(e.key)) return
-  e.preventDefault()
-  const choices = Array.from(panel.querySelectorAll<HTMLButtonElement>('button:not(:disabled)')).filter(
-    (button) => button.closest('[popover]') === panel,
-  )
-  const index = choices.indexOf(document.activeElement as HTMLButtonElement)
-  const next = e.key === 'ArrowDown' ? index + 1 : index <= 0 ? choices.length - 1 : index - 1
-  choices[next % choices.length]?.focus()
 }
 defineExpose({ reveal, edit, openSessionMenu })
 </script>
@@ -399,7 +334,7 @@ defineExpose({ reveal, edit, openSessionMenu })
     <div
       id="project-menu"
       ref="menu"
-      class="project-menu menu-list scroll"
+      class="project-menu context-menu menu-list scroll"
       popover="auto"
       @keydown.stop="keys"
       @scroll="menuScrolled"
@@ -428,20 +363,20 @@ defineExpose({ reveal, edit, openSessionMenu })
         </button>
         <button @click="configureEditors"><Settings2 />配置编辑器…</button>
         <hr v-if="!sessionMenu" />
-        <div v-if="!sessionMenu" class="move-branch" @mouseenter="showGroups()" @mouseleave="leaveGroups">
+        <div v-if="!sessionMenu" class="menu-branch" @mouseenter="showSubmenu()" @mouseleave="leaveSubmenu">
           <button
-            ref="moveButton"
+            ref="trigger"
             popovertarget="move-submenu"
             aria-haspopup="menu"
-            @click.prevent="showGroups(true)"
-            @keydown.right.prevent="showGroups(true)"
+            @click.prevent="showSubmenu(true)"
+            @keydown.right.prevent="showSubmenu(true)"
           >
             <Layers3 />移动到分组<ChevronRight class="ml" />
           </button>
           <div
             id="move-submenu"
-            ref="groupMenu"
-            class="move-submenu menu-list scroll"
+            ref="submenu"
+            class="move-submenu context-menu menu-list scroll"
             popover="auto"
             role="menu"
             aria-label="目标分组"
@@ -599,41 +534,6 @@ defineExpose({ reveal, edit, openSessionMenu })
   font-size: 12px;
   color: var(--dim);
   padding: 7px 10px;
-}
-.project-menu,
-.move-submenu {
-  inset: auto;
-  position: fixed;
-  margin: 0;
-  width: 218px;
-  max-height: min(350px, 80vh);
-  padding: 5px;
-  border-radius: 12px;
-  border: 1px solid var(--edge);
-  background: var(--surface);
-  color: var(--normal);
-  box-shadow: 0 12px 35px #0004;
-  font-size: 13px;
-}
-.move-branch:has(:popover-open) > button {
-  background: var(--hover);
-  color: var(--text);
-}
-.project-menu button {
-  width: 100%;
-  padding: 8px 10px;
-  justify-content: start;
-  gap: 10px;
-  outline-offset: -2px;
-}
-.project-menu svg {
-  width: 15px;
-  height: 15px;
-}
-.project-menu hr {
-  border: 0;
-  border-top: 1px solid var(--border);
-  margin: 4px;
 }
 .move-title {
   font-size: 12px;
