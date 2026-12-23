@@ -161,4 +161,7 @@ func TestProjectTerminal(t *testing.T) {
 	if b.TerminalWrite(id, "x") == nil {
 		t.Fatal("write to closed tab")
 	}
+	if _, err := b.TerminalClipboardText(id); err == nil {
+		t.Fatal("clipboard read for closed tab")
+	}
 }

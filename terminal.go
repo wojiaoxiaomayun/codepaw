@@ -162,6 +162,13 @@ func (b *Board) TerminalRead(ctx context.Context, id string) (string, error) {
 	}
 }
 
+func (b *Board) TerminalClipboardText(id string) (string, error) {
+	if b.terminals.get(id) == nil {
+		return "", errors.New("终端已退出")
+	}
+	return mygo.Clipboard.ReadText(), nil
+}
+
 func (b *Board) TerminalWrite(id, data string) error {
 	t := b.terminals.get(id)
 	if t == nil {

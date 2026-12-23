@@ -246,7 +246,9 @@ defineExpose({ open, toggle })
       ref="analysis"
       v-model:target="selected.target"
       :cwd="selected.cwd"
+      :exited="selected.exited"
       @sent="screens.get(active)?.clearSelection()"
+      @paste="screens.get(active)?.paste()"
       @clear="screens.get(active)?.clear()"
     />
     <div

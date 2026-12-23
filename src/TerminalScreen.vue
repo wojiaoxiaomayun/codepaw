@@ -21,7 +21,12 @@ const colors = computed(() => ({
 const fit = new FitAddon()
 let term: Terminal | undefined
 function contextMenu(event: MouseEvent) {
-  if (props.active && term) emit('menu', event, terminalExcerpt(term))
+  if (!props.active || !term) return
+  if (event.ctrlKey && event.button === 2) {
+    void paste()
+    return
+  }
+  emit('menu', event, terminalExcerpt(term))
 }
 const linkHint = ref('')
 // Plain URLs and named OSC 8 hyperlinks must both open outside the desktop WebView.
@@ -86,6 +91,23 @@ function refit() {
   })
 }
 const observer = new ResizeObserver(() => refit())
+async function paste() {
+  if (!props.active || !term) return
+  if (!id) return toast(starting.value ? '终端正在启动' : '终端已退出')
+  const current = id
+  let text: string
+  try {
+    text = await call<string>('Board.TerminalClipboardText', current)
+  } catch (e) {
+    if (props.active && current === id) toast('读取剪贴板失败 · ' + message(e))
+    return
+  }
+  if (!props.active || current !== id) return
+  if (!text) return toast('剪贴板中没有可粘贴的文本')
+  term.clearSelection()
+  term.focus()
+  term.paste(text)
+}
 function send(data: string) {
   const current = id
   if (!current) return
@@ -206,6 +228,7 @@ onBeforeUnmount(() => {
   term = undefined
 })
 defineExpose({
+  paste,
   focus: () => term?.focus(),
   clearSelection: () => term?.clearSelection(),
   clear: () => {

@@ -53,6 +53,7 @@ async (page) => {
           }
           return new Promise((resolve) => (tab.read = resolve))
         }
+        if (method === 'Board.TerminalClipboardText') return window.copied
         if (method === 'Board.TerminalWrite') {
           const tab = outputs.get(a)
           window.keys.push(b)
@@ -150,6 +151,24 @@ async (page) => {
   await copy.click()
   check(await page.evaluate(() => window.copied === 'ERROR TS2345: invalid argument'), 'copied wrong text')
   check(!(await menu.isVisible()) && !(await read()).length, 'copy sent a message')
+  await screen.click({ button: 'right' })
+  await menu.getByRole('menuitem', { name: '粘贴' }).click()
+  await page.waitForFunction(() => window.keys.length > 0)
+  check(await page.evaluate(() => window.keys[0] === window.copied), 'paste changed copied text')
+  check(await screen.locator('textarea').evaluate((el) => document.activeElement === el), 'paste lost focus')
+  check(!(await menu.isVisible()), 'paste left menu open')
+  await page.evaluate(() => (window.copied = '中文\r\n  第二行 '))
+  await screen.click({ button: 'right', modifiers: ['Control'] })
+  await page.waitForFunction(() => window.keys.length > 1)
+  check(
+    await page.evaluate(() => window.keys.length === 2 && window.keys[1] === '中文\r  第二行 '),
+    'Ctrl+right click changed whitespace, duplicated text or appended Enter',
+  )
+  check(!(await menu.isVisible()) && !(await read()).length, 'Ctrl+right click opened menu or sent to AI')
+  await page.evaluate(() => (window.copied = ''))
+  await screen.click({ button: 'right', modifiers: ['Control'] })
+  await page.getByText('剪贴板中没有可粘贴的文本').waitFor()
+  check(await page.evaluate(() => window.keys.length === 2), 'empty clipboard wrote to terminal')
   await openMenu('TS2345')
   await session('前端构建').click()
   check(!(await modal.isVisible()), 'selection requested confirmation')
@@ -283,5 +302,5 @@ async (page) => {
   await page.keyboard.press('Escape')
   await page.keyboard.press('Escape')
   check(!errors.length, errors.join('\n'))
-  return 'Copy, direct selection, complete scrollback, preview, edit, cancel, queue, retry, sessions, tabs, narrow screen and keyboard passed'
+  return 'Copy, paste, Ctrl+right click, direct selection, complete scrollback, preview, edit, cancel, queue, retry, sessions, tabs, narrow screen and keyboard passed'
 }

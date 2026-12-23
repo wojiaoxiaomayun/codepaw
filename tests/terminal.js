@@ -67,6 +67,9 @@ async (page) => {
           outputs.get(id)?.read?.('')
           outputs.delete(id)
         }
+        if (method === 'Board.TerminalClipboardText') {
+          return new Promise((resolve) => (window.finishPaste = resolve))
+        }
         if (method === 'Board.TerminalWrite' && text === '\r') {
           outputs.get(id).read(bytes('\r\n\x1b[32m执行成功\x1b[0m\r\nPS> '))
         }
@@ -312,8 +315,19 @@ async (page) => {
   await screenMenu.getByRole('menuitem', { name: '清空终端显示' }).click()
   await screen.getByText(/执行成功/).waitFor({ state: 'hidden' })
   check((await calls('TerminalClose')).length === 3, 'clear stopped process')
+  const writes = (await calls('TerminalWrite')).length
+  await screen.click({ button: 'right', modifiers: ['Control'] })
+  check((await calls('TerminalClipboardText')).at(-1)[1] === ids[4], 'paste requested for wrong tab')
+  await tabs.last().click()
+  await page.evaluate(() => window.finishPaste('late clipboard text'))
   await page.evaluate((id) => window.exitTab(id), ids[5])
   await items.last().getByText('已退出').waitFor()
+  await screen.click({ button: 'right' })
+  check(await screenMenu.getByRole('menuitem', { name: '粘贴' }).isDisabled(), 'paste enabled after exit')
+  await page.keyboard.press('Escape')
+  await screen.click({ button: 'right', modifiers: ['Control'] })
+  check((await calls('TerminalClipboardText')).length === 1, 'read clipboard after exit')
+  check((await calls('TerminalWrite')).length === writes, 'paste after tab switch or exit')
   await items.last().locator('.tab-close').click()
   check(!(await confirm.isVisible()) && (await tabs.count()) === 2, 'exited tab needs confirmation')
   await panel.locator('.panel-toggle').click()

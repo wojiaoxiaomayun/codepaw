@@ -3,6 +3,7 @@ import { computed, nextTick, ref } from 'vue'
 import {
   Check,
   ChevronRight,
+  ClipboardPaste,
   Copy,
   Eraser,
   MessageSquare,
@@ -30,8 +31,8 @@ import { textStats } from './textPreview'
 import ChoiceMenu, { type Choice } from './ChoiceMenu.vue'
 import { terminalDraft, type TerminalExcerpt } from './terminalOutput'
 
-const props = defineProps<{ cwd: string }>()
-const emit = defineEmits<{ sent: []; clear: [] }>()
+const props = defineProps<{ cwd: string; exited: boolean }>()
+const emit = defineEmits<{ sent: []; paste: []; clear: [] }>()
 const target = defineModel<string>('target')
 const dialog = ref<HTMLDialogElement>()
 const { menu, submenu, trigger, position, showSubmenu, closeSubmenu, leaveSubmenu, keys } = useContextMenu()
@@ -95,6 +96,11 @@ function copySelection() {
   void copy(output.text, '终端内容')
 }
 
+function paste() {
+  menu.value?.hidePopover()
+  emit('paste')
+}
+
 function clearScreen() {
   menu.value?.hidePopover()
   emit('clear')
@@ -131,6 +137,9 @@ defineExpose({ open })
   >
     <button role="menuitem" aria-label="复制" :disabled="!snapshot?.selected" @click="copySelection">
       <Copy />复制<kbd class="ml">Ctrl + C</kbd>
+    </button>
+    <button role="menuitem" aria-label="粘贴" :disabled="exited" @click="paste">
+      <ClipboardPaste />粘贴<kbd class="ml">Ctrl + 右键</kbd>
     </button>
     <div class="menu-branch" @mouseenter="showSubmenu()" @mouseleave="leaveSubmenu">
       <button
