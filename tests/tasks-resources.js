@@ -59,8 +59,12 @@
         level: 'normal',
         source: 'scheduled',
         created: from,
-        files: [],
-        summary: '上期结果',
+        start: from,
+        end: from + 135000,
+        tokens: 344972,
+        output: 'outputs\\old',
+        files: [{ path: '上期结果.md', size: 2357 }],
+        summary: '上期结果的完整 Markdown 回复',
         result: { metrics: { count: 0 } },
       },
     ]
@@ -78,6 +82,9 @@
       async call(name, method, body, hash, text) {
         if (name === 'Board.TrayState') return true
         if (name === 'Board.SchedulePreview') return [until]
+        if (name === 'Board.PickTaskFolder') return {}
+        if (name === 'Board.SetTaskRoot') window.rootChanged = true
+        if (name === 'Board.TaskPreview') return body ? '文件预览内容' : '{"text":"本次输入"}'
         if (name === 'Board.TaskDocument') return structuredClone(window.doc)
         if (name === 'Board.SaveTask') {
           if (hash !== window.doc.hash) throw Error('wrong version')
@@ -189,44 +196,70 @@
   check(preview.includes('按项目归纳交付') && preview.includes('列出来源'), 'nested resource missing')
   check(!preview.includes('private-binding-id'), 'credential in preview')
   await page.locator('.tasks-nav').click()
+  await page.getByTitle('任务存储目录').click()
+  await button('更改目录').click()
+  check(!(await page.evaluate(() => window.rootChanged)), 'root changed on cancel')
+  await page.getByTitle('任务存储目录').click()
+  const title = page.locator('.task-card .title')
+  await title.hover()
+  await page.screenshot({ path: 'build/task-card-hover.png', animations: 'disabled' })
+  check(
+    await title.evaluate((el) => getComputedStyle(el).backgroundColor === 'rgba(0, 0, 0, 0)'),
+    'second background on task title hover',
+  )
   await button('立即执行').click()
-  await page.locator('.run-info').getByText('本期有提醒').waitFor()
+  const table = page.getByRole('table', { name: '执行记录' })
+  const rows = table.locator('.entry-row')
+  await rows.first().getByText('提醒').waitFor()
   async function checkHistory(compact) {
-    const rows = page.locator('.entry-row')
-    const first = await rows.first().boundingBox()
-    const other = await rows.nth(1).boundingBox()
-    const detail = await page.locator('.run-info').boundingBox()
-    const gap = compact ? other.x - first.x - first.width : other.y - first.y - first.height
-    check(gap >= 8, 'history entries touch')
+    check((await rows.count()) === 2, 'expected two executions')
     check(
-      compact ? detail.y >= first.y + first.height + 12 : detail.x >= first.x + first.width + 12,
-      'history panels overlap',
+      await page.locator('.history-table').evaluate((el) => el.scrollWidth <= el.clientWidth),
+      'history overflow',
     )
     check(
-      await page
-        .locator('.run-info')
+      await rows
+        .first()
         .evaluate(
           (el) =>
-            el.clientWidth >= el.scrollWidth &&
-            [...el.querySelectorAll('dt, dd, button, .run-text')].every(
+            el.clientHeight >= 56 &&
+            [...el.querySelectorAll('td,button')].every(
               (n) => parseFloat(getComputedStyle(n).fontSize) >= 14,
             ),
         ),
-      'run text too small or clipped',
+      'history too dense',
     )
     check(
-      (await page.locator('.task-body').getByText('本期有提醒').count()) === 1,
-      'summary repeated above history',
+      !/本期有提醒|上期结果的完整/.test(await page.locator('.task-body').innerText()),
+      'conversation text in history',
     )
-    check(await page.locator('.stats').getByText('12 秒').isVisible(), 'duration missing')
+    check(
+      (await table.getByText('12 秒').isVisible()) && (await table.getByText('2 分 15 秒').isVisible()),
+      'duration missing',
+    )
+    check((await table.getByText('344,972').isVisible()) !== compact, 'token column missing at desktop width')
+    check(await rows.last().getByRole('button', { name: '查看会话' }).isVisible(), 'conversation missing')
   }
   await checkHistory(false)
   await page.screenshot({ path: 'build/task-detail-layout.png', animations: 'disabled' })
-  await page.locator('.entry-row').last().hover()
-  await page.locator('.entry-row').last().focus()
+  await rows.last().hover()
+  await rows.last().locator('.run-toggle').focus()
   await page.keyboard.press('Enter')
-  await page.locator('.run-info').getByText('上期结果').waitFor()
-  await page.locator('.entry-row').first().click()
+  const details = table.locator('.run-info')
+  await details.getByText('count · 0').waitFor()
+  await details.getByText('上期结果.md').click()
+  await page.locator('dialog[open]').getByText('文件预览内容').waitFor()
+  await page.locator('dialog[open]').getByTitle('关闭预览').click()
+  await rows.first().click()
+  await details.getByText('会话范围').waitFor()
+  check(await details.getByText('count · 2').isVisible(), 'missing expanded metrics')
+  await button('输入快照').click()
+  await page
+    .locator('dialog[open] pre')
+    .getByText(/本次输入/)
+    .waitFor()
+  await page.locator('dialog[open]').getByTitle('关闭预览').click()
+  await rows.first().click()
   const { sent, read } = await page.evaluate(() => ({ sent: window.sent, read: window.readThreads }))
   check(read.join(',') === 'inside', 'history scope or self-exclusion failed')
   check(
@@ -267,7 +300,8 @@
   await page.keyboard.press('PageDown')
   await page.keyboard.press('ArrowLeft')
   await page.keyboard.press('Enter')
-  await page.locator('.run-info').getByText('上期结果').waitFor()
+  await rows.getByText('2026/12/21', { exact: false }).waitFor()
+  check((await rows.count()) === 1, 'date filter did not restrict rows')
   check((await date.innerText()).includes('2026-12-21'), 'keyboard date selection')
   await date.click()
   await button('清除日期').click()
@@ -294,6 +328,14 @@
   check(counts.join(',') === '2,0', 'missing metrics or zero treated as absent')
   await page.getByTitle('编辑任务').click()
   await page.getByLabel('任务说明').fill('我的编辑')
+  const path = page.locator('.task-directory .truncate')
+  const previous = await path.innerText()
+  await button('选择目录').click()
+  check(
+    (await path.innerText()) === previous && (await page.getByLabel('任务说明').inputValue()) === '我的编辑',
+    'cancel overwrote editor',
+  )
+  check(!(await page.locator('dialog[open] .footbar .lib-error').count()), 'cancel reported a picker failure')
   await page.evaluate(() => {
     window.doc = { text: '外部编辑', hash: '2' }
   })
@@ -312,7 +354,10 @@
   await page.waitForFunction(() => !!window.finishHistory)
   await button('停止').click()
   await page.evaluate(() => window.finishHistory())
-  await page.locator('.run-info').getByText('已中断', { exact: true }).waitFor()
+  await rows.first().getByText('已中断', { exact: true }).waitFor()
+  await rows.first().click()
+  await details.getByText('已停止准备，未发送给 Codex').waitFor()
+  check(await rows.first().getByRole('button', { name: '重试' }).isVisible(), 'retry missing')
   await page.screenshot({ path: 'build/task-interrupted.png', animations: 'disabled' })
   check(!(await page.evaluate(() => window.sent)), 'sent after cancellation')
   check(!errors.length, errors.join('\n'))

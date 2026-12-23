@@ -38,10 +38,17 @@
             return ['D:\\素材']
           case 'Board.TaskRoot':
             return 'C:\\Users\\Example\\AppData\\Local\\CodePaw\\Tasks'
+          case 'Board.PickTaskFolder':
+            return window.selection
           case 'Board.SchedulePreview':
             return [Date.now() + 3600000]
           case 'Board.SaveResource':
-            records.resources.push({ ...name, revision: '1' })
+            if (name.revision)
+              records.resources[records.resources.findIndex((r) => r.id === name.id)] = {
+                ...name,
+                revision: '2',
+              }
+            else records.resources.push({ ...name, revision: '1' })
             version++
             return
           case 'Board.SaveTask':
@@ -139,7 +146,24 @@
   await noNative()
   const form = await modal.innerText()
   check(!/ES |环境|服务器|类型模板|索引模式/.test(form), 'scenario preset on generic resource')
+  await page.screenshot({ path: 'build/resource-create.png', animations: 'disabled' })
   await modal.getByLabel('名称').fill('命名约定')
+  const tag = modal.getByLabel('标签', { exact: true })
+  await tag.fill('素材')
+  await tag.press('Enter')
+  await tag.fill('写作')
+  await tag.press('Space')
+  await tag.evaluate((el) => {
+    const clipboardData = new DataTransfer()
+    clipboardData.setData('text/plain', '素材，模板\n临时')
+    el.dispatchEvent(new ClipboardEvent('paste', { clipboardData, cancelable: true, bubbles: true }))
+  })
+  check((await modal.locator('.tag-pill').count()) === 4, 'tag split or deduplication failed')
+  await button('移除标签 临时').click()
+  await tag.fill('待移除')
+  await tag.press(',')
+  await tag.press('Backspace')
+  check((await modal.locator('.tag-pill').count()) === 3, 'tag removal failed')
   await modal.getByLabel(/正文/).fill('按主题建立子目录')
   await button('添加字段').click()
   await modal.getByPlaceholder('字段名').fill('分隔符')
@@ -151,6 +175,41 @@
   await page.keyboard.press('Enter')
   await button('保存').click()
   await page.locator('.detail h1').filter({ hasText: '命名约定' }).waitFor()
+  const detail = page.locator('.resources-page .detail')
+  check((await detail.locator('.tag-pill').count()) === 3, 'missing tag chips in detail')
+  check((await page.locator('.doc-row .tag-pill').count()) === 2, 'missing tag chips in index')
+  await page.screenshot({ path: 'build/resource-detail.png', animations: 'disabled' })
+  await page.getByTitle('编辑资源').click()
+  check((await modal.locator('.tag-pill').count()) === 3, 'tag chips missing on edit')
+  await button('移除标签 模板').click()
+  await tag.fill('规范')
+  await modal.getByLabel(/正文/).focus()
+  await page.screenshot({ path: 'build/resource-editor.png', animations: 'disabled' })
+  await button('保存').click()
+  await detail.locator('.tag-pill').getByText('规范').waitFor()
+  check(!(await detail.getByText('模板', { exact: true }).count()), 'tag removal not saved')
+  await page.getByLabel('搜索资源', { exact: true }).fill('模板')
+  check((await page.locator('.doc-row').count()) === 0, 'deleted tag still searchable')
+  await page.getByLabel('搜索资源', { exact: true }).fill('规范')
+  check((await page.locator('.doc-row').count()) === 1, 'tag search failed')
+  await page.setViewportSize({ width: 840, height: 630 })
+  check(await detail.evaluate((el) => el.scrollWidth <= el.clientWidth), 'narrow detail clipped')
+  await page.screenshot({ path: 'build/resource-compact.png', animations: 'disabled' })
+  await page.getByTitle('编辑资源').click()
+  await modal.getByText('外部来源', { exact: true }).click()
+  await modal.getByLabel('固定 HTTPS GET 地址').fill('https://example.com/data')
+  await modal.getByText(/AI 上下文预览/).click()
+  await modal
+    .locator('pre')
+    .getByText(/按主题建立子目录/)
+    .waitFor()
+  await page.screenshot({ path: 'build/resource-editor-compact.png', animations: 'disabled' })
+  check(
+    await modal.locator('.editor-body').evaluate((el) => el.scrollWidth <= el.clientWidth),
+    'resource fields clipped',
+  )
+  await button('取消').click()
+  await page.setViewportSize({ width: 1280, height: 850 })
   await page.locator('.tasks-nav').click()
   await button('新建任务', page).first().click()
   await noNative()
@@ -176,6 +235,20 @@
   )
   await modal.getByLabel('任务名称').fill('整理素材')
   await modal.getByLabel('任务说明').fill('将素材按主题分类并建立目录。')
+  const directory = modal.locator('.task-directory .truncate')
+  await page.evaluate(() => (window.selection = { path: 'D:\\自选目录' }))
+  await button('选择目录').click()
+  await directory.getByText('D:\\自选目录').waitFor()
+  for (const selection of [null, {}, { path: '' }, undefined]) {
+    await page.evaluate((v) => (window.selection = v), selection)
+    await button('选择目录').click()
+    check(
+      (await directory.innerText()) === 'D:\\自选目录' &&
+        !(await modal.locator('.footbar .lib-error').count()),
+      'cancel changed directory or reported an error',
+    )
+  }
+  await button('自动创建').click()
   await button(/引用资源/).click()
   await page.getByRole('combobox').fill('写作资料')
   await page.keyboard.press('Enter')
@@ -188,7 +261,7 @@
     sent.includes('分隔符 = -') && !/巡检|报告|统计|result\.json|授权会话资料/.test(sent),
     'unexpected task instructions',
   )
-  await page.locator('.run-info').getByText('已完成').waitFor()
+  await page.locator('.entry-row').getByText('已完成').waitFor()
   check((await button('结果对比', page).count()) === 0, 'comparison tab visible without structured output')
   await page.getByTitle('返回全部任务').click()
   await page.setViewportSize({ width: 840, height: 630 })

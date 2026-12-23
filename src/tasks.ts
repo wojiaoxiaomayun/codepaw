@@ -89,6 +89,15 @@ export const runStates = {
 export const levels = { '': '—', normal: '正常', warning: '提醒', abnormal: '异常', unknown: '未知' }
 export const live = (r: Run) => ['queued', 'running', 'waiting'].includes(r.status)
 export const selectedTask = ref('')
+export async function pickTaskFolder(readDocument: boolean) {
+  const result = await call<{ path?: string; document?: { text: string; hash: string } } | null>(
+    'Board.PickTaskFolder',
+    readDocument,
+  )
+  // The desktop bridge can return an empty object when the user cancels.
+  if (!result?.path?.trim()) return
+  return { path: result.path, document: result.document ?? { text: '', hash: '' } }
+}
 export const schedulerKinds = {
   '': '未设置',
   once: '指定日期',

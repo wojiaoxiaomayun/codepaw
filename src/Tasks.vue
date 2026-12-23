@@ -4,8 +4,6 @@ import {
   ArrowLeft,
   BookOpen,
   CalendarClock,
-  CheckCircle2,
-  CircleStop,
   ClipboardList,
   ChevronRight,
   Copy,
@@ -13,7 +11,6 @@ import {
   FolderOpen,
   Inbox,
   ListRestart,
-  LoaderCircle,
   MessageCircle,
   Pause,
   Pencil,
@@ -25,7 +22,6 @@ import {
   Square,
   Timer,
   Trash2,
-  TriangleAlert,
   X,
 } from 'lucide-vue-next'
 import { call } from 'mygo-runtime'
@@ -37,6 +33,7 @@ import {
   levels,
   runStates,
   planLabel,
+  pickTaskFolder,
   formatTime,
   runNow,
   conversation,
@@ -60,7 +57,7 @@ const remove = ref('')
 const confirm = ref<HTMLDialogElement>()
 const folder = ref('')
 const showRoot = ref(false)
-const selected = ref('')
+const expanded = ref('')
 const tab = ref('执行记录')
 const source = ref('')
 const sources = [
@@ -112,7 +109,6 @@ const markedDays = computed(() => new Set(bySource.value.map((r) => dates.value.
 const filtered = computed(() =>
   bySource.value.filter((r) => !day.value || dates.value.format(r.created) === day.value),
 )
-const current = computed(() => filtered.value.find((r) => r.id === selected.value) || filtered.value[0])
 const tabs = computed(() =>
   active.value?.structured || history.value.some((r) => r.result)
     ? ['执行记录', '任务产出', '结果对比']
@@ -145,12 +141,29 @@ const list = computed(() =>
 )
 const start = (t: Task) => runs.value.find((r) => r.taskId === t.id && live(r))
 const runError = (r: Run) => (r.status === 'interrupted' && r.error === '已停止执行' ? '' : r.error)
+const sourceLabel = (r: Run) => (r.retry ? '补跑 / 重试' : r.source === 'manual' ? '手动' : '定时')
+function duration(r: Run) {
+  if (!r.start || !r.end) return '—'
+  const seconds = Math.max(0, Math.round((r.end - r.start) / 1000))
+  if (seconds < 60) return seconds + ' 秒'
+  const minutes = Math.floor(seconds / 60)
+  return [
+    minutes >= 60 && Math.floor(minutes / 60) + ' 小时',
+    minutes % 60 && (minutes % 60) + ' 分',
+    seconds % 60 && (seconds % 60) + ' 秒',
+  ]
+    .filter(Boolean)
+    .join(' ')
+}
+function toggleRun(id: string) {
+  expanded.value = expanded.value === id ? '' : id
+}
 function clearFilters() {
   query.value = ''
   filter.value = '全部'
 }
 function reset() {
-  selected.value = ''
+  expanded.value = ''
   selectedFiles.value = []
   source.value = ''
   day.value = ''
@@ -160,11 +173,11 @@ watch(selectedTask, reset)
 function open(t: Task) {
   selectedTask.value = t.id
   const r = start(t)
-  if (r) nextTick(() => (selected.value = r.id))
+  if (r) nextTick(() => (expanded.value = r.id))
 }
 async function configureRoot() {
   try {
-    const result = await call<{ path: string } | null>('Board.PickTaskFolder', false)
+    const result = await pickTaskFolder(false)
     if (!result) return
     await writeStore('SetTaskRoot', result.path)
     folder.value = result.path
@@ -313,7 +326,6 @@ function ask(t: Task) {
                     >
                     <small class="ml">{{ formatTime(r.created) }}</small>
                   </div>
-                  <p v-if="runError(r) || r.summary">{{ runError(r) || r.summary }}</p>
                 </template>
               </template>
               <p v-else>尚未执行</p>
@@ -410,7 +422,7 @@ function ask(t: Task) {
           </div>
         </div>
         <div class="row task-toolbar">
-          <div class="row task-tabs">
+          <div class="row lib-tabs task-tabs">
             <button
               v-for="option in tabs"
               :key="option"
@@ -446,116 +458,141 @@ function ask(t: Task) {
             <MessageCircle :size="14" />结合所选文件追问
           </button>
         </div>
-        <div v-if="tab === '执行记录' && current" class="history-panels">
-          <div class="entries scroll">
-            <button
-              v-for="r in filtered"
-              :key="r.id"
-              class="entry-row"
-              :class="{ picked: r.id === current.id }"
-              :aria-pressed="r.id === current.id"
-              @click="selected = r.id"
-            >
-              <strong>{{ formatTime(r.created, active.zone) }}</strong>
-              <span class="row">
-                <span :class="['state', r.status]">{{ runStates[r.status] }}</span>
-                <span class="ml">{{
-                  r.retry ? '补跑 / 重试' : r.source === 'manual' ? '手动' : '定时'
-                }}</span>
-              </span>
-            </button>
-          </div>
-          <article :key="current.id" class="run-info scroll">
-            <div class="row wrap run-heading">
-              <span :class="['run-symbol', current.status]">
-                <LoaderCircle v-if="live(current)" class="spin" :size="22" />
-                <CheckCircle2 v-else-if="current.status === 'done'" :size="22" />
-                <CircleStop v-else-if="current.status === 'interrupted'" :size="22" />
-                <TriangleAlert v-else :size="22" />
-              </span>
-              <h2>{{ runStates[current.status] }}</h2>
-              <span v-if="current.result && current.level" :class="['state', current.level]">{{
-                levels[current.level]
-              }}</span>
-              <div class="row ml">
-                <button v-if="current.threadId" class="plain" @click="conversation(current)">
-                  <MessageCircle :size="16" />{{ current.status === 'waiting' ? '去回复' : '查看会话' }}
-                </button>
-                <button v-if="live(current)" class="secondary" @click="stop(current)">
-                  <Square :size="14" />停止
-                </button>
-                <button
-                  v-else-if="current.status !== 'done'"
-                  class="secondary"
-                  :disabled="!!start(active)"
-                  @click="submit(active.id, current.id)"
-                >
-                  <RotateCcw :size="15" />{{ current.status === 'skipped' ? '补跑' : '重试' }}
-                </button>
-              </div>
-            </div>
-            <p v-if="runError(current)" class="run-text" :class="{ failed: current.status === 'failed' }">
-              {{ current.error }}
-            </p>
-            <p v-if="current.summary" class="run-text">{{ current.summary }}</p>
-            <div v-if="current.result && Object.keys(fields(current)).length" class="row wrap">
-              <span v-for="(v, k) in fields(current)" :key="k" class="lib-chip"
-                >{{ k }} · {{ v ?? '—' }}</span
-              >
-            </div>
-            <dl v-if="current.start || current.planned || current.from" class="stats">
-              <template v-if="current.start">
-                <dt>开始时间</dt>
-                <dd>{{ formatTime(current.start, active.zone) }}</dd>
-                <template v-if="current.end">
-                  <dt>执行时长</dt>
-                  <dd>{{ Math.max(0, Math.round((current.end - current.start) / 1000)) }} 秒</dd>
-                </template>
-                <template v-if="current.tokens">
-                  <dt>Token 用量</dt>
-                  <dd>{{ current.tokens.toLocaleString() }}</dd>
-                </template>
-              </template>
-              <template v-if="current.planned">
-                <dt>原计划</dt>
-                <dd>
-                  {{ formatTime(current.planned, active.zone)
-                  }}<template v-if="current.missed > 1">
-                    至 {{ formatTime(current.lastMissed, active.zone) }} · 补跑首个时段
-                  </template>
-                </dd>
-              </template>
-              <template v-if="current.from">
-                <dt>会话范围</dt>
-                <dd>
-                  {{ formatTime(current.from, active.zone) }} 至 {{ formatTime(current.until, active.zone) }}
-                </dd>
-              </template>
-            </dl>
-            <div v-if="current.files.length">
-              <button
-                v-for="f of current.files"
-                :key="f.path"
-                class="plain file"
-                @click="viewFile(current, f.path)"
-              >
-                <FileText :size="16" /><span class="truncate">{{ f.path }}</span>
-                <small class="ml">{{ f.size.toLocaleString() }} B</small>
-              </button>
-            </div>
-            <div v-if="current.output || current.start" class="row wrap run-links">
-              <button
-                v-if="current.output"
-                class="plain"
-                @click="openProjectFolder(current.workspace + '\\' + current.output)"
-              >
-                <FolderOpen :size="17" />产出目录
-              </button>
-              <button v-if="current.start" class="plain" @click="viewFile(current, '')">
-                <ClipboardList :size="16" />输入快照
-              </button>
-            </div>
-          </article>
+        <div v-if="tab === '执行记录' && filtered.length" class="history-table scroll">
+          <table aria-label="执行记录">
+            <thead>
+              <tr>
+                <th scope="col">触发时间</th>
+                <th scope="col" class="source-col">来源</th>
+                <th scope="col">执行状态</th>
+                <th scope="col">耗时</th>
+                <th scope="col" class="tokens-col">Token 用量</th>
+                <th scope="col" class="files-col">产出</th>
+                <th scope="col" class="operations">操作</th>
+              </tr>
+            </thead>
+            <tbody v-for="r in filtered" :key="r.id" :class="{ expanded: expanded === r.id }">
+              <tr class="entry-row" @click="toggleRun(r.id)">
+                <td>
+                  <button
+                    class="run-toggle"
+                    :aria-expanded="expanded === r.id"
+                    :title="expanded === r.id ? '收起执行详情' : '展开执行详情'"
+                    @click.stop="toggleRun(r.id)"
+                  >
+                    <ChevronRight :size="16" />
+                    <span
+                      >{{ formatTime(r.created, active.zone)
+                      }}<span class="compact-source">{{ sourceLabel(r) }}</span></span
+                    >
+                  </button>
+                </td>
+                <td class="source-col">{{ sourceLabel(r) }}</td>
+                <td>
+                  <div class="run-status">
+                    <span :class="['state', r.status]" :title="runError(r)">{{ runStates[r.status] }}</span>
+                    <span v-if="r.result && r.level" :class="['level', r.level]">{{ levels[r.level] }}</span>
+                  </div>
+                </td>
+                <td class="duration">{{ duration(r) }}</td>
+                <td class="tokens-col">{{ r.tokens ? r.tokens.toLocaleString() : '—' }}</td>
+                <td class="files-col">
+                  <button
+                    v-if="r.output"
+                    class="plain"
+                    title="打开产出目录"
+                    @click.stop="openProjectFolder(r.workspace + '\\' + r.output)"
+                  >
+                    <FolderOpen :size="16" />{{ r.files.length ? r.files.length + ' 个文件' : '目录' }}
+                  </button>
+                  <span v-else>—</span>
+                </td>
+                <td class="operations">
+                  <div class="row">
+                    <button v-if="r.threadId" class="plain" @click.stop="conversation(r)">
+                      <MessageCircle :size="16" />{{ r.status === 'waiting' ? '去回复' : '查看会话' }}
+                    </button>
+                    <button v-if="live(r)" class="plain" @click.stop="stop(r)">
+                      <Square :size="14" />停止
+                    </button>
+                    <button
+                      v-else-if="r.status !== 'done'"
+                      class="plain"
+                      :disabled="!!start(active)"
+                      @click.stop="submit(active.id, r.id)"
+                    >
+                      <RotateCcw :size="15" />{{ r.status === 'skipped' ? '补跑' : '重试' }}
+                    </button>
+                    <button v-else-if="!r.threadId" class="plain" @click.stop="toggleRun(r.id)">详情</button>
+                  </div>
+                </td>
+              </tr>
+              <tr v-if="expanded === r.id" class="run-info">
+                <td colspan="7">
+                  <div class="run-details">
+                    <p v-if="runError(r)" :class="{ failed: r.status === 'failed' }">{{ r.error }}</p>
+                    <dl class="stats">
+                      <div>
+                        <dt>开始时间</dt>
+                        <dd>{{ formatTime(r.start, active.zone) }}</dd>
+                      </div>
+                      <div v-if="r.end">
+                        <dt>结束时间</dt>
+                        <dd>{{ formatTime(r.end, active.zone) }}</dd>
+                      </div>
+                      <div v-if="r.tokens" class="compact-tokens">
+                        <dt>Token 用量</dt>
+                        <dd>{{ r.tokens.toLocaleString() }}</dd>
+                      </div>
+                      <div v-if="r.planned">
+                        <dt>原计划</dt>
+                        <dd>
+                          {{ formatTime(r.planned, active.zone)
+                          }}<template v-if="r.missed > 1">
+                            至 {{ formatTime(r.lastMissed, active.zone) }} · 补跑首个时段</template
+                          >
+                        </dd>
+                      </div>
+                      <div v-if="r.from">
+                        <dt>会话范围</dt>
+                        <dd>
+                          {{ formatTime(r.from, active.zone) }} 至 {{ formatTime(r.until, active.zone) }}
+                        </dd>
+                      </div>
+                    </dl>
+                    <div v-if="r.result && Object.keys(fields(r)).length" class="row wrap">
+                      <span v-for="(v, k) in fields(r)" :key="k" class="lib-chip"
+                        >{{ k }} · {{ v ?? '—' }}</span
+                      >
+                    </div>
+                    <div v-if="r.files.length">
+                      <button
+                        v-for="f of r.files"
+                        :key="f.path"
+                        class="plain file"
+                        @click="viewFile(r, f.path)"
+                      >
+                        <FileText :size="16" /><span class="truncate">{{ f.path }}</span
+                        ><small class="ml">{{ f.size.toLocaleString() }} B</small>
+                      </button>
+                    </div>
+                    <div v-if="r.output || r.start" class="row wrap run-links">
+                      <button
+                        v-if="r.output"
+                        class="plain"
+                        @click="openProjectFolder(r.workspace + '\\' + r.output)"
+                      >
+                        <FolderOpen :size="17" />产出目录
+                      </button>
+                      <button v-if="r.start" class="plain" @click="viewFile(r, '')">
+                        <ClipboardList :size="16" />输入快照
+                      </button>
+                    </div>
+                  </div>
+                </td>
+              </tr>
+            </tbody>
+          </table>
         </div>
         <div v-else-if="tab === '任务产出' && history.some((r) => r.files.length)">
           <div v-for="r in history.filter((r) => r.files.length)" :key="r.id" class="file-group">
@@ -678,7 +715,6 @@ function ask(t: Task) {
   gap: 16px;
 }
 .task-card,
-.run-info,
 .file-group {
   padding: 18px 19px;
   border: 1px solid var(--edge);
@@ -692,7 +728,13 @@ function ask(t: Task) {
   gap: 14px;
   transition: border-color 0.18s;
 }
-.task-card:hover {
+.task-card .title:not(:disabled):hover {
+  background: transparent;
+  color: inherit;
+}
+.task-card:hover,
+.task-card:focus-within {
+  background: color-mix(in srgb, var(--hover) 35%, var(--surface));
   border-color: color-mix(in srgb, var(--accent) 50%, var(--edge));
 }
 .title {
@@ -768,14 +810,7 @@ function ask(t: Task) {
   border-radius: 50%;
   background: currentColor;
 }
-.run-text {
-  color: var(--normal);
-  margin: 0;
-  white-space: pre-wrap;
-  font-size: 15px;
-  line-height: 1.8;
-  overflow-wrap: anywhere;
-}
+
 .normal,
 .done {
   color: var(--green);
@@ -832,24 +867,6 @@ function ask(t: Task) {
   margin-bottom: 20px;
   border-bottom: 1px solid var(--border);
 }
-.task-tabs .plain {
-  position: relative;
-  padding: 7px 12px;
-  font-size: 15px;
-  font-weight: 550;
-}
-.task-tabs .picked {
-  background: transparent;
-  color: var(--accent);
-}
-.task-tabs .picked::after {
-  content: '';
-  position: absolute;
-  inset: auto 10px -13px;
-  height: 3px;
-  border-radius: 3px;
-  background: var(--accent);
-}
 .brief {
   max-width: 300px;
 }
@@ -861,93 +878,117 @@ function ask(t: Task) {
   font-size: 14px;
   padding: 6px 11px;
 }
-.history-panels {
-  display: grid;
-  grid-template-columns: clamp(214px, 24%, 260px) minmax(0, 1fr);
-  align-items: start;
-  gap: 20px;
+.history-table {
+  border: 1px solid var(--edge);
+  border-radius: 15px;
+  background: var(--surface);
 }
-.entries {
-  display: grid;
-  gap: 10px;
-  padding: 4px;
-  margin: -4px;
+.history-table table {
+  font-variant-numeric: tabular-nums;
+  color: var(--normal);
+  border-collapse: separate;
+  border-spacing: 0;
+}
+.history-table th {
+  padding: 14px;
+  font-weight: 500;
+}
+.history-table th:first-child {
+  padding-left: 38px;
+}
+.history-table th:last-child {
+  text-align: right;
+  padding-right: 24px;
 }
 .entry-row {
-  display: grid;
-  gap: 10px;
-  justify-content: stretch;
+  cursor: pointer;
+}
+.entry-row td {
+  padding: 13px 14px;
+  height: 66px;
+}
+.history-table tbody:last-child tr:last-child td {
+  border-bottom: 0;
+}
+.entry-row:hover,
+.expanded .entry-row {
+  background: var(--hover);
+}
+.run-toggle {
+  padding: 6px 0;
+  justify-content: start;
+  font-size: 15px;
   text-align: left;
-  padding: 15px 17px;
-  border: 1px solid var(--border);
-  border-radius: 13px;
-  color: var(--muted);
-}
-.entry-row strong {
-  color: var(--normal);
-  font-size: 16px;
-  font-weight: 550;
-  font-variant-numeric: tabular-nums;
-}
-.entry-row.picked {
-  border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
-  background: var(--selected);
-}
-.entry-row.picked strong {
   color: var(--text);
 }
-.run-info {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 20px;
-  padding: 24px;
-}
-.run-heading {
-  gap: 12px;
-}
-.run-heading h2 {
-  margin: 0;
-  font-size: 19px;
-}
-.run-symbol {
-  display: grid;
-  place-items: center;
-  width: 40px;
-  height: 40px;
-  border-radius: 12px;
-  background: color-mix(in srgb, currentColor 11%, transparent);
-}
-.run-symbol.interrupted,
-.run-symbol.skipped {
+.run-toggle svg {
   color: var(--muted);
 }
-.run-info .lib-chip {
-  font-size: 14px;
-  white-space: pre-wrap;
+.expanded .run-toggle svg {
+  transform: rotate(90deg);
+  color: var(--accent);
+}
+.run-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.level {
+  font-size: 13px;
+  border-radius: 6px;
+  padding: 2px 6px;
+  background: color-mix(in srgb, currentColor 10%, transparent);
+}
+.operations .row {
+  justify-content: flex-end;
+}
+.entry-row .plain {
+  color: var(--accent);
+  padding: 7px;
+}
+.entry-row .plain:not(:disabled):hover {
+  background: var(--highlight);
+}
+.run-info td {
+  padding: 0;
+  white-space: normal;
+}
+.run-details {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  padding: 20px 38px;
+  line-height: 1.7;
   overflow-wrap: anywhere;
+  background: color-mix(in srgb, var(--side) 70%, transparent);
 }
 .stats {
-  display: grid;
-  grid-template-columns: max-content minmax(0, 1fr);
-  gap: 12px 26px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 32px;
   margin: 0;
-  line-height: 1.6;
+}
+.stats div {
+  display: flex;
+  gap: 10px;
+}
+.stats dt {
+  flex: none;
   color: var(--muted);
 }
 .stats dd {
-  color: var(--normal);
   margin: 0;
-  font-size: 15px;
-  font-variant-numeric: tabular-nums;
+}
+.run-info .lib-chip {
+  font-size: 14px;
 }
 .run-links {
   gap: 16px;
-  border-top: 1px solid var(--border);
-  padding-top: 14px;
-  margin-bottom: -6px;
+  margin-left: -7px;
 }
-.run-links .plain {
-  color: var(--normal);
+.compact-source,
+.stats .compact-tokens {
+  display: none;
 }
 .file {
   width: 100%;
@@ -979,54 +1020,63 @@ th {
   width: min(820px, 94vw);
   padding-bottom: 25px;
 }
-@container (width > 750px) {
-  .task-body:has(.history-panels) {
-    display: flex;
+@container (max-width: 1070px) {
+  .history-table th,
+  .entry-row td {
+    padding-inline: 9px;
+  }
+  .history-table th:first-child {
+    padding-left: 33px;
+  }
+  .operations .row {
+    flex-wrap: wrap;
+  }
+}
+@container (max-width: 980px) {
+  .files-col {
+    display: none;
+  }
+  .run-status {
     flex-direction: column;
+    align-items: start;
+    gap: 4px;
   }
-  .history-panels {
-    min-height: 0;
-    grid-template-rows: minmax(0, 1fr);
+}
+@container (max-width: 820px) {
+  .tokens-col {
+    display: none;
   }
-  .entries,
-  .run-info {
-    max-height: 100%;
+  .stats .compact-tokens {
+    display: flex;
+  }
+  .run-details {
+    padding: 16px 20px;
   }
 }
 @container (max-width:750px) {
   .task-body {
     padding: 0 14px 22px;
   }
-  .history-panels {
-    grid-template-columns: 1fr;
-  }
-  .entries {
-    display: flex;
-  }
-  .entry-row {
-    flex: 0 0 198px;
-    padding: 12px 14px;
-    gap: 7px;
-  }
   .task-toolbar {
     margin-bottom: 16px;
   }
-
   .task-meta {
     margin-bottom: 14px;
-  }
-  .history-panels {
-    gap: 16px;
   }
   .schedule-filters {
     margin: 0 14px 14px;
   }
-  .run-info {
-    padding: 18px;
-    gap: 16px;
+  .source-col {
+    display: none;
   }
-  .stats {
-    gap: 10px 16px;
+  .compact-source {
+    display: block;
+    color: var(--muted);
+    margin-top: 4px;
+    font-size: 13px;
+  }
+  .entry-row .plain {
+    padding: 6px 4px;
   }
 }
 @container (max-width: 590px) {

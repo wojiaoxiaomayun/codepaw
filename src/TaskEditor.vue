@@ -18,7 +18,7 @@ import TimeField from './TimeField.vue'
 import SessionOptions from './SessionOptions.vue'
 import ResourceLinks from './ResourceLinks.vue'
 import { expandResources, matches, resourceDocs } from './resources'
-import { formatTime, newPlan, newTask, schedulerKinds, type Task } from './tasks'
+import { formatTime, newPlan, newTask, pickTaskFolder, schedulerKinds, type Task } from './tasks'
 import { writeStore } from './store'
 const props = defineProps<{ original?: Task; duplicate: boolean }>()
 const emit = defineEmits<{ close: []; saved: [string, boolean] }>()
@@ -145,10 +145,7 @@ onMounted(async () => {
 })
 async function pick() {
   try {
-    const selection = await call<{ path: string; document: { text: string; hash: string } } | null>(
-      'Board.PickTaskFolder',
-      !!form.value.revision,
-    )
+    const selection = await pickTaskFolder(!!form.value.revision)
     if (!selection || selection.path === form.value.workspace) return
     const { path, document: doc } = selection
     form.value.workspace = path
@@ -283,7 +280,7 @@ async function save(start = false) {
 <template>
   <dialog
     ref="dialog"
-    class="lib-dialog task-editor"
+    class="lib-dialog lib-editor task-editor"
     aria-labelledby="task-editor-title"
     @cancel.prevent="!saving && emit('close')"
   >
@@ -535,94 +532,6 @@ async function save(start = false) {
   </dialog>
 </template>
 <style scoped>
-.task-editor {
-  --gutter: 28px;
-  width: min(744px, 94vw);
-  max-height: min(92dvh, 920px);
-  padding: 0;
-  overflow: hidden;
-}
-.task-editor[open],
-form {
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-}
-.editor-head {
-  flex: none;
-  padding: 20px var(--gutter) 14px;
-}
-.editor-head h2 {
-  font-size: 21px;
-  margin: 0;
-}
-.editor-body {
-  grid-template-columns: minmax(0, 1fr);
-  gap: 18px;
-  padding: 4px var(--gutter) 12px;
-  scroll-padding: 14px;
-  overflow-anchor: none;
-}
-.editor-body label,
-.editor-body .lib-label,
-.editor-body summary {
-  gap: 8px;
-  font-size: 14px;
-}
-.editor-body > label,
-.editor-body > .lib-label > label,
-.editor-body .instructions textarea {
-  font-size: 15px;
-}
-.editor-body small,
-.editor-body .lib-muted {
-  font-size: 13px;
-  line-height: 1.65;
-  overflow-wrap: anywhere;
-}
-.editor-body p {
-  margin: 0;
-}
-.editor-body :deep(.inline) {
-  gap: 8px;
-}
-.editor-body :deep(.choice-trigger),
-.editor-body :deep(.date-trigger),
-.editor-body :deep(.lib-chip),
-.editor-body .plain {
-  font-size: 14px;
-}
-.instructions {
-  border-radius: 12px;
-  border: 1px solid var(--edge);
-  background: var(--side);
-}
-.instructions:has(textarea:focus) {
-  border-color: var(--accent);
-}
-.editor-body .instructions textarea {
-  display: block;
-  background: transparent;
-  border: 0;
-  padding: 12px 14px;
-  field-sizing: content;
-  resize: none;
-  min-height: 112px;
-  max-height: 40vh;
-  line-height: 1.7;
-}
-.instructions > .inline {
-  padding: 8px 10px 10px;
-}
-.instructions :deep(.lib-add) {
-  border-color: transparent;
-  background: var(--raised);
-  padding: 7px 10px;
-  font-size: 14px;
-}
-.instructions :deep(.lib-add[aria-expanded='true']) {
-  border-color: var(--accent);
-}
 .extra-input {
   padding: 16px;
   border: 1px solid var(--edge);
@@ -634,26 +543,6 @@ form {
 .targets {
   max-height: 130px;
   overflow-wrap: anywhere;
-}
-.settings-list {
-  border-top: 1px solid var(--border);
-  padding-top: 8px;
-}
-.settings-list .setting {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-height: 50px;
-  color: var(--normal);
-  font-size: 15px;
-}
-.setting > svg,
-.setting .row > svg {
-  color: var(--muted);
-}
-.setting > .row {
-  flex: none;
-  gap: 10px;
 }
 .task-directory .truncate {
   margin-left: 12px;
@@ -679,30 +568,6 @@ form {
 .settings-list > small {
   display: block;
   padding: 0 0 10px 26px;
-}
-.setting-fields {
-  padding: 6px 0 16px 26px;
-  gap: 16px;
-}
-.timer,
-.advanced summary {
-  cursor: pointer;
-  border-radius: 9px;
-  padding: 0 10px;
-  margin-inline: -10px;
-}
-.timer:hover,
-.advanced summary:hover {
-  background: var(--hover);
-}
-.advanced summary::before {
-  display: none;
-}
-.advanced[open] > summary .ml {
-  transform: rotate(90deg);
-}
-.advanced[open] > summary.setting {
-  margin-bottom: 4px;
 }
 .timer input[role='switch'] {
   display: block;
@@ -730,45 +595,5 @@ form {
 .timer input[role='switch']:checked::before {
   background: var(--ink);
   transform: translateX(15px);
-}
-.task-editor .footbar {
-  flex: none;
-  position: static;
-  padding: 16px var(--gutter);
-}
-.footbar .lib-error {
-  margin-bottom: 10px;
-  max-height: 15vh;
-}
-.footbar .row {
-  gap: 12px;
-}
-.footbar button {
-  font-size: 14px;
-  padding: 9px 18px;
-}
-@media (max-height: 710px), (max-width: 680px) {
-  .task-editor {
-    --gutter: 20px;
-    max-height: calc(100dvh - 32px);
-  }
-  .editor-head,
-  .task-editor .footbar {
-    padding-block: 12px;
-  }
-  .editor-body {
-    gap: 14px;
-    padding-block: 4px 8px;
-  }
-  .settings-list .setting {
-    min-height: 44px;
-  }
-  .editor-body .instructions textarea {
-    min-height: 92px;
-    max-height: 32vh;
-  }
-  .setting-fields {
-    padding-left: 0;
-  }
 }
 </style>

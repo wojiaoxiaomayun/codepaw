@@ -2,6 +2,7 @@
 import { computed, nextTick, ref } from 'vue'
 import {
   Boxes,
+  ChevronRight,
   Folder,
   FolderPlus,
   FileText,
@@ -23,7 +24,6 @@ import { message, toast } from './board'
 import { collection, writeStore } from './store'
 import type { Todo } from './todos'
 import {
-  resources,
   folders,
   resourceDocs,
   folderPath,
@@ -35,6 +35,7 @@ import {
   type Resource,
 } from './resources'
 import ResourceLinks from './ResourceLinks.vue'
+import ResourceTags from './ResourceTags.vue'
 import ChoiceMenu from './ChoiceMenu.vue'
 import { createMarkdown } from './markdown'
 const group = ref('')
@@ -45,7 +46,6 @@ const draft = ref<Resource>(blankResource())
 const saving = ref(false)
 const problem = ref('')
 const secret = ref('')
-const preview = ref(false)
 const confirmDelete = ref('')
 const markdown = createMarkdown()
 markdown.disable('image')
@@ -174,9 +174,18 @@ function edit(r?: Resource, kind = '资源', duplicate = false) {
   draft.value = copy
   secret.value = ''
   problem.value = ''
-  preview.value = false
   editorActive.value = true
   nextTick(() => editor.value?.showModal())
+}
+function addField() {
+  draft.value.fields.push({ name: '', value: '' })
+  nextTick(() =>
+    editor.value?.querySelectorAll<HTMLInputElement>('.field-name')[draft.value.fields.length - 1]?.focus(),
+  )
+}
+function revealSection(e: Event) {
+  const panel = e.currentTarget as HTMLDetailsElement
+  if (panel.open && panel.contains(document.activeElement)) panel.scrollIntoView({ block: 'nearest' })
 }
 const suspicious = computed(() =>
   /(?:api[_-]?key|密码|password|authorization|token|secret)\s*[:=：]\s*\S{4,}/i.test(
@@ -313,65 +322,97 @@ if (pickedText.value) edit()
         >
           <FileText :size="17" /><span class="lib-grow"
             ><strong class="truncate">{{ r.name }}</strong
-            ><small class="truncate">{{ r.tags || folderPath(r.parent) || r.text || r.kind }}</small></span
+            ><ResourceTags v-if="r.tags" :model-value="r.tags" compact /><small v-else class="truncate">{{
+              folderPath(r.parent) || r.text || r.kind
+            }}</small></span
           ><Star v-if="r.favorite" :size="13" fill="currentColor" />
         </button>
         <div v-if="!list.length" class="tree-hint">{{ query ? '没有匹配的资源' : '暂无资源' }}</div>
       </section>
-      <section v-if="item" class="detail scroll">
+      <section v-if="item" :key="item.id" class="detail scroll">
         <div class="row actions">
-          <span class="lib-muted truncate">{{ folderPath(item.parent) || '未分组' }}</span>
-          <button
-            class="icon ml"
-            :class="{ accent: item.favorite }"
-            title="收藏或取消收藏"
-            @click="favorite(item)"
-          >
-            <Star :fill="item.favorite ? 'currentColor' : 'none'" />
-          </button>
-          <button class="icon" title="复制为新资源" @click="edit(item, item.kind, true)"><Copy /></button>
-          <button class="icon" title="编辑资源" @click="edit(item)"><Pencil /></button>
-          <button class="plain lib-danger" title="删除资源" @click="remove(item)">
-            <span v-if="confirmDelete === item.id">确认删除</span><Trash2 v-else :size="16" />
-          </button>
-        </div>
-        <h1>{{ item.name }}</h1>
-        <small>{{
-          [item.kind !== '资源' && item.kind, item.environment, item.tags].filter(Boolean).join(' · ')
-        }}</small>
-        <div class="row tabs">
-          <button :class="['plain', { lit: !showContext }]" @click="showContext = false">资源详情</button
-          ><button :class="['plain', { lit: showContext }]" @click="showContext = true">
-            <Eye :size="14" />AI 上下文预览
-          </button>
-        </div>
-        <template v-if="showContext">
-          <small>{{ context.length }} 字符 · 不含凭据</small>
-          <pre class="lib-preview">{{ context }}</pre>
-        </template>
-        <template v-else>
-          <dl v-if="item.fields.length">
-            <template v-for="(field, i) in item.fields" :key="i"
-              ><dt>{{ field.name }}</dt>
-              <dd>{{ field.value || '—' }}</dd></template
+          <span class="row breadcrumb">
+            <Folder :size="17" /><span class="truncate" :title="folderPath(item.parent)">{{
+              folderPath(item.parent) || '未分组'
+            }}</span>
+          </span>
+          <div class="row ml">
+            <button
+              class="icon"
+              :class="{ accent: item.favorite }"
+              :aria-pressed="item.favorite"
+              title="收藏或取消收藏"
+              @click="favorite(item)"
             >
-          </dl>
-          <p v-if="item.endpoint" class="row">
-            <ShieldCheck class="accent" :size="16" />{{ item.endpoint }} ·
-            {{ item.credential ? '已绑定凭据' : '只读' }}
-          </p>
-          <div v-if="item.text" class="markdown resource-text" v-html="markdown.render(item.text)"></div>
-          <div v-if="item.refs.length" class="inline">
-            <p>关联资源</p>
-            <button v-for="id in item.refs" :key="id" class="lib-chip" @click="openReference(id)">
-              <Link2 :size="14" />{{ byId(id)?.name }}
+              <Star :fill="item.favorite ? 'currentColor' : 'none'" />
+            </button>
+            <button class="icon" title="复制为新资源" @click="edit(item, item.kind, true)"><Copy /></button>
+            <button class="icon" title="编辑资源" @click="edit(item)"><Pencil /></button>
+            <button class="plain lib-danger" title="删除资源" @click="remove(item)">
+              <span v-if="confirmDelete === item.id">确认删除</span><Trash2 v-else :size="17" />
             </button>
           </div>
+        </div>
+        <h1>{{ item.name }}</h1>
+        <div class="row resource-meta" v-if="item.tags || item.environment || item.kind !== '资源'">
+          <span v-if="item.kind !== '资源'">{{ item.kind }}</span>
+          <span v-if="item.environment">{{ item.environment }}</span>
+          <ResourceTags :model-value="item.tags" />
+        </div>
+        <div class="row lib-tabs">
+          <button
+            :class="['plain', { picked: !showContext }]"
+            :aria-pressed="!showContext"
+            @click="showContext = false"
+          >
+            资源详情
+          </button>
+          <button
+            :class="['plain', { picked: showContext }]"
+            :aria-pressed="showContext"
+            @click="showContext = true"
+          >
+            <Eye :size="16" />AI 上下文预览
+          </button>
+        </div>
+        <div v-if="showContext" class="context-view">
+          <div class="row"><ShieldCheck :size="17" />{{ context.length }} 字符 · 不含凭据</div>
+          <pre class="lib-preview">{{ context }}</pre>
+        </div>
+        <div v-else class="resource-content">
+          <div v-if="item.text" class="markdown resource-text" v-html="markdown.render(item.text)"></div>
+          <section v-if="item.fields.length">
+            <h2>自定义字段</h2>
+            <dl class="resource-fields">
+              <div v-for="(field, i) in item.fields" :key="i">
+                <dt>{{ field.name }}</dt>
+                <dd>{{ field.value || '—' }}</dd>
+              </div>
+            </dl>
+          </section>
+          <section v-if="item.endpoint">
+            <h2 class="row">
+              外部来源<span class="row credential"
+                ><ShieldCheck :size="16" />{{ item.credential ? '已绑定凭据' : '只读' }}</span
+              >
+            </h2>
+            <p>{{ item.endpoint }}</p>
+          </section>
+          <section v-if="item.refs.length">
+            <h2>关联资源</h2>
+            <div class="row linked">
+              <button v-for="id in item.refs" :key="id" class="lib-chip" @click="openReference(id)">
+                <Link2 :size="16" /><span class="truncate">{{ byId(id)?.name || '引用失效' }}</span>
+              </button>
+            </div>
+          </section>
           <div class="ref-list">
-            <FolderTree :size="15" />
-            {{ usedBy.length ? '被引用 · ' + usedBy.join('、') : '可在会话、Todos 和任务中输入 @ 引用' }}
+            <FolderTree :size="17" />
+            <span>{{
+              usedBy.length ? '被引用 · ' + usedBy.join('、') : '在会话、待办或任务中输入 @ 引用这份资源'
+            }}</span>
           </div>
-        </template>
+        </div>
       </section>
       <div v-else class="lib-empty">
         <Library :size="42" />
@@ -380,96 +421,141 @@ if (pickedText.value) edit()
         <button class="secondary" @click="edit()"><Plus :size="15" />新建资源</button>
       </div>
     </div>
-    <dialog ref="editor" class="lib-dialog scroll" @close="clearEditor">
-      <h2>{{ draft.revision ? '编辑' : '新建' }}{{ draft.kind === '分组' ? '分组' : '资源' }}</h2>
-      <form class="lib-form" @submit.prevent="save">
-        <label>名称<input v-model="draft.name" autofocus required placeholder="输入名称" /></label>
-        <div :class="{ pair: draft.kind !== '分组' }">
-          <div class="lib-label">
-            所属分组
-            <ChoiceMenu
-              kind="field"
-              label="所属分组"
-              :value="draft.parent"
-              :options="groupChoices"
-              :search-placeholder="groupChoices.length > 5 ? '搜索分组' : undefined"
-              @change="draft.parent = $event"
-            />
-          </div>
-          <label v-if="draft.kind !== '分组'"
-            >标签<input v-model="draft.tags" placeholder="用空格分隔"
-          /></label>
-        </div>
-        <template v-if="draft.kind !== '分组'">
-          <label
-            >正文 · Markdown<textarea
-              rows="6"
-              placeholder="写下希望在其他地方复用的内容"
-              v-model="draft.text"
-            />
-          </label>
-          <label v-if="draft.environment !== undefined">环境<input v-model="draft.environment" /></label>
-          <div v-for="(f, i) in draft.fields" :key="i" class="row">
-            <input v-model="f.name" placeholder="字段名" required /><input
-              v-model="f.value"
-              placeholder="字段值"
-            /><button type="button" title="移除字段" class="icon" @click="draft.fields.splice(i, 1)">
-              <X />
-            </button>
-          </div>
-          <div class="inline">
-            <button type="button" class="plain lib-add" @click="draft.fields.push({ name: '', value: '' })">
-              <Plus :size="14" />添加字段
-            </button>
-            <ResourceLinks v-model="draft.refs" :exclude="draft.id" />
-          </div>
-          <details :key="draft.id" class="lib-section">
-            <summary>外部来源 {{ draft.endpoint ? ' · 已配置' : '' }}</summary>
-            <div class="lib-form">
-              <label
-                >固定 HTTPS GET 地址<input
-                  v-model.trim="draft.endpoint"
-                  placeholder="https://example.com/data"
-                  @input="draft.credential = ''"
-              /></label>
-              <div v-if="draft.endpoint && credentialChoices.length > 1" class="lib-label">
-                授权凭据
-                <ChoiceMenu
-                  kind="field"
-                  label="授权凭据"
-                  :options="credentialChoices"
-                  :value="draft.credential"
-                  @change="draft.credential = $event"
-                />
-              </div>
-              <label v-if="draft.endpoint"
-                >新 Authorization 值<input
-                  type="password"
-                  v-model.trim="secret"
-                  autocomplete="new-password"
-                  placeholder="留空保留所选绑定"
-              /></label>
-              <small>Windows 本机保护。凭据仅用于绑定地址。仅引用资源不会读取远程数据。</small>
+    <dialog
+      ref="editor"
+      class="lib-dialog lib-editor resource-editor"
+      :class="{ 'folder-editor': draft.kind === '分组' }"
+      aria-labelledby="resource-editor-title"
+      @close="clearEditor"
+      @cancel.prevent="!saving && editor?.close()"
+    >
+      <div class="row editor-head">
+        <h2 id="resource-editor-title">
+          {{ draft.revision ? '编辑' : '新建' }}{{ draft.kind === '分组' ? '分组' : '资源' }}
+        </h2>
+        <button class="icon ml" type="button" title="关闭" :disabled="saving" @click="editor?.close()">
+          <X />
+        </button>
+      </div>
+      <form v-if="editorActive" @submit.prevent="save">
+        <div class="scroll lib-form editor-body">
+          <div :class="draft.kind === '分组' ? 'lib-form' : 'pair resource-name'">
+            <label>名称<input v-model="draft.name" autofocus required placeholder="输入名称" /></label>
+            <div class="lib-label">
+              所属分组
+              <ChoiceMenu
+                kind="field"
+                label="所属分组"
+                :value="draft.parent"
+                :options="groupChoices"
+                :search-placeholder="groupChoices.length > 5 ? '搜索分组' : undefined"
+                @change="draft.parent = $event"
+              />
             </div>
-          </details>
-          <button type="button" class="plain" @click="preview = !preview">
-            <Eye :size="15" />AI 上下文预览 · {{ context.length }} 字符
-          </button>
-          <pre class="lib-preview" v-if="preview">{{ context }}</pre>
-        </template>
-        <div v-if="problem || suspicious" class="lib-error">{{ problem || '请将密钥移到凭据管理中' }}</div>
-        <div class="row footbar">
-          <button type="button" class="plain ml" @click="editor?.close()">取消</button
-          ><button class="primary" :disabled="saving || !draft.name.trim()">保存</button>
+          </div>
+          <template v-if="draft.kind !== '分组'">
+            <div class="lib-label">
+              <ResourceTags editable v-model="draft.tags" />
+            </div>
+            <div class="lib-label">
+              <label for="resource-body" class="row body-title">正文<span>Markdown</span></label>
+              <div class="instructions">
+                <textarea
+                  id="resource-body"
+                  rows="5"
+                  placeholder="写下希望在其他地方复用的内容"
+                  v-model="draft.text"
+                />
+                <div class="inline">
+                  <ResourceLinks v-model="draft.refs" :exclude="draft.id" />
+                  <button type="button" class="plain lib-add" @click="addField">
+                    <Plus :size="16" />添加字段
+                  </button>
+                </div>
+              </div>
+            </div>
+            <label v-if="draft.environment !== undefined">环境<input v-model="draft.environment" /></label>
+            <div v-if="draft.fields.length" class="lib-label custom-fields">
+              自定义字段
+              <div v-for="(f, i) in draft.fields" :key="i" class="row">
+                <input
+                  class="field-name"
+                  v-model="f.name"
+                  placeholder="字段名"
+                  :aria-label="'字段名 ' + (i + 1)"
+                  required
+                />
+                <input v-model="f.value" placeholder="字段值" :aria-label="'字段值 ' + (i + 1)" />
+                <button type="button" title="移除字段" class="icon" @click="draft.fields.splice(i, 1)">
+                  <X />
+                </button>
+              </div>
+            </div>
+            <div class="settings-list">
+              <details class="advanced" @toggle="revealSection">
+                <summary class="setting">
+                  <Link2 :size="17" />外部来源<span class="lib-muted" v-if="draft.endpoint">已配置</span
+                  ><ChevronRight class="ml" :size="18" />
+                </summary>
+                <div class="lib-form setting-fields">
+                  <label
+                    >固定 HTTPS GET 地址<input
+                      v-model.trim="draft.endpoint"
+                      placeholder="https://example.com/data"
+                      @input="draft.credential = ''"
+                  /></label>
+                  <div v-if="draft.endpoint && credentialChoices.length > 1" class="lib-label">
+                    授权凭据
+                    <ChoiceMenu
+                      kind="field"
+                      label="授权凭据"
+                      :options="credentialChoices"
+                      :value="draft.credential"
+                      @change="draft.credential = $event"
+                    />
+                  </div>
+                  <label v-if="draft.endpoint"
+                    >新 Authorization 值<input
+                      type="password"
+                      v-model.trim="secret"
+                      autocomplete="new-password"
+                      placeholder="留空保留所选绑定"
+                  /></label>
+                  <small
+                    >凭据由 Windows 在本机保护，仅供绑定的地址使用。引用资源时不会自动读取远程数据。</small
+                  >
+                </div>
+              </details>
+              <details class="advanced" @toggle="revealSection">
+                <summary class="setting">
+                  <Eye :size="17" />AI 上下文预览<span class="lib-muted">{{ context.length }} 字符</span
+                  ><ChevronRight class="ml" :size="18" />
+                </summary>
+                <pre class="lib-preview">{{ context }}</pre>
+              </details>
+            </div>
+          </template>
+        </div>
+        <div class="footbar">
+          <div v-if="problem || suspicious" class="lib-error scroll" role="alert">
+            {{ problem || '请将密钥移到凭据管理中' }}
+          </div>
+          <div class="row">
+            <button type="button" class="plain ml" :disabled="saving" @click="editor?.close()">取消</button>
+            <button class="primary" :disabled="saving || !draft.name.trim()">保存</button>
+          </div>
         </div>
       </form>
     </dialog>
   </section>
 </template>
 <style scoped>
+.resources-page .page-head button {
+  font-size: 14px;
+}
 .shelves {
   display: grid;
-  grid-template-columns: clamp(146px, 19%, 245px) clamp(180px, 28%, 365px) minmax(0, 1fr);
+  grid-template-columns: clamp(160px, 18%, 228px) clamp(215px, 27%, 336px) minmax(0, 1fr);
   min-height: 0;
   flex: 1;
   border-top: 1px solid var(--border);
@@ -478,9 +564,9 @@ if (pickedText.value) edit()
 .index {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 8px;
   border-right: 1px solid var(--border);
-  padding: 14px 10px;
+  padding: 16px 12px;
   background: color-mix(in srgb, var(--side) 48%, transparent);
 }
 .tree > *,
@@ -492,20 +578,17 @@ if (pickedText.value) edit()
   width: 100%;
   justify-content: flex-start;
   color: var(--normal);
-  padding: 9px 11px;
+  padding: 10px 11px;
   text-align: left;
   min-width: 0;
-  font-size: 13px;
+  font-size: 14px;
+  gap: 10px;
 }
 .group-row svg,
 .doc-row svg {
-  width: 16px;
-  height: 16px;
-  flex-shrink: 0;
+  width: 17px;
+  height: 17px;
   color: var(--accent);
-}
-.group-line {
-  gap: 4px;
 }
 .group-line .group-row {
   width: auto;
@@ -514,87 +597,176 @@ if (pickedText.value) edit()
 .groups-label,
 .index-head {
   padding: 6px 10px;
-  color: var(--dim);
-  font-size: 12px;
-  min-height: 39px;
+  color: var(--muted);
+  font-size: 14px;
+  min-height: 40px;
 }
 .groups-label {
   border-top: 1px solid var(--border);
-  margin-top: 8px;
+  margin-top: 6px;
+  padding-top: 12px;
+}
+.index-head strong {
+  color: var(--normal);
+  font-size: 15px;
 }
 .tree-hint {
   display: block;
   padding: 8px 10px;
-  color: var(--dim);
-  font-size: 12px;
+  color: var(--muted);
+  font-size: 13px;
 }
 .doc-row {
-  padding: 12px;
-  gap: 11px;
+  padding: 14px 12px;
+  border-radius: 12px;
 }
 .doc-row strong,
 .doc-row small {
   display: block;
 }
+.doc-row strong {
+  font-size: 15px;
+  font-weight: 560;
+}
 .doc-row small {
-  margin-top: 3px;
+  margin-top: 6px;
+  font-size: 13px;
+}
+.doc-row.picked strong {
+  color: var(--text);
 }
 .detail {
   padding: 24px 28px;
   overflow-wrap: anywhere;
 }
+.actions,
+.resource-meta,
+.linked {
+  flex-wrap: wrap;
+}
+.breadcrumb {
+  min-width: 0;
+  color: var(--muted);
+  flex: 1 1 94px;
+}
+.actions .icon {
+  width: 32px;
+  height: 32px;
+}
 .detail h1 {
-  font-size: 23px;
-  margin: 15px 0 3px;
+  font-size: 24px;
+  margin: 14px 0 0;
+  line-height: 1.45;
 }
-.tabs {
+.resource-meta {
+  gap: 10px;
+  margin-top: 12px;
+  color: var(--muted);
+}
+.detail .lib-tabs {
   border-bottom: 1px solid var(--border);
-  padding-bottom: 8px;
-  margin: 20px 0;
+  padding-bottom: 12px;
+  margin: 22px 0;
 }
-.resource-text {
-  font-size: 14px;
+.resource-content {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 24px;
   color: var(--normal);
-  white-space: normal;
+  font-size: 15px;
+  line-height: 1.75;
+}
+.resource-content h2 {
+  font-size: 16px;
+  color: var(--text);
+  margin-bottom: 10px;
+}
+.resource-content .resource-text {
+  font-size: 15px;
+  line-height: 1.85;
+}
+.resource-fields {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  margin: 0;
+  padding: 0 16px;
+}
+.resource-fields div {
+  display: grid;
+  grid-template-columns: minmax(72px, 30%) minmax(0, 1fr);
+  gap: 16px;
+  padding: 12px 0;
+}
+.resource-fields div + div {
+  border-top: 1px solid var(--border);
+}
+.resource-fields dd {
+  margin: 0;
+  white-space: pre-wrap;
+}
+.resource-fields dt,
+.ref-list,
+.credential,
+.context-view .row {
+  font-weight: 400;
+  color: var(--muted);
+  font-size: 14px;
 }
 .ref-list {
   border-top: 1px solid var(--border);
-  margin-top: 22px;
-  padding: 14px 0;
+  padding: 18px 0;
   display: flex;
-  gap: 7px;
-  font-size: 12px;
+  gap: 9px;
+}
+.ref-list svg {
+  margin-top: 4px;
+}
+.linked button {
+  font-size: 14px;
+  padding: 7px 10px;
+  gap: 8px;
+}
+.context-view pre,
+.resource-editor pre {
+  margin-top: 12px;
+  font-size: 14px;
+  padding: 16px;
+}
+.context-view pre {
+  max-height: none;
+}
+.resource-editor.folder-editor {
+  width: min(500px, 94vw);
+}
+.resource-editor .resource-name {
+  gap: 16px;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+}
+.resource-name :deep(.choice-trigger.field) {
+  font-size: 15px;
+}
+.resource-editor .body-title {
+  display: flex;
+}
+.body-title span {
   color: var(--muted);
-}
-.detail .lib-chip {
-  margin: 2px;
-}
-dl {
-  display: grid;
-  grid-template-columns: minmax(80px, 30%) 1fr;
   font-size: 13px;
-  gap: 10px;
-  background: var(--side);
-  border: 1px solid var(--border);
-  padding: 13px;
-  border-radius: 12px;
 }
-dd {
-  margin: 0;
+.custom-fields .row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) auto;
 }
-dt {
-  color: var(--muted);
-}
-@container (max-width:820px) {
+@container (max-width: 820px) {
   .shelves {
-    grid-template-columns: 175px minmax(0, 1fr);
+    grid-template-columns: clamp(188px, 32%, 232px) minmax(0, 1fr);
     grid-template-rows: auto minmax(0, 1fr);
   }
   .tree {
     flex-direction: row;
     align-items: center;
     grid-column: span 2;
-    padding: 5px 10px;
+    padding: 8px 10px;
     border-bottom: 1px solid var(--border);
   }
   .tree > * {
@@ -603,20 +775,30 @@ dt {
   .groups-label {
     margin-top: 0;
     margin-left: 4px;
+    padding-top: 6px;
     border-top: 0;
     border-left: 1px solid var(--border);
   }
-  .tree-hint {
+  .tree .tree-hint {
     display: none;
   }
   .detail {
-    padding: 13px;
+    padding: 16px 18px;
   }
-  .detail .row {
-    flex-wrap: wrap;
+  .detail h1 {
+    font-size: 21px;
+  }
+  .detail .lib-tabs {
+    margin: 16px 0;
+  }
+  .index {
+    padding: 12px 8px;
   }
   .doc-row {
-    padding: 9px 6px;
+    padding: 11px 9px;
+  }
+  .doc-row > svg:first-child {
+    display: none;
   }
 }
 </style>
