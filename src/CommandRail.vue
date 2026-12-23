@@ -23,7 +23,7 @@ import {
   icons,
   launch,
   manage,
-  moveCommand,
+  useCommandOrder,
   openTerminal,
   states,
   stop,
@@ -43,14 +43,12 @@ const instances = computed(() => history(props.cwd, target.value))
 const run = computed(
   () => instances.value.find((r) => r.key === selected.value) || current(props.cwd, target.value),
 )
-const dragging = ref('')
-const over = ref('')
+const { dragging, marker, drag, hover, drop, end, step } = useCommandOrder(() => props.cwd, hide)
 const elapsed = computed(() => {
   if (!run.value) return ''
   const seconds = Math.max(0, Math.floor(((run.value.ended || now.value) - run.value.started) / 1000))
   return (seconds >= 60 ? Math.floor(seconds / 60) + ' 分 ' : '') + (seconds % 60) + ' 秒'
 })
-const commandType = 'application/x-codepaw-command'
 let anchor: HTMLElement | undefined
 let timer: number | undefined
 function place() {
@@ -146,18 +144,6 @@ function action(
       manage(props.cwd, kind, c)
   }
 }
-function drag(e: DragEvent, c: Command) {
-  if (!e.dataTransfer) return
-  hide()
-  dragging.value = c.id
-  e.dataTransfer.setData(commandType, c.id)
-  e.dataTransfer.effectAllowed = 'move'
-}
-function drop(e: DragEvent, id: string) {
-  if (dragging.value && e.dataTransfer?.getData(commandType) === dragging.value)
-    moveCommand(props.cwd, dragging.value, id)
-  dragging.value = over.value = ''
-}
 </script>
 <template>
   <div
@@ -170,17 +156,20 @@ function drop(e: DragEvent, id: string) {
   >
     <div class="rail-items scroll" v-if="entries.length">
       <button
-        v-for="c in entries"
+        v-for="(c, i) in entries"
         :key="c.id"
         class="icon command-button"
         :aria-label="c.name"
         :data-state="current(cwd, c.id)?.state"
-        :class="{ highlighted: c.id === target, over: over === c.id }"
+        :class="{ highlighted: c.id === target }"
+        :data-drop="marker?.index === i ? (marker.after ? 'after' : 'before') : undefined"
         draggable="true"
-        @dragstart.stop="drag($event, c)"
-        @dragover.stop.prevent="over = c.id"
-        @drop.stop.prevent="drop($event, c.id)"
-        @dragend="dragging = over = ''"
+        @dragstart.stop="drag($event, c.id)"
+        @dragover.stop="hover($event, i)"
+        @drop.stop.prevent="drop"
+        @dragend="end"
+        @keydown.alt.up.prevent.stop="step($event, i, -1)"
+        @keydown.alt.down.prevent.stop="step($event, i, 1)"
         @mouseenter="peek($event, c)"
         @mouseleave="leave"
         @keydown.esc="hide"
@@ -315,8 +304,11 @@ function drop(e: DragEvent, id: string) {
   background: var(--selected);
   color: var(--accent);
 }
-.command-button.over {
+.command-button[data-drop='before'] {
   box-shadow: inset 0 2px var(--accent);
+}
+.command-button[data-drop='after'] {
+  box-shadow: inset 0 -2px var(--accent);
 }
 .command-button .dot {
   position: absolute;

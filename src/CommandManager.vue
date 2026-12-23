@@ -2,13 +2,12 @@
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { call } from 'mygo-runtime'
 import {
-  ArrowDown,
   ArrowLeft,
-  ArrowUp,
   Check,
   Copy,
   FileJson,
   Folder,
+  GripVertical,
   Pencil,
   Play,
   Plus,
@@ -33,7 +32,7 @@ import {
   importScript,
   launch,
   manage,
-  moveCommand,
+  useCommandOrder,
   newCommand,
   openTerminal,
   parseEnv,
@@ -49,6 +48,7 @@ const props = defineProps<{ request: CommandDialog }>()
 const modal = ref<HTMLDialogElement>()
 const cwd = computed(() => props.request.cwd)
 const list = computed(() => commands(cwd.value))
+const { dragging, marker, drag, hover, drop, end, step } = useCommandOrder(() => cwd.value)
 const page = computed(() => props.request.page)
 const draft = ref(newCommand())
 const error = ref('')
@@ -212,31 +212,33 @@ function importFromDraft() {
           <SquareTerminal :size="29" /><b>还没有快捷指令</b>
           <p>添加 PowerShell 命令，或从 package.json 导入脚本。</p>
         </div>
-        <div v-for="(c, i) in list" :key="c.id" class="command-row">
+        <div
+          v-for="(c, i) in list"
+          :key="c.id"
+          class="command-row"
+          :class="{ moving: dragging === c.id }"
+          :data-drop="marker?.index === i ? (marker.after ? 'after' : 'before') : undefined"
+          :draggable="list.length > 1"
+          @dragstart.stop="drag($event, c.id)"
+          @dragover.stop="hover($event, i)"
+          @drop.stop.prevent="drop"
+          @dragend="end"
+        >
           <div class="row">
+            <span v-if="list.length > 1" class="grip" title="拖动排序"><GripVertical :size="16" /></span>
             <component :is="icons[c.icon]" class="accent" :size="17" />
-            <button type="button" class="description" @click="manage(cwd, 'edit', c)">
+            <button
+              type="button"
+              class="description"
+              title="点击编辑，拖动排序 · Alt + ↑ / ↓"
+              aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
+              @keydown.alt.up.prevent.stop="step($event, i, -1)"
+              @keydown.alt.down.prevent.stop="step($event, i, 1)"
+              @click="manage(cwd, 'edit', c)"
+            >
               <b class="truncate">{{ c.name }}</b><code class="truncate" :title="c.command">{{
                 c.command
               }}</code>
-            </button>
-            <button
-              type="button"
-              class="icon"
-              :disabled="!i"
-              title="上移"
-              @click="moveCommand(cwd, c.id, list[i - 1].id)"
-            >
-              <ArrowUp />
-            </button>
-            <button
-              type="button"
-              class="icon"
-              :disabled="i === list.length - 1"
-              title="下移"
-              @click="moveCommand(cwd, c.id, list[i + 1].id)"
-            >
-              <ArrowDown />
             </button>
             <button type="button" class="icon" title="编辑" @click="manage(cwd, 'edit', c)">
               <Pencil />
@@ -433,8 +435,39 @@ p {
   margin-bottom: 11px;
 }
 .command-row {
+  position: relative;
   border-top: 1px solid var(--border);
   padding: 9px 1px;
+}
+.command-row[draggable='true'] {
+  cursor: grab;
+  user-select: none;
+}
+.grip {
+  display: flex;
+  padding: 7px 4px 7px 0;
+  color: var(--dim);
+}
+.command-row:hover .grip {
+  color: var(--accent);
+}
+.command-row.moving {
+  opacity: 0.45;
+}
+.command-row[data-drop]::before {
+  content: '';
+  position: absolute;
+  inset-inline: 0;
+  height: 2px;
+  background: var(--accent);
+  border-radius: 2px;
+  pointer-events: none;
+  z-index: 1;
+  top: -1px;
+}
+.command-row[data-drop='after']::before {
+  top: auto;
+  bottom: -1px;
 }
 .command-row .row {
   gap: 3px;
@@ -453,7 +486,7 @@ p {
   overflow-wrap: anywhere;
 }
 .runtime {
-  padding-left: 26px;
+  padding-left: 49px;
 }
 .empty {
   text-align: center;

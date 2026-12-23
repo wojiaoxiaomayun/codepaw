@@ -1,5 +1,5 @@
 import { call } from 'mygo-runtime'
-import { reactive, shallowReactive, shallowRef } from 'vue'
+import { nextTick, reactive, ref, shallowReactive, shallowRef } from 'vue'
 import {
   Play,
   Rocket,
@@ -79,17 +79,59 @@ export function saveCommands(cwd: string, list: Command[]) {
   localStorage.setItem(prefix + key, JSON.stringify(list))
   catalog.set(key, list)
 }
-export function moveCommand(cwd: string, from: string, to: string) {
+function moveCommand(cwd: string, from: number, to: number) {
   const list = commands(cwd).slice()
-  const i = list.findIndex((c) => c.id === from)
-  const j = list.findIndex((c) => c.id === to)
-  if (i < 0 || j < 0 || i === j) return
-  list.splice(j, 0, list.splice(i, 1)[0])
+  if (!list[from] || !list[to] || from === to) return
+  list.splice(to, 0, list.splice(from, 1)[0])
   try {
     saveCommands(cwd, list)
   } catch (e) {
     toast(message(e))
   }
+}
+
+// The manager and the rail share the saved order, but each owns its drag.
+export function useCommandOrder(cwd: () => string, onDrag?: () => void) {
+  const type = 'application/x-codepaw-command'
+  const dragging = ref('')
+  const marker = ref<{ index: number; after: boolean }>()
+  function drag(e: DragEvent, id: string) {
+    if (!e.dataTransfer) return
+    onDrag?.()
+    dragging.value = id
+    e.dataTransfer.setData(type, id)
+    e.dataTransfer.effectAllowed = 'move'
+  }
+  function hover(e: DragEvent, index: number) {
+    if (!dragging.value || !e.dataTransfer) return
+    e.preventDefault()
+    e.dataTransfer.dropEffect = 'move'
+    const box = (e.currentTarget as HTMLElement).getBoundingClientRect()
+    const offset = e.clientY - box.top - box.height / 2
+    const from = commands(cwd()).findIndex((c) => c.id === dragging.value)
+    const after = Math.abs(offset) < 1 ? from < index : offset > 0
+    const gap = index + Number(after)
+    marker.value = gap === from || gap === from + 1 ? undefined : { index, after }
+  }
+  function end() {
+    dragging.value = ''
+    marker.value = undefined
+  }
+  function drop(e: DragEvent) {
+    const at = marker.value
+    if (at && dragging.value && e.dataTransfer?.getData(type) === dragging.value) {
+      const from = commands(cwd()).findIndex((c) => c.id === dragging.value)
+      const gap = at.index + Number(at.after)
+      moveCommand(cwd(), from, gap > from ? gap - 1 : gap)
+    }
+    end()
+  }
+  function step(e: KeyboardEvent, index: number, by: number) {
+    const button = e.currentTarget as HTMLElement
+    moveCommand(cwd(), index, index + by)
+    nextTick(() => button.focus())
+  }
+  return { dragging, marker, drag, hover, drop, end, step }
 }
 
 export function parseEnv(text: string) {
