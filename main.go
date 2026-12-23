@@ -49,6 +49,8 @@ var web embed.FS
 var updates = mygo.NewEvent[string]("codex")
 
 type Board struct {
+	storeMu       sync.Mutex
+	store         *workspaceStore
 	mu            sync.Mutex
 	gitWrite      sync.Mutex
 	rpc           *client
@@ -503,6 +505,7 @@ func main() {
 		c.stop()
 	}
 	board.ports.close()
+	board.closeStore()
 }
 
 func (b *Board) confirmClose(ask func(mygo.MessageOptions) bool) bool {

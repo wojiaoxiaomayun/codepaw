@@ -56,6 +56,7 @@ import GitView from './GitView.vue'
 import ProjectPicker from './ProjectPicker.vue'
 import { incomplete, queuedTodos } from './todos'
 import { restoreWorkspace } from './workspace'
+import { storeError } from './store'
 import Pane from './Pane.vue'
 import TaskCards from './TaskCards.vue'
 import TerminalPanel from './TerminalPanel.vue'
@@ -399,6 +400,7 @@ onUnmounted(() => window.removeEventListener('keydown', key))
         </div>
         <WindowButtons v-if="customButtons" />
       </header>
+      <div class="offline row" v-if="storeError">工作区同步失败 · {{ storeError }}</div>
       <div class="offline row" v-if="offline">
         {{ offline }}<button class="ml plain" @click="connect"><RotateCw :size="14" />重连</button>
       </div>
