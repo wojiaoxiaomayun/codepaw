@@ -26,6 +26,7 @@ type workspaceStore struct {
 var schema = []string{
 	`CREATE TABLE state (key TEXT PRIMARY KEY, value TEXT NOT NULL);
  INSERT INTO state VALUES ('version','1');`,
+	todoSchema,
 }
 
 // Queries below are compiled into the application. No SQL or table name is

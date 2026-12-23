@@ -1,10 +1,13 @@
-import { computed, reactive } from 'vue'
+import { computed, reactive, watch } from 'vue'
+import { call } from 'mygo-runtime'
+import { collection, library, nativeStore, writeStore } from './store'
 import { normalize } from './groups'
 import type { SessionConfig } from './defaults'
 import { hasDraft, reading, type Draft } from './draft'
 import { deleteFiles, readFiles, writeFiles } from './todoFiles'
 
 export type TodoRun = {
+  id?: string
   key: string
   threadId: string
   status: 'running' | 'waiting' | 'done' | 'failed' | 'interrupted'
@@ -82,8 +85,60 @@ function reload() {
     if (key?.startsWith(prefix)) loadEntry(key)
   }
 }
-reload()
+export async function initializeTodos() {
+  if (!nativeStore()) {
+    reload()
+    return
+  }
+  if (!library.value.state.todosImported) {
+    await navigator.locks.request('codepaw.todo.import', async () => {
+      reload()
+      const errors: string[] = []
+      const cards = []
+      for (let i = 0; i < localStorage.length; i++) {
+        const key = localStorage.key(i)
+        if (!key?.startsWith(prefix)) continue
+        const todo = records.get(key.slice(prefix.length))
+        if (!todo) {
+          errors.push(key)
+          continue
+        }
+        if (todo.files) {
+          try {
+            const files = await readFiles(todo.files.id)
+            if (
+              files.length !== todo.files.names.length ||
+              files.some((f, i) => f.name !== todo.files!.names[i])
+            )
+              throw Error()
+            await call('Board.PutTodoFiles', todo.files.id, JSON.stringify(files))
+          } catch {
+            errors.push(todo.title || key)
+            continue
+          }
+        }
+        cards.push(JSON.stringify(todo))
+      }
+      if (errors.length) throw new Error('待办或附件损坏，旧数据已保留，请检查后重试：' + errors.join('、'))
+      await writeStore('ImportTodos', cards, Number(localStorage.getItem('codepaw.todoConcurrency')) || 3)
+    })
+  }
+  watch(
+    library,
+    () => {
+      const ids = new Set<string>()
+      for (const t of collection<Todo>('todos')) {
+        ids.add(t.id)
+        const current = records.get(t.id)
+        if (!current || current.revision !== t.revision) records.set(t.id, t)
+      }
+      for (const id of records.keys()) if (!ids.has(id)) records.delete(id)
+    },
+    { immediate: true, flush: 'sync' },
+  )
+}
 window.addEventListener('storage', (event) => {
+  if (nativeStore()) return
   if (event.storageArea !== localStorage) return
   if (event.key === null) reload()
   else if (event.key.startsWith(prefix)) loadEntry(event.key)
@@ -125,13 +180,22 @@ export function unqueueTodo(todo: Todo) {
 }
 
 export function checkCurrent(todo: Todo) {
+  if (nativeStore()) {
+    const current = records.get(todo.id)
+    if (!current || current.revision !== todo.revision) throw new Error('待办已发生变化，请重新打开')
+    return
+  }
   const raw = localStorage.getItem(prefix + todo.id)
   if (!raw || JSON.parse(raw).revision !== todo.revision) throw new Error('待办已发生变化，请重新打开')
 }
 
-function persist(todo: Todo, previous?: Todo) {
+async function persist(todo: Todo, previous?: Todo) {
   if (previous) checkCurrent(previous)
   const next = { ...todo, revision: crypto.randomUUID() }
+  if (nativeStore()) {
+    await writeStore('SaveTodo', JSON.stringify(next), previous?.revision ?? '', !previous)
+    return next
+  }
   try {
     localStorage.setItem(prefix + next.id, JSON.stringify(next))
   } catch {
@@ -142,7 +206,11 @@ function persist(todo: Todo, previous?: Todo) {
 }
 
 export async function todoDraft(todo: Todo): Promise<Draft> {
-  const files = todo.files ? await readFiles(todo.files.id) : []
+  const files: Draft['files'] = todo.files
+    ? nativeStore()
+      ? JSON.parse(await call<string>('Board.TodoFiles', todo.files.id))
+      : await readFiles(todo.files.id)
+    : []
   const draft = { text: todo.title, files, pastes: todo.pastes, mentions: todo.mentions }
   if (reading(draft) || !hasDraft(draft)) throw new Error('待办内容不完整，请重新编辑')
   return draft
@@ -161,10 +229,15 @@ export async function saveTodo(
   if (draft.files.some((f) => f.kind === 'skill' && f.cwd && normalize(f.cwd) !== normalize(cwd)))
     throw new Error('请移除其他项目的技能后重新选择')
   const title = draft.pastes?.length || draft.mentions?.length ? draft.text : draft.text.trim()
-  const files = draft.files.length ? await writeFiles(draft.files) : undefined
+  const files = draft.files.length
+    ? nativeStore()
+      ? { id: crypto.randomUUID(), names: draft.files.map((f) => f.name) }
+      : await writeFiles(draft.files)
+    : undefined
+  if (files && nativeStore()) await call('Board.PutTodoFiles', files.id, JSON.stringify(draft.files))
   let next: Todo
   try {
-    next = persist(
+    next = await persist(
       {
         id: item?.id || crypto.randomUUID(),
         created: item?.created ?? Date.now(),
@@ -181,10 +254,10 @@ export async function saveTodo(
       item,
     )
   } catch (e) {
-    if (files) void deleteFiles(files.id).catch(console.warn)
+    if (files && !nativeStore()) void deleteFiles(files.id).catch(console.warn)
     throw e
   }
-  if (item?.files) void deleteFiles(item.files.id).catch(console.warn)
+  if (item?.files && !nativeStore()) void deleteFiles(item.files.id).catch(console.warn)
   return next
 }
 
@@ -194,17 +267,18 @@ export function updateRun(todo: Todo, run: TodoRun) {
 
 export function setTodoTarget(todo: Todo, target?: TodoTarget) {
   if (isRunning(todo) || todo.queue || !todo.cwd) return
-  persist({ ...todo, target }, todo)
+  return persist({ ...todo, target }, todo)
 }
 
 export function toggleTodo(todo: Todo) {
   if (isRunning(todo) || todo.queue) return
-  persist({ ...todo, done: !todo.done }, todo)
+  return persist({ ...todo, done: !todo.done }, todo)
 }
 
-export function removeTodo(todo: Todo) {
+export async function removeTodo(todo: Todo) {
   if (isRunning(todo) || todo.queue) return
   checkCurrent(todo)
+  if (nativeStore()) return writeStore('DeleteTodo', todo.id, todo.revision ?? '')
   try {
     localStorage.removeItem(prefix + todo.id)
   } catch {

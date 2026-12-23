@@ -1,4 +1,4 @@
-import { call, isMyGo } from 'mygo-runtime'
+import { call } from 'mygo-runtime'
 import { shallowRef, ref } from 'vue'
 
 export type Snapshot = { version: number; state: Record<string, string>; records: Record<string, unknown[]> }
@@ -25,14 +25,17 @@ export async function writeStore<T = void>(method: string, ...args: unknown[]) {
   }
 }
 export async function startStore() {
-  if (!isMyGo() && import.meta.env.DEV) return
+  // The Vite playground has no desktop database. Opt in when testing the IPC adapter.
+  if (import.meta.env.DEV && !new URLSearchParams(location.search).has('desktop')) return
   await refreshStore()
   if (!nativeStore()) {
-    if (import.meta.env.DEV) return // Standalone Vite preview and legacy browser fixtures.
     throw new Error('未能加载工作区数据库')
   }
-  const refresh = () => void refreshStore().then(() => (storeError.value = '')).catch(e => (storeError.value = String(e)))
-  window.addEventListener('focus',refresh)
-  changes?.addEventListener('message',refresh)
-  window.setInterval(refresh,2500)
+  const refresh = () =>
+    void refreshStore()
+      .then(() => (storeError.value = ''))
+      .catch((e) => (storeError.value = String(e)))
+  window.addEventListener('focus', refresh)
+  changes?.addEventListener('message', refresh)
+  window.setInterval(refresh, 2500)
 }

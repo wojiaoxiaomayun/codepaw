@@ -1,5 +1,7 @@
 import { createApp } from 'vue'
 import App from './App.vue'
+import { initializeTodos } from './todos'
+import { initializeQueue } from './todoRuns'
 import { startStore } from './store'
 import './style.css'
 import './panes.css'
@@ -12,6 +14,8 @@ window.addEventListener('contextmenu', (event) => event.preventDefault(), { capt
 async function boot() {
   try {
     await startStore()
+    await initializeTodos()
+    initializeQueue()
     createApp(App).mount('#app')
   } catch (err) {
     const panel = document.createElement('section')

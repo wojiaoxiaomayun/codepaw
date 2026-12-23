@@ -39,17 +39,17 @@ const label = computed(() =>
 )
 const options = computed(() => props.item.options || sessionDefaults.value)
 const confirm = ref(false)
-function chooseSession(target?: TodoTarget) {
+async function chooseSession(target?: TodoTarget) {
   try {
-    setTodoTarget(props.item, target)
+    await setTodoTarget(props.item, target)
   } catch (e) {
     toast(message(e))
   }
 }
-function change(remove = false) {
+async function change(remove = false) {
   try {
-    if (remove) removeTodo(props.item)
-    else toggleTodo(props.item)
+    if (remove) await removeTodo(props.item)
+    else await toggleTodo(props.item)
   } catch (e) {
     toast(message(e))
   }

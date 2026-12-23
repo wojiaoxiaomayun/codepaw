@@ -1,3 +1,5 @@
+import { call } from 'mygo-runtime'
+import { library, nativeStore, writeStore } from './store'
 import { computed, reactive, ref, watch } from 'vue'
 import { normalize } from './groups'
 import {
@@ -34,9 +36,10 @@ const lockName = (item: Todo) => 'codepaw.todo.run.' + item.id
 
 // The view may unmount while an approval dialog or the conversation is open.
 // Follow this turn until it settles, independently of the current route.
-async function follow(item: Todo, s: Session) {
-  let current = item
+export async function followTurn(s: Session, onUpdate: (run: TodoRun) => Promise<void>) {
+  const id = crypto.randomUUID()
   await new Promise<void>((resolve, reject) => {
+    let pending = Promise.resolve()
     function sync() {
       const status = s.prompts.length
         ? 'waiting'
@@ -46,6 +49,7 @@ async function follow(item: Todo, s: Session) {
             ? 'failed'
             : s.status
       const run: TodoRun = {
+        id,
         key: s.key,
         threadId: s.threadId,
         status,
@@ -56,17 +60,18 @@ async function follow(item: Todo, s: Session) {
               ? '已停止执行'
               : undefined,
       }
-      try {
-        if (current.run?.status !== status || current.run?.threadId !== s.threadId)
-          current = updateRun(current, run)
-        if (!s.active && !s.prompts.length) {
+      const settled = !s.active && !s.prompts.length
+      if (settled) stop()
+      pending = pending.then(() => onUpdate(run))
+      pending.then(
+        () => {
+          if (settled) resolve()
+        },
+        (e) => {
           stop()
-          resolve()
-        }
-      } catch (e) {
-        stop()
-        reject(e)
-      }
+          reject(e)
+        },
+      )
     }
     const stop = watch(() => [s.active, s.status, s.prompts.length, s.threadId], sync)
     sync()
@@ -88,7 +93,7 @@ function checkAvailable(todo: Todo, s?: Session) {
     throw new Error('所选会话正在使用中，请稍后再执行')
 }
 
-async function destination(todo: Todo) {
+export async function destination(todo: Todo) {
   const config = todo.options || sessionDefaults.value
   if (!todo.target) return { s: make(todo.cwd, config, undefined, false), created: true }
 
@@ -132,7 +137,12 @@ async function launch(todo: Todo) {
     }
     if (!sessions.value.includes(s)) throw new Error('会话已关闭，请重新执行')
     if (todo.target) checkAvailable(todo, s)
-    current = updateRun(todo, { key: s.key, threadId: s.threadId, status: 'running' })
+    current = await updateRun(todo, {
+      id: crypto.randomUUID(),
+      key: s.key,
+      threadId: s.threadId,
+      status: 'running',
+    })
   } catch (e) {
     if (created) closePane(s)
     throw e
@@ -148,7 +158,13 @@ async function launch(todo: Todo) {
   try {
     if (!todo.target) s.draft = draft
     const started = send(s, todo.target ? draft : undefined)
-    await Promise.all([started, follow(current, s)])
+    await Promise.all([
+      started,
+      followTurn(s, async (run) => {
+        if (current.run?.status !== run.status || current.run.threadId !== run.threadId)
+          current = await updateRun(current, { ...run, id: current.run?.id })
+      }),
+    ])
   } finally {
     // Keep the user's original settings alongside their unsent draft.
     if (!created) Object.assign(s, previous)
@@ -171,9 +187,41 @@ export const occupied = computed(
 )
 // A reload can display saved queue entries, but never authorizes replaying them.
 let dispatchEnabled = false
+export function initializeQueue() {
+  paused.value = !!queuedTodos.value.length
+  if (nativeStore()) {
+    concurrency.value = Number(library.value.state.concurrency) || 3
+    watch(
+      () => library.value.state.concurrency,
+      (n) => (concurrency.value = Number(n) || 3),
+    )
+    watch(
+      () => library.value.state.queuePaused,
+      (p) => {
+        paused.value = p === '1'
+      },
+    )
+    recoverRuns()
+    void cleanFreeSlots()
+  }
+}
+// A Web Lock is released on crash. Only clean a stale DB row after actually
+// acquiring the corresponding lock, including slots above a newly lowered limit.
+async function cleanFreeSlots() {
+  for (let n = 0; n < 8; n++)
+    await navigator.locks
+      .request('codepaw.todo.slot.' + n, { ifAvailable: true }, async (lock) => {
+        if (lock) await call('Board.ClearFreeSlot', n)
+      })
+      .catch((e) => toast(message(e)))
+}
+function saveOption(key: string, n: number) {
+  void writeStore('SetQueueOption', key, n).catch((e) => toast(message(e)))
+}
 export function setConcurrency(value: number) {
   if (!Number.isInteger(value) || value < 1 || value > 8) return
   concurrency.value = value
+  if (nativeStore()) return saveOption('concurrency', value)
   try {
     localStorage.setItem(limitKey, String(value))
   } catch {
@@ -187,6 +235,7 @@ export function pauseQueue(value: boolean) {
     heldProjects.clear()
     schedule()
   }
+  if (nativeStore()) return saveOption('queuePaused', Number(value))
   try {
     localStorage.setItem(pauseKey, JSON.stringify({ value, id: crypto.randomUUID() }))
   } catch {
@@ -194,6 +243,7 @@ export function pauseQueue(value: boolean) {
   }
 }
 window.addEventListener('storage', (e) => {
+  if (nativeStore()) return
   if (e.key === limitKey) concurrency.value = readLimit()
   if (e.key === pauseKey && e.newValue) paused.value = JSON.parse(e.newValue).value === true
 })
@@ -201,29 +251,28 @@ window.addEventListener('storage', (e) => {
 export function executeTodo(todo: Todo) {
   queueTasks([todo])
 }
-export function queueTasks(items: Todo[]) {
+export async function queueTasks(items: Todo[]) {
   if (!connected.value) return toast('请先连接 Codex')
   if (!queuedTodos.value.length) {
-    paused.value = false
-    heldProjects.clear()
+    pauseQueue(false)
   }
   dispatchEnabled = true
   let at = Math.max(Date.now(), (queuedTodos.value.at(-1)?.queue?.at ?? 0) + 1)
   try {
     for (const todo of items) {
       if (!todo.cwd || todo.queue || isRunning(todo) || startingTodos.has(todo.id)) continue
-      queueTodo(todo, at++)
+      await queueTodo(todo, at++)
     }
   } catch (e) {
     toast(message(e))
   }
   schedule()
 }
-export function changeQueue(todo: Todo, first = false) {
+export async function changeQueue(todo: Todo, first = false) {
   if (!todo.queue || startingTodos.has(todo.id)) return
   try {
-    if (first) queueTodo(todo, queuedTodos.value[0].queue!.at - 1)
-    else unqueueTodo(todo)
+    if (first) await queueTodo(todo, queuedTodos.value[0].queue!.at - 1)
+    else await unqueueTodo(todo)
   } catch (e) {
     toast(message(e))
   }
@@ -249,33 +298,40 @@ function schedule(delay = 0) {
 
 // Waiters do not own a slot. Locks span the whole turn, including questions,
 // and prevent two Board windows from running the same project or exceeding the limit.
-async function reserve(todo: Todo, slot = 0): Promise<boolean> {
-  if (slot >= concurrency.value || !canStart(todo)) return false
+export async function withExecution(
+  todo: Todo,
+  ready: () => boolean,
+  launch: () => Promise<void>,
+  slot = 0,
+): Promise<boolean> {
+  if (slot >= concurrency.value || !ready()) return false
   return navigator.locks.request('codepaw.todo.slot.' + slot, { ifAvailable: true }, async (lock) => {
-    if (!lock) return reserve(todo, slot + 1)
-    return navigator.locks.request(
-      'codepaw.todo.project.' + normalize(todo.cwd),
-      { ifAvailable: true },
-      async (project) => {
-        if (!project) return false
-        return navigator.locks.request(lockName(todo), { ifAvailable: true }, async (item) => {
-          if (!item || !canStart(todo)) return false
-          if (todo.target) {
-            return navigator.locks.request(
-              'codepaw.todo.thread.' + todo.target.id,
-              { ifAvailable: true },
-              async (thread) => {
-                if (!thread) return false
-                await launch(todo)
-                return true
-              },
-            )
-          }
-          await launch(todo)
-          return true
-        })
-      },
-    )
+    if (!lock) return withExecution(todo, ready, launch, slot + 1)
+    const keys = ['codepaw.todo.project.' + normalize(todo.cwd), lockName(todo)]
+    if (todo.target) keys.push('codepaw.todo.thread.' + todo.target.id)
+    async function acquire(i: number): Promise<boolean> {
+      if (i < keys.length)
+        return navigator.locks.request(keys[i], { ifAvailable: true }, (child) =>
+          child ? acquire(i + 1) : false,
+        )
+      if (!ready()) return false
+      const owner = crypto.randomUUID()
+      if (
+        nativeStore() &&
+        !(await call<boolean>('Board.ReserveSlot', slot, todo.cwd, todo.target?.id ?? '', owner))
+      ) {
+        void cleanFreeSlots()
+        return false
+      }
+      try {
+        if (!ready()) return false
+        await launch()
+        return true
+      } finally {
+        if (nativeStore()) await call('Board.ReleaseSlot', owner)
+      }
+    }
+    return acquire(0)
   })
 }
 
@@ -283,14 +339,18 @@ async function startQueued(todo: Todo) {
   startingTodos.set(todo.id, normalize(todo.cwd))
   let retry = false
   try {
-    retry = !(await reserve(todo))
+    retry = !(await withExecution(
+      todo,
+      () => canStart(todo),
+      () => launch(todo),
+    ))
     const result = todos.value.find((t) => t.id === todo.id)?.run?.status
     if (!retry && (result === 'failed' || result === 'interrupted')) holdProject(todo)
   } catch (e) {
     const current = queuedTodos.value.find((t) => t.id === todo.id && t.revision === todo.revision)
     if (current) {
       try {
-        unqueueTodo(current)
+        await unqueueTodo(current)
       } catch {
         paused.value = true
       }
@@ -302,7 +362,7 @@ async function startQueued(todo: Todo) {
     schedule(retry ? 600 : 0)
   }
 }
-const busyThreads = computed(
+export const busyThreads = computed(
   () =>
     new Set(
       sessions.value
@@ -362,7 +422,11 @@ export function recoverRuns() {
     void navigator.locks
       .request(lockName(todo), { ifAvailable: true }, (lock) => {
         if (lock && todo.run)
-          updateRun(todo, { ...todo.run, status: 'interrupted', error: '执行窗口已关闭，请核对会话后再试' })
+          return updateRun(todo, {
+            ...todo.run,
+            status: 'interrupted',
+            error: '执行窗口已关闭，请核对会话后再试',
+          })
       })
       .catch((e) => toast(message(e)))
   }
