@@ -25,6 +25,7 @@ import {
   X,
 } from 'lucide-vue-next'
 import { call } from 'mygo-runtime'
+import { calendarDay } from './timeZone'
 import { connected, interrupt, make, message, openProjectFolder, sessionDefaults, toast } from './board'
 import {
   taskList,
@@ -103,11 +104,10 @@ async function saveMemory() {
 }
 const active = computed(() => taskList.value.find((t) => t.id === selectedTask.value))
 const history = computed(() => runs.value.filter((r) => r.taskId === active.value?.id))
-const dates = computed(() => new Intl.DateTimeFormat('sv-SE', { timeZone: active.value?.zone }))
 const bySource = computed(() => history.value.filter((r) => !source.value || r.source === source.value))
-const markedDays = computed(() => new Set(bySource.value.map((r) => dates.value.format(r.created))))
+const markedDays = computed(() => new Set(bySource.value.map((r) => calendarDay(r.created))))
 const filtered = computed(() =>
-  bySource.value.filter((r) => !day.value || dates.value.format(r.created) === day.value),
+  bySource.value.filter((r) => !day.value || calendarDay(r.created) === day.value),
 )
 const tabs = computed(() =>
   active.value?.structured || history.value.some((r) => r.result)
@@ -329,7 +329,7 @@ function ask(t: Task) {
                 </template>
               </template>
               <p v-else>尚未执行</p>
-              <small v-if="t.next">下次执行　{{ formatTime(t.next, t.zone) }} · {{ t.zone }}</small>
+              <small v-if="t.next">下次执行　{{ formatTime(t.next) }}</small>
             </div>
             <div class="row card-footer">
               <button class="icon" title="打开任务目录" @click="openProjectFolder(t.workspace)">
@@ -403,9 +403,7 @@ function ask(t: Task) {
             <CalendarClock :size="17" class="accent" />
             {{ planLabel(active.plan) }}
             <span v-if="active.plan.paused">已暂停</span>
-            <span v-else-if="active.next"
-              >下次 {{ formatTime(active.next, active.zone) }} · {{ active.zone }}</span
-            >
+            <span v-else-if="active.next">下次 {{ formatTime(active.next) }}</span>
           </div>
           <div class="task-location">
             <button class="plain" @click="openProjectFolder(active.workspace)" :title="active.workspace">
@@ -434,13 +432,7 @@ function ask(t: Task) {
             </button>
           </div>
           <div v-if="tab === '执行记录'" class="row task-filters ml">
-            <DatePicker
-              label="按执行日期筛选"
-              v-model="day"
-              :zone="active.zone"
-              :marked="markedDays"
-              clearable
-            />
+            <DatePicker label="按执行日期筛选" v-model="day" :marked="markedDays" clearable />
             <ChoiceMenu
               kind="field"
               label="按触发来源筛选"
@@ -482,7 +474,7 @@ function ask(t: Task) {
                   >
                     <ChevronRight :size="16" />
                     <span
-                      >{{ formatTime(r.created, active.zone)
+                      >{{ formatTime(r.created)
                       }}<span class="compact-source">{{ sourceLabel(r) }}</span></span
                     >
                   </button>
@@ -534,11 +526,11 @@ function ask(t: Task) {
                     <dl class="stats">
                       <div>
                         <dt>开始时间</dt>
-                        <dd>{{ formatTime(r.start, active.zone) }}</dd>
+                        <dd>{{ formatTime(r.start) }}</dd>
                       </div>
                       <div v-if="r.end">
                         <dt>结束时间</dt>
-                        <dd>{{ formatTime(r.end, active.zone) }}</dd>
+                        <dd>{{ formatTime(r.end) }}</dd>
                       </div>
                       <div v-if="r.tokens" class="compact-tokens">
                         <dt>Token 用量</dt>
@@ -547,17 +539,15 @@ function ask(t: Task) {
                       <div v-if="r.planned">
                         <dt>原计划</dt>
                         <dd>
-                          {{ formatTime(r.planned, active.zone)
+                          {{ formatTime(r.planned)
                           }}<template v-if="r.missed > 1">
-                            至 {{ formatTime(r.lastMissed, active.zone) }} · 补跑首个时段</template
+                            至 {{ formatTime(r.lastMissed) }} · 补跑首个时段</template
                           >
                         </dd>
                       </div>
                       <div v-if="r.from">
                         <dt>会话范围</dt>
-                        <dd>
-                          {{ formatTime(r.from, active.zone) }} 至 {{ formatTime(r.until, active.zone) }}
-                        </dd>
+                        <dd>{{ formatTime(r.from) }} 至 {{ formatTime(r.until) }}</dd>
                       </div>
                     </dl>
                     <div v-if="r.result && Object.keys(fields(r)).length" class="row wrap">
@@ -596,7 +586,7 @@ function ask(t: Task) {
         </div>
         <div v-else-if="tab === '任务产出' && history.some((r) => r.files.length)">
           <div v-for="r in history.filter((r) => r.files.length)" :key="r.id" class="file-group">
-            <small>{{ formatTime(r.created, active.zone) }} · {{ r.output }}</small>
+            <small>{{ formatTime(r.created) }} · {{ r.output }}</small>
             <div class="row" v-for="f in r.files" :key="f.path">
               <input
                 type="checkbox"
@@ -623,7 +613,7 @@ function ask(t: Task) {
             </thead>
             <tbody>
               <tr v-for="r in history" :key="r.id">
-                <td>{{ formatTime(r.created, active.zone) }}</td>
+                <td>{{ formatTime(r.created) }}</td>
                 <td>{{ runStates[r.status] }}</td>
                 <td class="truncate brief" :title="r.error || r.summary">
                   {{ r.error || r.summary || '—' }}

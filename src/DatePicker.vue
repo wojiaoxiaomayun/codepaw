@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, useId } from 'vue'
+import { calendarDay } from './timeZone'
 import { CalendarDays, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight } from 'lucide-vue-next'
 
 const props = defineProps<{
   label: string
-  zone: string
   clearable?: boolean
   marked?: Set<string>
 }>()
@@ -16,7 +16,7 @@ const panel = ref<HTMLElement>()
 const shown = ref(false)
 const today = ref('')
 // Calendar arithmetic is independent of the WebView's time zone. Only "today"
-// needs an instant converted to the task's local date.
+// needs an instant converted to the workspace's local date.
 const cursor = ref(new Date())
 const year = computed(() => cursor.value.getUTCFullYear())
 const month = computed(() => cursor.value.getUTCMonth())
@@ -68,11 +68,7 @@ function close(restore = true) {
 async function toggle() {
   if (!panel.value) return
   if (panel.value.matches(':popover-open')) return close()
-  try {
-    today.value = new Intl.DateTimeFormat('sv-SE', { timeZone: props.zone }).format(Date.now())
-  } catch {
-    today.value = new Intl.DateTimeFormat('sv-SE').format(Date.now())
-  }
+  today.value = calendarDay(Date.now())
   const initial = value.value || props.marked?.values().next().value || today.value
   cursor.value = new Date(initial + 'T00:00:00Z')
   shown.value = true
@@ -128,7 +124,7 @@ onBeforeUnmount(cleanup)
     ref="trigger"
     type="button"
     class="date-trigger"
-    :title="label + ' · ' + zone"
+    :title="label"
     :aria-label="label + ' · ' + caption"
     aria-haspopup="dialog"
     :aria-controls="id"

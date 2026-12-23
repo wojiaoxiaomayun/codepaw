@@ -2,6 +2,7 @@
 import { computed, useId } from 'vue'
 import { RefreshCw } from 'lucide-vue-next'
 import { connected, connecting, now, quota } from './board'
+import { calendarDay, timeZone } from './timeZone'
 
 defineProps<{ compact?: boolean }>()
 const id = useId()
@@ -29,19 +30,22 @@ function percent(value: number) {
   return Number(value.toFixed(1)) + '%'
 }
 function time(t: number) {
-  return new Date(t).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false })
+  return new Date(t).toLocaleTimeString('zh-CN', {
+    timeZone: timeZone.value,
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  })
 }
 function resetText(t: number) {
   const date = new Date(t)
-  const today = new Date(now.value)
-  const tomorrow = new Date(today)
-  tomorrow.setDate(today.getDate() + 1)
+  const days = (Date.parse(calendarDay(t)) - Date.parse(calendarDay(now.value))) / 86400000
   const day =
-    date.toDateString() === today.toDateString()
+    days === 0
       ? '今天'
-      : date.toDateString() === tomorrow.toDateString()
+      : days === 1
         ? '明天'
-        : date.toLocaleDateString('zh-CN', { month: 'long', day: 'numeric' })
+        : date.toLocaleDateString('zh-CN', { timeZone: timeZone.value, month: 'long', day: 'numeric' })
   return day + ' ' + time(t) + (t <= now.value ? ' · 等待更新' : ' 重置')
 }
 </script>
@@ -131,7 +135,7 @@ function resetText(t: number) {
           >
             <span :style="{ width: w.remaining + '%' }"></span>
           </div>
-          <div v-if="w.reset" class="hint" :title="new Date(w.reset).toLocaleString('zh-CN')">
+          <div v-if="w.reset" class="hint" :title="new Date(w.reset).toLocaleString('zh-CN', { timeZone })">
             {{ resetText(w.reset) }}
           </div>
         </div>

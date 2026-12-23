@@ -12,10 +12,11 @@ import (
 
 func testTask(t *testing.T, b *Board) taskDefinition {
 	t.Helper()
-	return taskDefinition{ID: "task", Name: "周报", Zone: "Asia/Shanghai", Access: "workspace", Notify: "all", Session: "new", Structured: true, Refs: []string{}, Paths: []string{}}
+	return taskDefinition{ID: "task", Name: "周报", Access: "workspace", Notify: "all", Session: "new", Structured: true, Refs: []string{}, Paths: []string{}}
 }
 func TestTaskOutputFormats(t *testing.T) {
 	b := testBoard(t, t.TempDir())
+	mustOK(t, b.SetTimeZone("UTC", ""))
 	task := testTask(t, b)
 	task.Structured = false
 	task.History = "12d"
@@ -55,30 +56,33 @@ func TestTaskOutputFormats(t *testing.T) {
 }
 
 func TestTaskCalendar(t *testing.T) {
-	p := schedule{Zone: "Asia/Shanghai", Kind: "weekly", Days: []int{5}, Time: "18:00"}
+	loc, err := time.LoadLocation("Asia/Shanghai")
+	mustOK(t, err)
+	p := schedule{Kind: "weekly", Days: []int{5}, Time: "18:00"}
 	start := time.Date(2026, 12, 24, 4, 30, 0, 0, time.UTC)
-	n, e := p.next(start.UnixMilli())
+	n, e := p.next(start.UnixMilli(), loc)
 	mustOK(t, e)
 	if time.UnixMilli(n).UTC() != time.Date(2026, 12, 25, 10, 0, 0, 0, time.UTC) {
 		t.Fatal(n)
 	}
 	p.Kind = "weekdays"
-	m, e := p.next(n)
+	m, e := p.next(n, loc)
 	mustOK(t, e)
 	if m-n != 3*86400000 {
 		t.Fatal(m)
 	}
-	p.Zone = "America/New_York"
+	loc, err = time.LoadLocation("America/New_York")
+	mustOK(t, err)
 	p.Kind = "daily"
 	p.Time = "02:30"
-	n, e = p.next(time.Date(2026, 3, 7, 22, 0, 0, 0, time.UTC).UnixMilli())
+	n, e = p.next(time.Date(2026, 3, 7, 22, 0, 0, 0, time.UTC).UnixMilli(), loc)
 	mustOK(t, e)
 	if time.UnixMilli(n).UTC().Day() != 9 {
 		t.Fatal(n)
 	}
 	p.Kind = "once"
 	p.Date = "2026-03-08"
-	if _, e = p.next(start.UnixMilli()); e == nil {
+	if _, e = p.next(start.UnixMilli(), loc); e == nil {
 		t.Fatal("nonexistent local hour accepted")
 	}
 }
@@ -86,6 +90,7 @@ func TestTaskScheduledOnce(t *testing.T) {
 	dir := t.TempDir()
 	b := testBoard(t, dir)
 	other := testBoard(t, dir)
+	mustOK(t, b.SetTimeZone("Asia/Shanghai", ""))
 	task := testTask(t, b)
 	task.History = "yesterday"
 	task.Plan = schedule{Kind: "once", Date: time.Now().UTC().AddDate(0, 0, 2).Format("2006-01-02"), Time: "09:00"}

@@ -38,7 +38,6 @@
       name: '每周总结',
       workspace,
       refs: ['template'],
-      zone: 'Asia/Shanghai',
       history: 'yesterday',
       paths: ['D:\\example'],
       plan: { kind: 'daily', time: '09:00' },
@@ -69,6 +68,7 @@
       },
     ]
     let version = 1
+    let timeZone = 'Asia/Shanghai'
     window.readThreads = []
     let memory = ''
     window.doc = { text: '初稿', hash: '1' }
@@ -97,10 +97,16 @@
           memory = text
           return
         }
+        if (name === 'Board.SetTimeZone') {
+          if (body !== timeZone) throw Error('stale time zone')
+          window.savedZone = timeZone = method
+          version++
+          return
+        }
         if (name === 'Board.WorkspaceChanges')
           return structuredClone({
             version,
-            state: { todosImported: '1', concurrency: '3' },
+            state: { todosImported: '1', concurrency: '3', timeZone },
             records: { tasks: [task], resources, runs, todos: [] },
           })
         if (name === 'Board.Projects') return task.paths
@@ -130,7 +136,7 @@
             output: 'outputs\\new',
           })
           version++
-          return structuredClone({ run, text: '整理报告', resources, data: [] })
+          return structuredClone({ run, zone: timeZone, text: '整理报告', resources, data: [] })
         }
         if (name === 'Board.RecordTask') {
           const r = Object.assign(runs[0], body)
@@ -360,6 +366,73 @@
   check(await rows.first().getByRole('button', { name: '重试' }).isVisible(), 'retry missing')
   await page.screenshot({ path: 'build/task-interrupted.png', animations: 'disabled' })
   check(!(await page.evaluate(() => window.sent)), 'sent after cancellation')
+  const settings = page.locator('dialog.settings[open]')
+  const trigger = settings.getByRole('button', { name: /全局时区 ·/ })
+  const search = settings.getByRole('combobox', { name: /搜索城市/ })
+  async function openZone(city = '上海') {
+    await button('设置').click()
+    await settings.getByRole('tab', { name: '时间与时区' }).click()
+    check((await trigger.innerText()).includes(city), 'wrong initial time zone')
+    check(!(await settings.locator('select').count()), 'native select in settings')
+    check(
+      await trigger.locator('.truncate').evaluate((el) => el.scrollWidth <= el.clientWidth),
+      'zone clipped',
+    )
+  }
+  await openZone()
+  await page.screenshot({ path: 'build/tz-settings.png', animations: 'disabled' })
+  await trigger.press('ArrowDown')
+  await search.fill('UTC+8')
+  await settings.getByRole('option', { name: /上海/ }).waitFor()
+  await search.clear()
+  await settings.getByRole('option', { name: /协调世界时/ }).hover()
+  const options = settings.getByRole('option')
+  const first = await options.nth(0).boundingBox()
+  const second = await options.nth(1).boundingBox()
+  check(second.y - first.y - first.height >= 3.9, 'zone options touch')
+  await page.screenshot({ path: 'build/tz-menu.png', animations: 'disabled' })
+  await search.fill('纽约')
+  await search.press('Enter')
+  check((await trigger.innerText()).includes('纽约'), 'keyboard selection failed')
+  await settings.getByRole('button', { name: '取消' }).click()
+  await settings.waitFor({ state: 'hidden' })
+  check(!(await page.evaluate(() => window.savedZone)), 'cancel saved the change')
+  await page.setViewportSize({ width: 700, height: 550 })
+  await openZone()
+  await trigger.click()
+  const panel = settings.locator('.choice-panel:popover-open')
+  await search.waitFor()
+  const bounds = await panel.boundingBox()
+  check(
+    bounds.x >= 0 && bounds.x + bounds.width <= 700 && bounds.y >= 0 && bounds.y + bounds.height <= 550,
+    'zone menu clipped',
+  )
+  await page.screenshot({ path: 'build/tz-menu-narrow.png', animations: 'disabled' })
+  await search.fill('America/New_York')
+  await settings.getByRole('option', { name: /纽约/ }).click()
+  await settings.getByRole('button', { name: '保存设置' }).click()
+  await settings.waitFor({ state: 'hidden' })
+  check((await page.evaluate(() => window.savedZone)) === 'America/New_York', 'change not saved')
+  await rows.first().getByText('2026/12/21 11:00', { exact: false }).waitFor()
+  await date.click()
+  await calendar.locator('[data-date="2026-12-20"].marked').waitFor()
+  check(
+    !(await calendar.locator('[data-date="2026-12-22"].marked').count()),
+    'date filter stayed in prior zone',
+  )
+  await page.keyboard.press('Escape')
+  await openZone('纽约')
+  const resetZone = settings.getByRole('button', { name: '使用系统时区' })
+  if (await resetZone.isEnabled()) await resetZone.click()
+  await trigger.click()
+  check(
+    (await settings.getByRole('option', { selected: true }).innerText()).includes('系统'),
+    'reset did not select the system zone',
+  )
+  await page.keyboard.press('Escape')
+  await settings.getByRole('button', { name: '取消' }).click()
+  await settings.waitFor({ state: 'hidden' })
+  check((await page.evaluate(() => window.savedZone)) === 'America/New_York', 'cancel applied reset')
   check(!errors.length, errors.join('\n'))
-  return 'Passed resources, execution, history scope and dates, filters, metrics, memory, conflicts and early stop'
+  return 'Passed resources, execution, history, filters, metrics, memory, conflicts, early stop and global time zone'
 }

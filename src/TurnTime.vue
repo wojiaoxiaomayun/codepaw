@@ -4,6 +4,7 @@ import { ChevronRight } from 'lucide-vue-next'
 import type { Item } from './board'
 import ReplyActions from './ReplyActions.vue'
 import { formatTurnTime } from './turnTiming'
+import { calendarDay, timeZone } from './timeZone'
 
 const props = defineProps<{ item: Item; reply?: Item; forking: boolean }>()
 const emit = defineEmits<{ fork: [turnId: string] }>()
@@ -20,8 +21,13 @@ const range = computed(() => {
   if (startedAtMs == null || completedAtMs == null) return
   const start = new Date(startedAtMs)
   const end = new Date(completedAtMs)
-  const date = start.toDateString() === end.toDateString() ? undefined : 'short'
-  const format = new Intl.DateTimeFormat('zh-CN', { dateStyle: date, timeStyle: 'medium', hour12: false })
+  const date = calendarDay(startedAtMs) === calendarDay(completedAtMs) ? undefined : 'short'
+  const format = new Intl.DateTimeFormat('zh-CN', {
+    timeZone: timeZone.value,
+    dateStyle: date,
+    timeStyle: 'medium',
+    hour12: false,
+  })
   return '开始 ' + format.format(start) + ' · 结束 ' + format.format(end)
 })
 </script>

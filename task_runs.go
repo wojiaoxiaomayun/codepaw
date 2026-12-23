@@ -74,6 +74,7 @@ func replaceRun(tx *sql.Tx, r taskRun, expected string) error {
 }
 
 type claim struct {
+	Zone      string     `json:"zone"`
 	Run       taskRun    `json:"run"`
 	Text      string     `json:"text"`
 	Resources []resource `json:"resources"`
@@ -81,7 +82,7 @@ type claim struct {
 }
 
 // Windows like "7d" remain valid for existing tasks. Day offsets use the
-// task's local clock, including across daylight saving transitions.
+// workspace clock, including across daylight saving transitions.
 func recentDays(window string) int {
 	n, err := strconv.Atoi(strings.TrimSuffix(window, "d"))
 	if err != nil || n < 1 || n > 365 || strconv.Itoa(n)+"d" != window {
@@ -90,8 +91,7 @@ func recentDays(window string) int {
 	return n
 }
 
-func historyWindow(t taskDefinition, at int64) (int64, int64) {
-	loc, _ := time.LoadLocation(t.Zone)
+func historyWindow(t taskDefinition, at int64, loc *time.Location) (int64, int64) {
 	now := time.UnixMilli(at).In(loc)
 	midnight := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, loc)
 	switch t.History {
@@ -131,10 +131,14 @@ func (b *Board) ClaimTask(ctx context.Context, id, revision string) (out claim, 
 		if at == 0 {
 			at = r.Created
 		}
-		if r.Until == 0 {
-			r.From, r.Until = historyWindow(t, at)
+		loc, err := workspaceLocation(tx)
+		if err != nil {
+			return err
 		}
-		loc, _ := time.LoadLocation(t.Zone)
+		out.Zone = loc.String()
+		if r.Until == 0 {
+			r.From, r.Until = historyWindow(t, at, loc)
+		}
 		stamp := time.UnixMilli(r.Start).In(loc)
 		r.Output = filepath.Join("outputs", stamp.Format("2006-01-02"), stamp.Format("150405")+"-"+r.ID[:8])
 		out.Run = r

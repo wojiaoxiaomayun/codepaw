@@ -33,7 +33,16 @@
           case 'Board.TrayState':
             return true
           case 'Board.WorkspaceChanges':
-            return structuredClone({ version, records, state: { todosImported: '1', concurrency: '3' } })
+            return structuredClone({
+              version,
+              records,
+              state: { todosImported: '1', concurrency: '3', timeZone: window.zone },
+            })
+          case 'Board.SetTimeZone':
+            if (body !== '' || window.zone) throw Error('unexpected zone change')
+            window.zone = name
+            version++
+            return
           case 'Board.Projects':
             return ['D:\\素材']
           case 'Board.TaskRoot':
@@ -269,6 +278,7 @@
   await page.screenshot({ path: 'build/task-dialog-compact.png', animations: 'disabled' })
   const footerY = await checkEditor()
   await button('添加会话记录').click()
+  check(!(await modal.innerText()).includes('时区'), 'manual task has a private time zone')
   await button(/时间范围/).click()
   await page.getByRole('option', { name: '自定义最近天数' }).click()
   await modal.getByRole('spinbutton', { name: '最近天数' }).fill('12')
@@ -296,6 +306,7 @@
   await page.getByRole('option', { name: '42 分', exact: true }).click()
   await button(/重复规则/).click()
   await page.getByRole('option', { name: '每周' }).click()
+  check(!(await modal.innerText()).includes('时区'), 'time zone belongs in global settings')
   await modal.getByText('会话、通知与输出', { exact: true }).click()
   await button(/通知 ·/).click()
   await page.getByRole('option', { name: '静默' }).waitFor()
@@ -319,6 +330,14 @@
   await button('保存').click()
   await modal.waitFor({ state: 'hidden' })
   const [simple, advanced] = await page.evaluate(() => window.saves)
+  check(
+    await page.evaluate(() => window.zone === Intl.DateTimeFormat().resolvedOptions().timeZone),
+    'missing system zone',
+  )
+  check(
+    [simple, advanced].every((task) => !('zone' in task) && !('zone' in task.plan)),
+    'task saved a private zone',
+  )
   check(!simple.history && !simple.structured && !simple.fetch && !simple.plan.kind, 'non-generic defaults')
   check(
     advanced.history === '12d' &&

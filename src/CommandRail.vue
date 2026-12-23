@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { clockTime } from './timeZone'
 import { computed, defineAsyncComponent, inject, nextTick, onBeforeUnmount, ref, watch, type Ref } from 'vue'
 import {
   Copy,
@@ -44,7 +45,7 @@ const instances = computed(() => history(props.cwd, target.value))
 const instanceChoices = computed(() =>
   instances.value.map((r) => ({
     value: r.key,
-    label: new Date(r.started).toLocaleTimeString() + ' · ' + states[r.state],
+    label: clockTime(r.started) + ' · ' + states[r.state],
   })),
 )
 const run = computed(

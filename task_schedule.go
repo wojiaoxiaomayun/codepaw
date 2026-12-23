@@ -12,7 +12,6 @@ import (
 
 type schedule struct {
 	Kind    string `json:"kind"`
-	Zone    string `json:"zone"`
 	Time    string `json:"time"`
 	Date    string `json:"date"`
 	Minutes int    `json:"minutes"`
@@ -22,13 +21,9 @@ type schedule struct {
 
 // Return the first occurrence strictly after the anchor. Calendar schedules
 // follow local wall time; intervals keep their original cadence after sleep.
-func (p schedule) next(anchor int64) (int64, error) {
+func (p schedule) next(anchor int64, loc *time.Location) (int64, error) {
 	if p.Kind == "" {
 		return 0, nil
-	}
-	loc, err := time.LoadLocation(p.Zone)
-	if err != nil || p.Zone == "" {
-		return 0, errors.New("无效时区")
 	}
 	start := time.UnixMilli(anchor).In(loc)
 	if p.Kind == "interval" {
@@ -77,10 +72,18 @@ func (p schedule) next(anchor int64) (int64, error) {
 	return 0, errors.New("请至少选择一天")
 }
 func (b *Board) SchedulePreview(p schedule) ([]int64, error) {
+	s, err := b.library()
+	if err != nil {
+		return nil, err
+	}
+	loc, err := workspaceLocation(s.db)
+	if err != nil {
+		return nil, err
+	}
 	a := time.Now().UnixMilli()
 	out := []int64{}
 	for range 3 {
-		n, err := p.next(a)
+		n, err := p.next(a, loc)
 		if err != nil {
 			return nil, err
 		}
@@ -137,8 +140,12 @@ func (s *workspaceStore) tick(now int64, online bool) error {
 			if task.Next == 0 || task.Next > now {
 				return nil
 			}
+			loc, err := workspaceLocation(tx)
+			if err != nil {
+				return err
+			}
 			at := task.Next
-			next, err := task.Plan.next(at)
+			next, err := task.Plan.next(at, loc)
 			if err != nil {
 				return err
 			}
@@ -152,7 +159,7 @@ func (s *workspaceStore) tick(now int64, online bool) error {
 			}
 			for next != 0 && next <= now {
 				last = next
-				next, err = task.Plan.next(last)
+				next, err = task.Plan.next(last, loc)
 				if err != nil {
 					return err
 				}
@@ -176,6 +183,9 @@ func (s *workspaceStore) tick(now int64, online bool) error {
 			case busyTask(tx, id):
 				run.Status = "skipped"
 				run.Error = "上次执行尚未结束"
+			}
+			if run.Status == "skipped" {
+				run.From, run.Until = historyWindow(task, at, loc)
 			}
 			return insertRun(tx, run)
 		})

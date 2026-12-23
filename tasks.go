@@ -41,7 +41,6 @@ type taskDefinition struct {
 	Approval   string   `json:"approval"`
 	Plan       schedule `json:"plan"`
 	Next       int64    `json:"next"`
-	Zone       string   `json:"zone"`
 	Model      string   `json:"model"`
 	Access     string   `json:"access"`
 	Effort     string   `json:"effort"`
@@ -270,13 +269,13 @@ func (b *Board) SaveTask(t taskDefinition, body, expected string) error {
 			return errors.New("会话记录的时间范围无效")
 		}
 	}
-	if _, err := time.LoadLocation(t.Zone); err != nil || t.Zone == "" {
-		return errors.New("无效时区")
+	loc, e := workspaceLocation(s.db)
+	if e != nil {
+		return e
 	}
-	t.Plan.Zone = t.Zone
 	t.Hash = digest([]byte(body))
 	now := time.Now().UnixMilli()
-	t.Next, e = t.Plan.next(now)
+	t.Next, e = t.Plan.next(now, loc)
 	if e != nil {
 		return e
 	}
@@ -359,10 +358,16 @@ func (b *Board) SaveTask(t taskDefinition, body, expected string) error {
 	}
 	defer root.Remove(temp)
 	return s.write(func(tx *sql.Tx) error {
+		current, err := workspaceLocation(tx)
+		if err != nil {
+			return err
+		}
+		if current.String() != loc.String() {
+			return errConflict
+		}
 		if busyTask(tx, t.ID) {
 			return errors.New("任务运行中，请结束后再修改")
 		}
-		var err error
 		_, t.Approval, err = taskInputs(tx, t)
 		if err != nil {
 			return err
@@ -411,7 +416,11 @@ func (b *Board) ManageTask(id, revision, action string) error {
 			t.Plan = schedule{}
 		case "resume":
 			t.Plan.Paused = false
-			t.Next, err = t.Plan.next(time.Now().UnixMilli())
+			loc, err := workspaceLocation(tx)
+			if err != nil {
+				return err
+			}
+			t.Next, err = t.Plan.next(time.Now().UnixMilli(), loc)
 			if err != nil || t.Next == 0 {
 				return errors.New("请重新设置执行时间")
 			}

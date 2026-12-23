@@ -6,6 +6,7 @@ export type Choice = {
   value: string
   label: string
   hint?: string
+  keywords?: string
   tag?: string
   icon?: Component
   caution?: boolean
@@ -56,7 +57,7 @@ const choices = computed(() => {
   return props.options.filter(
     (o) =>
       !q ||
-      [o.label, props.kind === 'field' ? o.hint : o.value, o.group?.name, o.tag].some((v) =>
+      [o.label, props.kind === 'field' ? o.hint : o.value, o.group?.name, o.tag, o.keywords].some((v) =>
         v?.toLowerCase().includes(q),
       ),
   )

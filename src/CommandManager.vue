@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { call } from 'mygo-runtime'
+import { clockTime } from './timeZone'
 import {
   ArrowLeft,
   Check,
@@ -258,7 +259,7 @@ function importFromDraft() {
             <button type="button" class="icon lit" title="运行或打开终端" @click="start(c)"><Play /></button>
           </div>
           <div v-for="run in history(cwd, c.id)" :key="run.key" class="row runtime">
-            {{ states[run.state] }} · {{ new Date(run.started).toLocaleTimeString() }}
+            {{ states[run.state] }} · {{ clockTime(run.started) }}
             <button type="button" class="plain ml" @click="showTerminal(run)">
               <SquareTerminal :size="14" />打开终端
             </button>

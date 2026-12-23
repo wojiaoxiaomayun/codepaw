@@ -3,6 +3,7 @@ import App from './App.vue'
 import { initializeTodos } from './todos'
 import { initializeQueue } from './todoRuns'
 import { startStore } from './store'
+import { initTimeZone } from './timeZone'
 import './style.css'
 import './panes.css'
 import './markdown.css'
@@ -14,6 +15,7 @@ window.addEventListener('contextmenu', (event) => event.preventDefault(), { capt
 async function boot() {
   try {
     await startStore()
+    await initTimeZone()
     await initializeTodos()
     initializeQueue()
     createApp(App).mount('#app')

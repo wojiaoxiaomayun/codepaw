@@ -4,6 +4,7 @@ import { call } from 'mygo-runtime'
 import {
   Bell,
   Check,
+  Clock3,
   CodeXml,
   Cpu,
   Download,
@@ -36,6 +37,8 @@ import { desktop, syncDesktop } from './icons'
 import SessionOptions from './SessionOptions.vue'
 import ProxySettings from './ProxySettings.vue'
 import EditorSettings from './EditorSettings.vue'
+import TimeZoneSettings from './TimeZoneSettings.vue'
+import { setTimeZone, systemZone, timeZone } from './timeZone'
 import { savedEditors, saveEditors, type ProjectEditor } from './editors'
 import {
   appVersion,
@@ -53,15 +56,23 @@ const dialog = ref<HTMLDialogElement>()
 const props = defineProps<{ light: boolean; initialTab: 'session' | 'editors' | 'updates' }>()
 const draft = defineModel<Preferences>({ required: true })
 const editorDraft = ref<ProjectEditor[]>()
+const initialZone = ref(timeZone.value)
+const zoneDraft = ref(initialZone.value)
+const zoneChanged = computed(() => zoneDraft.value !== initialZone.value)
+watch(timeZone, (zone) => {
+  if (!zoneChanged.value) zoneDraft.value = initialZone.value = zone
+})
 const saving = ref(false)
 const dirty = computed(
   () =>
+    zoneChanged.value ||
     editorDraft.value !== undefined ||
     (Object.keys(savedSettings) as (keyof Preferences)[]).some((k) => draft.value[k] !== savedSettings[k]),
 )
 const tabs = [
   { id: 'session', label: '模型与权限', icon: Cpu },
   { id: 'appearance', label: '外观', icon: Palette },
+  { id: 'time', label: '时间与时区', icon: Clock3 },
   { id: 'editors', label: '外部编辑器', icon: CodeXml },
   { id: 'proxy', label: '网络代理', icon: Globe },
   { id: 'window', label: '窗口与通知', icon: Bell },
@@ -150,6 +161,7 @@ function navigateTabs(event: KeyboardEvent) {
 
 function resetAll() {
   draft.value = factoryDefaults()
+  zoneDraft.value = systemZone
   editorDraft.value = savedEditors.value.length ? [] : undefined
   error.value = ''
 }
@@ -159,12 +171,21 @@ async function save() {
   saving.value = true
   try {
     const previous = [savedSettings.proxyMode, savedSettings.proxyAddress]
+    if (editorDraft.value || zoneChanged.value) proxyAddress(draft.value.proxyMode, draft.value.proxyAddress)
     if (editorDraft.value) {
-      proxyAddress(draft.value.proxyMode, draft.value.proxyAddress)
       try {
         await saveEditors(editorDraft.value)
       } catch (e) {
         active.value = 'editors'
+        throw e
+      }
+    }
+    if (zoneChanged.value) {
+      try {
+        await setTimeZone(zoneDraft.value, initialZone.value)
+        initialZone.value = zoneDraft.value
+      } catch (e) {
+        active.value = 'time'
         throw e
       }
     }
@@ -355,6 +376,17 @@ async function save() {
             </div>
           </div>
         </section>
+      </div>
+
+      <div
+        v-show="active === 'time'"
+        id="settings-time"
+        class="panel scroll"
+        role="tabpanel"
+        aria-labelledby="tab-time"
+      >
+        <h4>全局时区</h4>
+        <TimeZoneSettings v-if="active === 'time'" v-model="zoneDraft" @update:model-value="error = ''" />
       </div>
 
       <div

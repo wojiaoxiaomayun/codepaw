@@ -1,4 +1,5 @@
 import { computed, markRaw, nextTick, reactive, ref, watch } from 'vue'
+import { timeZone } from './timeZone'
 import { isDocument, summarizeChanges, type EditSummary, type FileChange } from './turnChanges'
 import { isExecution, recordStep, settleStep } from './execution'
 import { makeTurnTime, type TurnTimes } from './turnTiming'
@@ -234,7 +235,7 @@ export function shortTime(t: number) {
   if (mins < 1) return '刚刚'
   if (mins < 60) return mins + ' 分钟前'
   if (mins < 1440) return Math.floor(mins / 60) + ' 小时前'
-  return d.toLocaleDateString('zh-CN', { month: 'short', day: 'numeric' })
+  return d.toLocaleDateString('zh-CN', { timeZone: timeZone.value, month: 'short', day: 'numeric' })
 }
 export function duration(s: Session) {
   const seconds = Math.floor((s.active ? now.value - s.started : s.elapsed) / 1000)

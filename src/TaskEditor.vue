@@ -20,6 +20,7 @@ import ResourceLinks from './ResourceLinks.vue'
 import { expandResources, matches, resourceDocs } from './resources'
 import { formatTime, newPlan, newTask, pickTaskFolder, schedulerKinds, type Task } from './tasks'
 import { writeStore } from './store'
+import { timeZone } from './timeZone'
 const props = defineProps<{ original?: Task; duplicate: boolean }>()
 const emit = defineEmits<{ close: []; saved: [string, boolean] }>()
 const dialog = ref<HTMLDialogElement>()
@@ -109,7 +110,7 @@ function addRef(id: string) {
   text.value = text.value.slice(0, mention.value?.index)
   if (!form.value.refs.includes(id)) form.value.refs.push(id)
 }
-if (!form.value.plan.kind) form.value.plan = { ...newPlan(), kind: 'daily', zone: form.value.zone }
+if (!form.value.plan.kind) form.value.plan = { ...newPlan(), kind: 'daily' }
 if (props.duplicate) {
   Object.assign(form.value, {
     id: crypto.randomUUID(),
@@ -192,7 +193,7 @@ watch(
   { immediate: true },
 )
 watch(
-  () => [enabled.value, form.value.zone, JSON.stringify(form.value.plan)],
+  () => [enabled.value, timeZone.value, JSON.stringify(form.value.plan)],
   (_, __, cleanup) => {
     times.value = []
     scheduleError.value = ''
@@ -200,10 +201,7 @@ watch(
     let stale = false
     const timer = setTimeout(async () => {
       try {
-        const dates = await call<number[]>('Board.SchedulePreview', {
-          ...form.value.plan,
-          zone: form.value.zone,
-        })
+        const dates = await call<number[]>('Board.SchedulePreview', form.value.plan)
         if (!stale) {
           times.value = dates
           if (!dates.length) scheduleError.value = '请选择未来的日期和时间'
@@ -239,12 +237,6 @@ async function save(start = false) {
   }
   if (t.history && scope.value === 'selected' && !t.paths.length) {
     problem.value = '请至少选择一个项目'
-    return
-  }
-  try {
-    new Intl.DateTimeFormat('zh-CN', { timeZone: t.zone })
-  } catch {
-    problem.value = '请填写有效的时区名称，例如 Asia/Shanghai'
     return
   }
   if (context.value.error) {
@@ -378,9 +370,6 @@ async function save(start = false) {
             <small v-if="!projects.length">请先添加项目，或更改授权范围。</small>
           </div>
           <small>将所选范围的提问和正式回复提供给本次 Codex 会话，排除本任务生成的会话。</small>
-          <label v-if="!enabled"
-            >时区<input v-model.trim="form.zone" required placeholder="Asia/Shanghai"
-          /></label>
         </div>
         <div class="settings-list">
           <div class="setting task-directory">
@@ -445,7 +434,7 @@ async function save(start = false) {
               <div class="lib-label" v-else>时间<TimeField v-model="form.plan.time" /></div>
             </div>
             <div v-if="form.plan.kind === 'once'" class="lib-label">
-              日期<DatePicker v-model="form.plan.date" :zone="form.zone" label="执行日期" />
+              日期<DatePicker v-model="form.plan.date" label="执行日期" />
             </div>
             <div class="inline weekdays" v-if="form.plan.kind === 'weekly'">
               <label v-for="(d, i) in weekdays" :key="d" class="inline"
@@ -455,10 +444,9 @@ async function save(start = false) {
             <small v-if="scheduleError" class="lib-error">{{ scheduleError }}</small>
             <small v-else-if="form.plan.paused">当前已暂停，恢复后按计划执行</small>
             <small v-else-if="times.length"
-              >预计执行 · {{ times.map((d) => formatTime(d, form.zone)).join('、') }}</small
+              >预计执行 · {{ times.map((d) => formatTime(d)).join('、') }}</small
             >
             <small v-else>正在计算执行时间…</small>
-            <label>时区<input v-model.trim="form.zone" required placeholder="Asia/Shanghai" /></label>
           </div>
           <details
             class="advanced"

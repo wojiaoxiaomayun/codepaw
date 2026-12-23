@@ -33,6 +33,9 @@ var schema = []string{
 	todoSchema,
 	resourceSchema,
 	taskSchema,
+	// Back up existing workspaces before replacing per-task zones. The first
+	// WebView supplies the system IANA name before the scheduler starts.
+	`INSERT OR IGNORE INTO state VALUES ('timeZone','');`,
 }
 
 // Queries below are compiled into the application. No SQL or table name is
@@ -81,7 +84,7 @@ func (s *workspaceStore) upgrade(versions []string) error {
 		return nil
 	}
 	if current > 0 {
-		if _, err := s.backup(); err != nil {
+		if _, err := s.backup(time.Local); err != nil {
 			return fmt.Errorf("升级前备份失败: %w", err)
 		}
 	}
@@ -108,12 +111,12 @@ func (s *workspaceStore) upgrade(versions []string) error {
 	return tx.Commit()
 }
 
-func (s *workspaceStore) backup() (string, error) {
+func (s *workspaceStore) backup(loc *time.Location) (string, error) {
 	folder := filepath.Join(s.dir, "backups")
 	if err := os.MkdirAll(folder, 0700); err != nil {
 		return "", err
 	}
-	path := filepath.Join(folder, "codepaw-"+time.Now().Format("20060102-150405")+"-"+uuid.NewString()[:8]+".db")
+	path := filepath.Join(folder, "codepaw-"+time.Now().In(loc).Format("20060102-150405")+"-"+uuid.NewString()[:8]+".db")
 	if _, err := s.db.Exec("VACUUM INTO ?", path); err != nil {
 		return "", err
 	}
@@ -125,7 +128,11 @@ func (b *Board) BackupWorkspace() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return s.backup()
+	loc, err := workspaceLocation(s.db)
+	if err != nil {
+		return "", err
+	}
+	return s.backup(loc)
 }
 
 func (b *Board) library() (*workspaceStore, error) {
