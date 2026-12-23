@@ -50,6 +50,13 @@ function later() {
 function place(el: HTMLElement, anchor: HTMLElement) {
   const box = anchor.getBoundingClientRect()
   const gap = 8
+  const menu = anchor.closest('.suggest')?.getBoundingClientRect()
+  if (menu && innerWidth - menu.right >= 360) {
+    el.style.maxWidth = innerWidth - menu.right - 2 * gap + 'px'
+    el.style.left = menu.right + gap + 'px'
+    el.style.top = Math.max(gap, Math.min(box.top - 16, innerHeight - el.offsetHeight - gap)) + 'px'
+    return
+  }
   const above = box.top - 2 * gap
   const below = innerHeight - box.bottom - 2 * gap
   const up = above > below
@@ -58,13 +65,16 @@ function place(el: HTMLElement, anchor: HTMLElement) {
   el.style.top = Math.max(gap, up ? box.top - gap - el.offsetHeight : box.bottom + gap) + 'px'
 }
 async function open(anchor: HTMLElement, expand: boolean) {
-  const cwd = anchor.closest<HTMLElement>('[data-source-root]')?.dataset.sourceRoot
-  const path = anchor.dataset.source
-  if (!cwd || !path || !anchor.isConnected || full.value) return
+  if (full.value) return
   clearTimeout(delay)
   keep()
-  const existing = file.value?.anchor === anchor && file.value.cwd === cwd && file.value.path === path
+  // Selecting code can blur the input and unmount the @ option. The visible
+  // preview still owns its file and can expand without re-reading the option.
+  const existing = expand && file.value?.anchor === anchor
   if (!existing) {
+    const cwd = anchor.closest<HTMLElement>('[data-source-root]')?.dataset.sourceRoot
+    const path = anchor.dataset.source
+    if (!cwd || !path || !anchor.isConnected) return
     dismiss()
     file.value = {
       anchor,
@@ -87,7 +97,7 @@ async function open(anchor: HTMLElement, expand: boolean) {
   }
   if (existing) return
   try {
-    const result = await call<string>('Board.PreviewFile', cwd, path)
+    const result = await call<string>('Board.PreviewFile', current.cwd, current.path)
     if (file.value !== current) return
     if (typeof result !== 'string') throw Error('请在桌面版中预览文件')
     code.value = result
@@ -96,7 +106,7 @@ async function open(anchor: HTMLElement, expand: boolean) {
   }
 }
 function reference(event: Event) {
-  return (event.target as Element)?.closest?.<HTMLElement>('button.source-link[data-source]')
+  return (event.target as Element)?.closest?.<HTMLElement>('[data-source-root] button[data-source]')
 }
 function hover(event: PointerEvent) {
   if (event.pointerType === 'touch' || full.value) return
@@ -120,11 +130,17 @@ function scroll(event: Event) {
   if (file.value && !full.value && !panel.value?.contains(event.target as Node)) hide()
 }
 function escape(event: KeyboardEvent) {
-  if (event.key === 'Escape' && file.value && !full.value) {
+  if (full.value || !file.value) return
+  if (event.key === 'Escape') {
     event.preventDefault()
     event.stopPropagation()
     hide()
-  }
+  } else if (file.value.anchor.closest('.suggest')) hide()
+}
+function keepSuggestionFocus(event: MouseEvent) {
+  // The @ picker closes on blur. Keep it mounted for actions in the hover card.
+  if (!full.value && file.value?.anchor.closest('.suggest') && (event.target as Element).closest('button'))
+    event.preventDefault()
 }
 function close() {
   if (full.value) (panel.value as HTMLDialogElement)?.close()
@@ -177,6 +193,7 @@ onUnmounted(() => {
       :popover="full ? undefined : 'manual'"
       :aria-label="full ? '文件预览' : '文件速览'"
       @pointerenter="keep"
+      @mousedown="keepSuggestionFocus"
       @pointerleave="!full && later()"
       @click.self="close"
       @close="dismiss"
@@ -235,9 +252,19 @@ button.source-link:not(:disabled):hover {
   text-underline-offset: 3px;
 }
 .file-block button.source-link {
+  display: inline-flex;
+  gap: 5px;
+  min-width: 0;
   white-space: nowrap;
   color: var(--accent);
   max-width: 100%;
+}
+.file-block button.source-link::before {
+  flex: none;
+  margin-right: 0;
+}
+.file-block button:last-child {
+  flex: none;
 }
 .source-link code {
   color: inherit;

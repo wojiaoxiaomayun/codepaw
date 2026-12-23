@@ -5,6 +5,7 @@ import {
   Brain,
   CornerDownLeft,
   Cpu,
+  Eye,
   FileCode2,
   FileDiff,
   FileSearch,
@@ -197,7 +198,15 @@ function drop(e: DragEvent) {
 }
 
 type Match = { kind: 'file' | 'command' | 'skill'; start: number; end: number; query: string }
-type Row = { label: string; note: string; icon: Component; run: () => void; title?: string; thread?: boolean }
+type Row = {
+  label: string
+  note: string
+  icon: Component
+  run: () => void
+  title?: string
+  thread?: boolean
+  previewPath?: string
+}
 type Skill = { name: string; path: string; enabled: boolean; description: string; shortDescription?: string }
 type Result = { path: string; match_type: string }
 const match = ref<Match>()
@@ -354,6 +363,7 @@ const fileRows = computed<Row[]>(() => {
       label: name + (dir ? '/' : ''),
       note: path.slice(0, -name.length),
       title: path,
+      previewPath: dir ? undefined : path,
       icon: dir ? Folder : FileCode2,
       run: () => {
         const p = path + (dir ? '/' : '')
@@ -480,6 +490,7 @@ function place() {
   el.style.top = (up ? box.top - el.offsetHeight - 6 : box.bottom + 6) + 'px'
 }
 function outside(e: Event) {
+  if (e.target instanceof Element && e.target.closest('.source-peek')) return
   if (e.target instanceof Node && !root.value?.contains(e.target)) close()
 }
 function cleanup() {
@@ -659,7 +670,7 @@ function keys(e: KeyboardEvent) {
       </button>
       <slot />
     </div>
-    <div popover="manual" ref="menu" class="suggest" @mousedown.prevent>
+    <div popover="manual" ref="menu" class="suggest" :data-source-root="cwd" @mousedown.prevent>
       <div class="row menu-heading">
         <div v-if="match?.kind === 'file'" class="mention-filters row" role="group" aria-label="引用类型">
           <button
@@ -692,32 +703,46 @@ function keys(e: KeyboardEvent) {
               : '未找到匹配项，按 Esc 关闭后可发送原文')
           }}
         </div>
-        <button
+        <div
           v-else
           v-for="(r, i) in rows"
-          :id="id + '-' + i"
-          :key="i"
-          role="option"
-          :aria-selected="cursor === i"
-          type="button"
-          tabindex="-1"
-          :class="[
-            'suggest-row',
-            {
-              pointed: cursor === i,
-              'skill-row': match?.kind === 'skill' && !needsProject,
-              'thread-row': r.thread,
-            },
-          ]"
-          :title="r.title || r.note"
+          :key="r.previewPath ?? i"
+          class="suggest-item"
           @pointermove="cursor = i"
-          @click="r.run"
         >
-          <component :is="r.icon" :size="16" />
-          <span class="truncate">{{ r.label }}</span>
-          <small class="truncate">{{ r.note }}</small>
-          <CornerDownLeft class="ml" v-if="cursor === i" :size="13" />
-        </button>
+          <button
+            :id="id + '-' + i"
+            role="option"
+            :aria-selected="cursor === i"
+            type="button"
+            tabindex="-1"
+            :class="[
+              'suggest-row',
+              {
+                pointed: cursor === i,
+                'skill-row': match?.kind === 'skill' && !needsProject,
+                'thread-row': r.thread,
+              },
+            ]"
+            :title="r.title || r.note"
+            @click="r.run"
+          >
+            <component :is="r.icon" :size="16" />
+            <span class="truncate">{{ r.label }}</span>
+            <small class="truncate">{{ r.note }}</small>
+            <CornerDownLeft class="ml" v-if="cursor === i" :size="13" />
+          </button>
+          <button
+            v-if="r.previewPath"
+            type="button"
+            class="suggest-eye"
+            tabindex="-1"
+            :aria-label="'预览文件 ' + r.previewPath"
+            :data-source="r.previewPath"
+          >
+            <Eye :size="15" />
+          </button>
+        </div>
       </div>
       <div v-if="match?.kind === 'file'" class="mention-hint truncate">
         {{
@@ -922,6 +947,29 @@ function keys(e: KeyboardEvent) {
 .hint {
   text-align: left;
   overflow-wrap: anywhere;
+}
+.suggest-item {
+  position: relative;
+}
+.suggest-item + .suggest-item {
+  margin-top: 4px;
+}
+.suggest-item:has(.suggest-eye) .suggest-row {
+  padding-right: 42px;
+}
+.suggest-eye {
+  position: absolute;
+  right: 5px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 28px;
+  height: 28px;
+  color: var(--muted);
+  border-radius: 7px;
+}
+.suggest-eye:not(:disabled):hover {
+  color: var(--accent);
+  background: var(--highlight);
 }
 .suggest-row {
   width: 100%;

@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { Fragment, h, nextTick, onBeforeUnmount, onMounted, ref, render, watch } from 'vue'
 import { Schema, type Node as DocNode } from 'prosemirror-model'
 import { EditorState, TextSelection } from 'prosemirror-state'
 import { EditorView } from 'prosemirror-view'
 import { closeHistory, history, redo, undo } from 'prosemirror-history'
 import 'prosemirror-view/style/prosemirror.css'
-import { X } from 'lucide-vue-next'
+import { Eye, X } from 'lucide-vue-next'
 import type { Draft } from './draft'
 import { pasteLabel, validPastes, type PasteRange } from './pastes'
 import { textStats } from './textPreview'
@@ -118,7 +118,10 @@ function chip(node: DocNode, _view: EditorView, getPos: () => number | undefined
   edit.type = 'button'
   if (file) {
     const path = mentionPath(node.attrs.text)
-    edit.textContent = path.split('/').pop() || path
+    render(
+      h(Fragment, [h('span', { class: 'truncate' }, path.split('/').pop() || path), h(Eye, { size: 14 })]),
+      edit,
+    )
     edit.dataset.source = path
     edit.className = 'source-link'
     edit.setAttribute('aria-label', '预览文件 ' + path)
@@ -143,7 +146,13 @@ function chip(node: DocNode, _view: EditorView, getPos: () => number | undefined
     if (pos !== undefined) replace(pos, pos + 1, '')
   }
   dom.append(edit, remove)
-  return { dom, stopEvent: () => true }
+  return {
+    dom,
+    stopEvent: () => true,
+    destroy: () => {
+      if (file) render(null, edit)
+    },
+  }
 }
 function closeEditor() {
   editing.value = undefined

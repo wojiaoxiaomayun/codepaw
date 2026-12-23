@@ -144,6 +144,7 @@ async (page) => {
   check((await menu.innerText()).includes('Atlas'), 'project selection')
   await text.press('Enter')
   await rows.filter({ hasText: 'main.go' }).waitFor()
+  check(!(await menu.locator('.suggest-item').filter({ hasText: 'src/' }).locator('.suggest-eye').count()), 'directory preview')
   await text.press('ArrowDown')
   await text.press('Tab')
   await text.locator('.file-block').getByText('main.go').waitFor()
