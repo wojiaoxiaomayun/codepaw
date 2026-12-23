@@ -39,6 +39,7 @@ import {
   type Session,
 } from './board'
 import MessageStream from './MessageStream.vue'
+import WorkingCat from './WorkingCat.vue'
 import CommandRail from './CommandRail.vue'
 import ReplySelection from './ReplySelection.vue'
 import GitBranchPicker from './GitBranchPicker.vue'
@@ -179,9 +180,13 @@ function drop(event: DragEvent) {
           <MessageCircleQuestion :size="15" />回复这个问题
         </button>
         <div class="progress row" v-if="s.active && !s.prompts.length">
-          <LoaderCircle class="spin" :size="13" />
-          <span class="truncate">{{ progressLabel }}</span>
-          <span v-if="now - s.started >= 1000">已用时 {{ formatTurnTime(now - s.started) }}</span>
+          <WorkingCat />
+          <span class="progress-copy row">
+            <span class="truncate">{{ progressLabel }}</span>
+            <span v-if="now - s.started >= 1000" class="progress-time">
+              已用时 {{ formatTurnTime(now - s.started) }}
+            </span>
+          </span>
         </div>
         <div v-if="s.problem" class="error">
           {{ s.problem }}

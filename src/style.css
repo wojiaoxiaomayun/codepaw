@@ -1089,9 +1089,10 @@ dialog::backdrop {
   overflow-wrap: anywhere;
 }
 .spin {
-  animation: rotate 1s linear infinite;
+  transform-origin: center;
+  animation: codepaw-spin 1s linear infinite;
 }
-@keyframes rotate {
+@keyframes codepaw-spin {
   to {
     transform: rotate(360deg);
   }

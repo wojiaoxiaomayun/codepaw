@@ -492,16 +492,41 @@ main:has(.terminal-panel.expanded) .workspace {
 .plan summary {
   cursor: pointer;
 }
-.progress {
+.message-footer .progress {
   font-size: 12px;
   color: var(--muted);
-  padding: 8px 0;
+  padding: 6px 0;
 }
-.progress svg {
-  color: var(--accent);
+.progress-copy {
+  min-width: 0;
+  font-weight: 500;
 }
-.progress > :not(.truncate) {
-  flex-shrink: 0;
+.progress-time {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+@media (forced-colors: none) {
+  .progress-copy {
+    --shine: white;
+    background: linear-gradient(
+      108deg,
+      var(--muted) 40%,
+      var(--accent) 47%,
+      var(--shine) 50%,
+      var(--accent) 53%,
+      var(--muted) 60%
+    ) 100% 0 / 260% 100%;
+    background-clip: text;
+    color: transparent;
+    animation: progress-sweep 2.2s linear infinite;
+  }
+  .light .progress-copy {
+    --shine: #471380;
+  }
+}
+@keyframes progress-sweep {
+  0% { background-position: 100% 0; }
+  68%, 100% { background-position: 0 0; }
 }
 .error {
   font-size: 12.5px;

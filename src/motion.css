@@ -222,9 +222,16 @@
   .collapsed > #board-sidebar {
     display: none;
   }
-  .app .spin,
+  .app .spin:not(.execution .spin, .plan .spin),
   .app .quota-panel .spinning {
     animation: none;
+  }
+  /* Retain the live execution indicators at a gentler pace. */
+  .app :is(.execution, .plan) .spin {
+    animation-duration: 1.5s;
+  }
+  .app .progress-copy {
+    animation-duration: 3.6s;
   }
   .app .choice-trigger .arrow,
   .app .track > :is(i, span),
