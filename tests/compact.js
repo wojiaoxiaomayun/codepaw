@@ -21,6 +21,8 @@ async (page) => {
           note('n2', '先检查布局。'),
           { id: 'r', type: 'reasoning', summary: ['检查布局'] },
           { id: 'c', type: 'commandExecution', status: 'completed', command: 'npm test' },
+          note('n4', '306 个测试通过，仍有一条表单警告。'),
+          { id: 'c2', type: 'commandExecution', command: 'npm run build', exitCode: 1 },
           { id: 'a2', type: 'agentMessage', text: '布局已修复。', phase: 'final_answer' },
         ],
       },
@@ -74,10 +76,12 @@ async (page) => {
     '调一下颜色',
     '已调整配色。',
     '先检查哪个页面？',
+    '正在读取颜色。',
+    '先检查布局。',
+    '306 个测试通过，仍有一条表单警告。',
     '布局已修复。',
   )
   check(!(await stream.locator('.trace, .execution').count()), 'details still mounted')
-  check(!(await stream.getByText(/先检查布局。|正在读取颜色。/).count()), 'completed updates still visible')
   await page.evaluate(() => {
     window.fire('turn/started', { turn: { id: 'live' } })
     window.fire('item/completed', {
@@ -102,8 +106,7 @@ async (page) => {
   })
   await expectText('正在检查按钮。', '按钮已通过检查。')
   await page.evaluate(() => window.fire('turn/completed', { turn: { id: 'live', status: 'completed' } }))
-  await expectText('继续检查', '按钮已通过检查。', '布局已修复。')
-  check(!(await stream.getByText('正在检查按钮。').count()), 'finished update still visible')
+  await expectText('继续检查', '正在检查按钮。', '按钮已通过检查。', '布局已修复。')
   await toggle.click()
   await expectText('正在检查按钮。', '先检查布局。', '正在读取颜色。')
 
@@ -120,7 +123,11 @@ async (page) => {
       add({ id: 'prior' + n, type: 'agentMessage', phase: 'final_answer', text: '上面的答复 ' + n })
     }
     add({ id: 'last-user', type: 'userMessage', content: [{ type: 'text', text: '再检查一次' }] })
-    add({ id: 'long', type: 'agentMessage', phase: 'commentary', text: '正在处理中。\n'.repeat(130) })
+    add({ id: 'before', type: 'agentMessage', phase: 'commentary', text: '开始最后一次测试。' })
+    for (let n = 0; n < 130; n++) {
+      add({ id: 'reason' + n, type: 'reasoning', summary: ['检查第 ' + n + ' 项'] })
+    }
+    add({ id: 'after', type: 'agentMessage', phase: 'commentary', text: '已测试全部入口。' })
     add({ id: 'end', type: 'agentMessage', phase: 'final_answer', text: '检查通过。' })
     window.fire('turn/completed', { turn: { id: 'tail', status: 'completed' } })
   })
@@ -129,7 +136,7 @@ async (page) => {
   await settle()
   await toggle.click()
   await settle()
-  await expectText('再检查一次', '检查通过。')
+  await expectText('再检查一次', '开始最后一次测试。', '已测试全部入口。', '检查通过。')
   const gap = await stream.evaluate(
     (el) => el.querySelector('.message-row').getBoundingClientRect().top - el.getBoundingClientRect().top,
   )

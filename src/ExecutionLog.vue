@@ -8,12 +8,12 @@ import {
   ChevronRight,
   CircleAlert,
   CircleCheck,
-  FilePenLine,
   LoaderCircle,
   SquareTerminal,
 } from 'lucide-vue-next'
 import { now, type Item } from './board'
-import { formatTime, stepOutput, stepState, stepTime, stepTitle } from './execution'
+import { formatTime, stepState, stepTime, stepTitle } from './execution'
+import ExecutionResult from './ExecutionResult.vue'
 
 const props = defineProps<{ steps: Item[] }>()
 const first = computed(() => props.steps[0])
@@ -68,22 +68,8 @@ const total = computed(() => {
             >退出码 {{ step.exitCode }}</span
           >
         </div>
-        <div v-for="file in step.changes" :key="file.path" class="file row">
-          <FilePenLine :size="13" />{{ file.path
-          }}<template v-if="file.kind?.movePath || file.kind?.move_path">
-            → {{ file.kind.movePath || file.kind.move_path }}</template
-          >
-        </div>
         <pre v-if="step.command" class="command">{{ step.command }}</pre>
-        <pre
-          v-if="
-            step.aggregatedOutput ||
-            step.error ||
-            step.type === 'mcpToolCall' ||
-            step.type === 'dynamicToolCall'
-          "
-          class="log"
-          >{{ stepOutput(step) }}</pre>
+        <ExecutionResult :step="step" />
       </div>
     </div>
   </div>
@@ -139,14 +125,12 @@ strong {
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
-.time:empty,
-.log:empty {
+.time:empty {
   display: none;
 }
 .issue {
   color: var(--red);
 }
-.file,
 .meta {
   margin-top: 4px;
   padding-left: 20px;
@@ -158,9 +142,6 @@ strong {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   max-height: 140px;
-}
-.log {
-  margin-bottom: 0;
 }
 @container (max-width: 325px) {
   .execution-summary {

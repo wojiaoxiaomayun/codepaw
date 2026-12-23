@@ -67,23 +67,33 @@ export function stepTitle(i: Item) {
   return info ? labels[i.type] + ' · ' + info : labels[i.type]
 }
 
-export function stepOutput(i: Item) {
-  let text = i.aggregatedOutput || ''
+function outputContent(i: Item) {
   // Only expose text results. Tool arguments, metadata and binary payloads
   // are not console output and can contain private or very large values.
   if (i.type === 'mcpToolCall' || i.type === 'dynamicToolCall') {
     const result = i.result as { content?: { text?: string }[] } | null
     const content = i.contentItems ?? result?.content
-    if (Array.isArray(content))
-      text = content
-        .map((p) => p?.text)
-        .filter(Boolean)
-        .join('\n')
-    else if (typeof i.result === 'string') text = i.result
+    if (Array.isArray(content)) return content
+    if (typeof i.result === 'string') return i.result
   }
-  if (i.error) {
-    const error = typeof i.error === 'string' ? i.error : (i.error as { message?: string }).message
-    text = [text, error].filter(Boolean).join('\n')
-  }
+  return i.aggregatedOutput || ''
+}
+
+function outputError(i: Item) {
+  return typeof i.error === 'string' ? i.error : (i.error as { message?: string } | null)?.message
+}
+
+// A collapsed step needs only a presence check. Don't build a log string
+// for every tool in a group when the user opens the command list.
+export function hasStepOutput(i: Item) {
+  const content = outputContent(i)
+  return !!outputError(i) || (typeof content === 'string' ? !!content : content.some((part) => !!part?.text))
+}
+
+export function stepOutput(i: Item) {
+  const content = outputContent(i)
+  let text = typeof content === 'string' ? content : content.map((part) => part?.text).filter(Boolean).join('\n')
+  const error = outputError(i)
+  if (error) text = text ? text + '\n' + error : error
   return i.truncated || text.length > 100000 ? '… 仅显示最后 10 万个字符\n' + text.slice(-100000) : text
 }
