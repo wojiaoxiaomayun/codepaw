@@ -116,6 +116,27 @@ main:has(.terminal-panel.expanded) .workspace {
 .pane-actions {
   gap: 2px;
 }
+.pane-state {
+  flex: none;
+  gap: 6px;
+}
+.pane-state .git-pending {
+  color: var(--amber);
+  font-size: 12px;
+  font-weight: 550;
+  font-variant-numeric: tabular-nums;
+  line-height: 18px;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: 99px;
+  background: color-mix(in srgb, currentColor 10%, transparent);
+}
+.pane-state .git-pending.conflicts {
+  color: var(--red);
+}
+.pane-state .git-pending:hover {
+  background: color-mix(in srgb, currentColor 20%, transparent);
+}
 .status {
   font-size: 12px;
   white-space: nowrap;
@@ -720,10 +741,12 @@ main:has(.terminal-panel.expanded) .workspace {
   .tools {
     gap: 2px;
   }
-  .status {
+  .status,
+  .pane-state .git-pending {
     font-size: 11px;
     padding: 2px 5px;
     gap: 4px;
+    line-height: 16px;
   }
 }
 @container (max-width:769px) {

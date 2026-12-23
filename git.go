@@ -224,6 +224,58 @@ func parseGitStatus(root, raw string) (gitStatus, error) {
 	return s, nil
 }
 
+type gitPending struct {
+	Total     int `json:"total"`
+	Unstaged  int `json:"unstaged"`
+	Staged    int `json:"staged"`
+	Conflicts int `json:"conflicts"`
+}
+
+func pendingCounts(files []gitFile) gitPending {
+	var counts gitPending
+	paths := make(map[string]struct{}, len(files))
+	for _, file := range files {
+		paths[file.Path] = struct{}{}
+		switch {
+		case file.Kind == "U":
+			counts.Conflicts++
+		case file.Staged:
+			counts.Staged++
+		default:
+			counts.Unstaged++
+		}
+	}
+	counts.Total = len(paths)
+	return counts
+}
+
+// A tiled workspace can show several projects at once. Keep background
+// reads bounded and skip branch history, remote state and patch contents.
+var gitPendingSlots = make(chan struct{}, 2)
+
+func (b *Board) GitPending(ctx context.Context, cwd string) (gitPending, error) {
+	if !filepath.IsAbs(cwd) {
+		return gitPending{}, errNotGitRepo
+	}
+	select {
+	case gitPendingSlots <- struct{}{}:
+		defer func() { <-gitPendingSlots }()
+	case <-ctx.Done():
+		return gitPending{}, ctx.Err()
+	}
+	ctx, cancel := context.WithTimeout(ctx, 12*time.Second)
+	defer cancel()
+	raw, err := runGit(ctx, cwd, "", 8<<20, "status", "--porcelain=v2", "-z", "--untracked-files=all", "--renames")
+	if err != nil {
+		return gitPending{}, err
+	}
+	s, err := parseGitStatus(cwd, raw)
+	if err != nil {
+		return gitPending{}, err
+	}
+	return pendingCounts(s.Files), nil
+}
+
 func (b *Board) GitStatus(ctx context.Context, cwd string) (gitStatus, error) {
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()

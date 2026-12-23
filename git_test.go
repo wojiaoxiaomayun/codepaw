@@ -25,6 +25,49 @@ func newGitFixture(t *testing.T) string {
 	return root
 }
 
+func TestGitPending(t *testing.T) {
+	root := newGitFixture(t)
+	b := new(Board)
+	cwd := filepath.Join(root, "web")
+	mustOK(t, os.Mkdir(cwd, 0700))
+	check := func(want gitPending) {
+		t.Helper()
+		got, err := b.GitPending(t.Context(), cwd)
+		mustOK(t, err)
+		if got != want {
+			t.Fatalf("pending %+v, want %+v", got, want)
+		}
+	}
+	write := func(path, text string) {
+		t.Helper()
+		mustOK(t, os.WriteFile(filepath.Join(root, path), []byte(text), 0600))
+	}
+	git := func(args ...string) {
+		t.Helper()
+		_, err := runGit(t.Context(), root, "", 4096, args...)
+		mustOK(t, err)
+	}
+	check(gitPending{})
+	write(".gitignore", "*.log\n")
+	write("debug.log", "ignored")
+	write("文件 A", "initial")
+	git("add", ".")
+	check(gitPending{Total: 2, Staged: 2})
+	git("commit", "-qm", "initial")
+	check(gitPending{})
+	git("mv", "文件 A", "文件 B")
+	write("文件 B", "edited after staging")
+	write("web/index.ts", "new")
+	check(gitPending{Total: 2, Staged: 1, Unstaged: 2})
+	git("add", ".")
+	git("commit", "-qm", "updated")
+	check(gitPending{})
+	got := pendingCounts([]gitFile{{Path: "conflict", Kind: "U"}, {Path: "deleted", Kind: "D"}})
+	if got != (gitPending{Total: 2, Conflicts: 1, Unstaged: 1}) {
+		t.Fatal(got)
+	}
+}
+
 func TestGitWorkspace(t *testing.T) {
 	root := newGitFixture(t)
 	b := new(Board)

@@ -9,6 +9,7 @@ import {
   FileDiff,
   Folder,
   FolderOpen,
+  GitCommitHorizontal,
   GripVertical,
   LoaderCircle,
   ListPlus,
@@ -28,6 +29,7 @@ import {
   interrupt,
   loadTurns,
   nameOf,
+  navigate,
   now,
   send,
   state,
@@ -43,6 +45,7 @@ import WorkingCat from './WorkingCat.vue'
 import CommandRail from './CommandRail.vue'
 import ReplySelection from './ReplySelection.vue'
 import GitBranchPicker from './GitBranchPicker.vue'
+import { useGitPending } from './gitPending'
 import ProjectPicker from './ProjectPicker.vue'
 import { formatTurnTime } from './turnTiming'
 import { stepTitle } from './execution'
@@ -58,6 +61,7 @@ const props = defineProps<{ s: Session; solo: boolean; canZoom: boolean; compact
 const stream = ref<InstanceType<typeof MessageStream>>(),
   dragging = ref(false)
 const changes = computed(() => turnReviewEdits(props.s))
+const pendingGit = useGitPending(() => props.s)
 const progressLabel = computed(() => {
   if (!props.s.turnId) return '正在连接会话…'
   const step = props.compact && props.s.items.findLast((i) => i.live && i.turnId === props.s.turnId)
@@ -138,7 +142,20 @@ function drop(event: DragEvent) {
           }}</span></small
         >
       </div>
-      <span class="row status ml" :class="state(s)"><i class="dot" />{{ stateLabel(s) }}</span>
+      <div class="pane-state row ml">
+        <button
+          v-if="pendingGit"
+          class="git-pending"
+          :class="{ conflicts: pendingGit.conflicts }"
+          :title="pendingGit.title"
+          :aria-label="'打开项目 Git，' + pendingGit.total + ' 个文件未提交'"
+          @dblclick.stop
+          @click="navigate('git', { project: s.cwd })"
+        >
+          <GitCommitHorizontal :size="15" />{{ pendingGit.total }}
+        </button>
+        <span class="row status" :class="state(s)"><i class="dot" />{{ stateLabel(s) }}</span>
+      </div>
       <span v-if="s.started" class="elapsed">{{ duration(s) }}</span>
       <div class="pane-actions row" @dblclick.stop>
         <button
