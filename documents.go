@@ -9,6 +9,29 @@ import (
 	"github.com/egoist/mygo"
 )
 
+// The project comes from the owning conversation. Markdown supplies only a
+// relative name. Use the same bounded, link-safe reader as change snapshots.
+func (b *Board) PreviewFile(cwd, name string) (string, error) {
+	cwd = filepath.FromSlash(strings.TrimPrefix(filepath.ToSlash(cwd), "//?/"))
+	if !filepath.IsAbs(cwd) || strings.HasPrefix(filepath.ToSlash(cwd), "//") ||
+		!filepath.IsLocal(name) || projectRelativePath(cwd, name) == "" {
+		return "", errors.New("只能预览当前项目内的文件")
+	}
+	root, err := os.OpenRoot(cwd)
+	if err != nil {
+		return "", errors.New("项目目录不存在或无法访问")
+	}
+	defer root.Close()
+	v, err := readVersion(root, filepath.Clean(name))
+	if err != nil {
+		return "", err
+	}
+	if !v.exists {
+		return "", errors.New("文件不存在或已移动")
+	}
+	return strings.TrimPrefix(string(v.data), "\uFEFF"), nil
+}
+
 // Both file-change notifications and model-written paths are untrusted. Only
 // pass a regular document in this project to the desktop's default application.
 func documentPath(cwd, name string) (string, error) {

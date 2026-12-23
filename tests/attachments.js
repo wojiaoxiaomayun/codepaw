@@ -121,7 +121,7 @@ async (page) => {
   })
   await page.goto('http://127.0.0.1:51389/')
   const entry = page.locator('.entry')
-  const text = entry.locator('textarea'),
+  const text = entry.locator('textarea:visible, .ProseMirror'),
     menu = page.locator('.suggest:popover-open'),
     rows = menu.locator('.suggest-row')
   const picture = 'public/codepaw.png'
@@ -146,7 +146,8 @@ async (page) => {
   await rows.filter({ hasText: 'main.go' }).waitFor()
   await text.press('ArrowDown')
   await text.press('Tab')
-  check((await text.inputValue()) === '请看@main.go ', '@ root + tab')
+  await text.locator('.file-block').getByText('main.go').waitFor()
+  check((await text.textContent()).startsWith('请看'), '@ root + tab')
   await text.fill('看看 @old')
   await page.waitForTimeout(190)
   await text.fill('看看 @file')
@@ -154,7 +155,7 @@ async (page) => {
   await page.waitForTimeout(500)
   check((await rows.count()) === 1, 'escaped path')
   await text.press('Enter')
-  check((await text.inputValue()) === '看看 @"src/File List.vue" ', '@ stale or unquoted')
+  await text.getByRole('button', { name: '预览文件 src/File List.vue' }).waitFor()
   await upload(entry)
   await page.evaluate(() => (window.picture = document.querySelector('.thumbnail img').src))
   await text.press('End')

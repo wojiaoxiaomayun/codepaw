@@ -9,7 +9,13 @@ export type Attachment = {
   cwd?: string
   threadId?: string
 }
-export type Draft = { text: string; files: Attachment[]; pendingFiles?: number; pastes?: PasteRange[] }
+export type Draft = {
+  text: string
+  files: Attachment[]
+  pendingFiles?: number
+  pastes?: PasteRange[]
+  mentions?: PasteRange[]
+}
 export type Content = {
   type: string
   text?: string
@@ -101,15 +107,17 @@ export function attach(draft: Draft, files: FileSource[], report: (s: string) =>
 
 export function restoreDraft(draft: Draft, current: Draft) {
   const shift = draft.text.length + (draft.text && current.text ? 1 : 0)
-  const ranges = [
-    ...validPastes(draft.text, draft.pastes),
-    ...validPastes(current.text, current.pastes).map(({ from, to }) => ({
-      from: from + shift,
-      to: to + shift,
-    })),
-  ]
+  for (const key of ['pastes', 'mentions'] as const) {
+    const ranges = [
+      ...validPastes(draft.text, draft[key]),
+      ...validPastes(current.text, current[key]).map(({ from, to }) => ({
+        from: from + shift,
+        to: to + shift,
+      })),
+    ]
+    current[key] = ranges.length ? ranges : undefined
+  }
   current.text = [draft.text, current.text].filter(Boolean).join('\n')
-  current.pastes = ranges.length ? ranges : undefined
   current.files.unshift(...draft.files)
 }
 

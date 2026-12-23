@@ -4,8 +4,42 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 )
+
+func TestPreviewFile(t *testing.T) {
+	dir := t.TempDir()
+	project := filepath.Join(dir, "工作区")
+	if err := os.MkdirAll(filepath.Join(project, "src"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	for path, data := range map[string]string{
+		"src/示例 test.ts": "\uFEFF首行\r\n第二行\n", "blank": "",
+		"binary": "a\x00b", "invalid": "\xff", "large": strings.Repeat("a", projectTextLimit+1),
+		"../outside": "not in project",
+	} {
+		if err := os.WriteFile(filepath.Join(project, path), []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	b := new(Board)
+	if text, err := b.PreviewFile(project, "src/示例 test.ts"); err != nil || text != "首行\r\n第二行\n" {
+		t.Fatalf("source %q: %v", text, err)
+	}
+	if text, err := b.PreviewFile(project, "blank"); err != nil || text != "" {
+		t.Fatal("empty text file", err)
+	}
+	blocked := []string{"src", "missing", "binary", "invalid", "large", "../outside", filepath.Join(dir, "outside"), ".git/config", "blank:stream", "src/../blank"}
+	if os.Symlink(dir, filepath.Join(project, "link")) == nil {
+		blocked = append(blocked, "link/outside")
+	}
+	for _, name := range blocked {
+		if _, err := b.PreviewFile(project, name); err == nil {
+			t.Errorf("unexpected preview of %q", name)
+		}
+	}
+}
 
 func TestOutputDocuments(t *testing.T) {
 	dir := t.TempDir()

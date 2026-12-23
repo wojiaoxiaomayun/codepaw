@@ -17,7 +17,7 @@ import (
 
 // Undo is a capability issued by the native process, never a patch or a path
 // supplied for writing by the webview. Keep the original bytes in memory only.
-const undoFileLimit = 4 << 20
+const projectTextLimit = 4 << 20
 const undoMemoryLimit = 64 << 20
 
 type fileVersion struct {
@@ -67,17 +67,20 @@ func readVersion(root *os.Root, path string) (fileVersion, error) {
 	if errors.Is(err, fs.ErrNotExist) {
 		return v, nil
 	}
-	if err != nil || !info.Mode().IsRegular() || info.Size() > undoFileLimit {
-		return v, errors.New("无法保存文件快照")
+	if err != nil || !info.Mode().IsRegular() {
+		return v, errors.New("仅支持项目内的普通文件")
+	}
+	if info.Size() > projectTextLimit {
+		return v, errors.New("文件超过 4 MB")
 	}
 	f, err := root.Open(path)
 	if err != nil {
 		return v, err
 	}
 	defer f.Close()
-	data, err := io.ReadAll(io.LimitReader(f, undoFileLimit+1))
-	if err != nil || len(data) > undoFileLimit || !utf8.Valid(data) || bytes.IndexByte(data, 0) >= 0 {
-		return v, errors.New("仅支持小于等于 4 MB 的文本文件")
+	data, err := io.ReadAll(io.LimitReader(f, projectTextLimit+1))
+	if err != nil || len(data) > projectTextLimit || !utf8.Valid(data) || bytes.IndexByte(data, 0) >= 0 {
+		return v, errors.New("仅支持 4 MB 以内的 UTF-8 文本文件")
 	}
 	return fileVersion{true, info.Mode().Perm(), data}, nil
 }

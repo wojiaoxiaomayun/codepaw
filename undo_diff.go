@@ -122,7 +122,7 @@ func (t *turnUndo) verifyDiff() {
 				before.data = []byte(strings.TrimSuffix(string(before.data), "\n"))
 			}
 		}
-		if len(before.data) <= undoFileLimit && t.size+len(before.data) <= undoMemoryLimit && before.blobID() == ids[1] {
+		if len(before.data) <= projectTextLimit && t.size+len(before.data) <= undoMemoryLimit && before.blobID() == ids[1] {
 			f.before = before
 			t.size += len(before.data)
 		}

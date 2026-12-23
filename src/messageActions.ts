@@ -11,6 +11,7 @@ import {
 } from './board'
 import { emptyDraft, readImage, type Attachment } from './draft'
 import { userImages, userSections } from './messageContent'
+import { mentionsIn } from './fileRefs'
 
 export async function copy(value: string, kind: string) {
   try {
@@ -62,6 +63,8 @@ export async function messageDraft(item: Item, cwd: string) {
     }
     draft.files.push({ kind: 'skill', name: part.name, data: part.path, cwd, size: 0 })
   }
+  const mentions = mentionsIn(draft.text, draft.pastes)
+  if (mentions.length) draft.mentions = mentions.map(({ from, to }) => ({ from, to }))
   const images = userImages(item)
   let missing = content.filter((p) => p.type === 'image' || p.type === 'localImage').length - images.length
   for (const image of images) {

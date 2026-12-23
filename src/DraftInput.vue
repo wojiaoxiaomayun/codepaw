@@ -173,17 +173,21 @@ function paste(e: ClipboardEvent) {
     if (!range || !foldPaste(text)) return
     e.preventDefault()
     close()
-    const draft = props.draft
-    const insertBlock = () => {
-      if (props.draft === draft) rich.value?.replace(range.start, range.end, text, true)
-    }
-    if (rich.value) insertBlock()
-    else {
-      draft.pastes = []
-      nextTick(insertBlock)
-    }
+    insertBlock(range, text, 'paste')
   } else if (window.mygo?.platform) {
     void addFiles(pastedFiles())
+  }
+}
+function insertBlock(range: { start: number; end: number }, text: string, kind: 'file' | 'paste') {
+  const draft = props.draft
+  const insert = () => {
+    if (props.draft === draft) rich.value?.replace(range.start, range.end, text, kind)
+  }
+  if (rich.value) insert()
+  else {
+    if (kind === 'file') draft.mentions = []
+    else draft.pastes = []
+    nextTick(insert)
   }
 }
 function drop(e: DragEvent) {
@@ -353,7 +357,10 @@ const fileRows = computed<Row[]>(() => {
       icon: dir ? Folder : FileCode2,
       run: () => {
         const p = path + (dir ? '/' : '')
-        replace('@' + (/[\s"]/.test(p) ? JSON.stringify(p) : p) + ' ')
+        const token = '@' + (/[\s"]/.test(p) ? JSON.stringify(p) : p)
+        if (dir) return replace(token + ' ')
+        if (match.value) insertBlock(match.value, token, 'file')
+        close()
       },
     }
   })
@@ -596,9 +603,10 @@ function keys(e: KeyboardEvent) {
       </button>
     </div>
     <PasteEditor
-      v-if="draft.pastes"
+      v-if="draft.pastes || draft.mentions"
       ref="rich"
       :draft="draft"
+      :cwd="cwd"
       :label="label"
       :placeholder="placeholder"
       :enlarged="enlarged"

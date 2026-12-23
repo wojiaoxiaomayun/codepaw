@@ -9,8 +9,15 @@ import { X } from 'lucide-vue-next'
 import type { Draft } from './draft'
 import { pasteLabel, validPastes, type PasteRange } from './pastes'
 import { textStats } from './textPreview'
+import { mentionPath } from './fileRefs'
 
-const props = defineProps<{ draft: Draft; label?: string; placeholder: string; enlarged: boolean }>()
+const props = defineProps<{
+  draft: Draft
+  cwd: string
+  label?: string
+  placeholder: string
+  enlarged: boolean
+}>()
 const emit = defineEmits<{
   keyAction: [event: KeyboardEvent]
   paste: [event: ClipboardEvent]
@@ -24,7 +31,7 @@ let view: EditorView
 let synced = ''
 let editPosition: (() => number | undefined) | undefined
 
-// A single plain-text field with atomic pasted spans. The visible labels never
+// A single plain-text field with atomic pasted spans and file mentions. The visible labels never
 // participate in clipboard text, undo history or the message sent to Codex.
 const schema = new Schema({
   nodes: {
@@ -35,7 +42,7 @@ const schema = new Schema({
       group: 'inline',
       atom: true,
       selectable: false,
-      attrs: { text: {} },
+      attrs: { text: {}, file: { default: false } },
       leafText: (node) => node.attrs.text,
       toDOM: (node) => ['span', node.attrs.text],
     },
@@ -46,9 +53,14 @@ function state() {
   const nodes: DocNode[] = []
   synced = props.draft.text
   let pos = 0
-  for (const { from, to } of validPastes(synced, props.draft.pastes)) {
+  const blocks = [
+    ...validPastes(synced, props.draft.pastes).map((range) => ({ ...range, file: false })),
+    ...validPastes(synced, props.draft.mentions).map((range) => ({ ...range, file: true })),
+  ].sort((a, b) => a.from - b.from)
+  for (const { from, to, file } of blocks) {
+    if (from < pos) continue
     if (pos < from) nodes.push(schema.text(synced.slice(pos, from)))
-    nodes.push(schema.node('paste', { text: synced.slice(from, to) }))
+    nodes.push(schema.node('paste', { text: synced.slice(from, to), file }))
     pos = to
   }
   if (pos < synced.length) nodes.push(schema.text(synced.slice(pos)))
@@ -57,18 +69,21 @@ function state() {
 
 function sync(doc: DocNode) {
   const ranges: PasteRange[] = []
+  const mentions: PasteRange[] = []
   let text = ''
   doc.forEach((node) => {
     if (node.isText) text += node.text
     else {
       const from = text.length
       text += node.attrs.text
-      ranges.push({ from, to: text.length })
+      const target = node.attrs.file ? mentions : ranges
+      target.push({ from, to: text.length })
     }
   })
   synced = text
   props.draft.text = text
   props.draft.pastes = ranges
+  props.draft.mentions = mentions
 }
 
 function selection() {
@@ -76,36 +91,52 @@ function selection() {
   const left = view.state.doc.textBetween(Math.max(0, start - 513), start, '', ' ')
   return { start, end, left }
 }
-function replace(start: number, end: number, text: string, fold = false) {
+function replace(start: number, end: number, text: string, kind?: 'paste' | 'file') {
   const tr = closeHistory(view.state.tr)
-  if (fold && text) tr.replaceWith(start, end, schema.node('paste', { text }))
-  else tr.insertText(text, start, end)
-  const caret = start + (fold && text ? 1 : text.length)
+  let caret = start + text.length
+  if (kind && text) {
+    const file = kind === 'file'
+    tr.replaceWith(start, end, schema.node('paste', { text, file }))
+    caret = start + 1
+    if (file) {
+      tr.insertText(' ', caret)
+      caret++
+    }
+  } else tr.insertText(text, start, end)
   view.dispatch(tr.setSelection(TextSelection.create(tr.doc, caret)).scrollIntoView())
-  if (fold) view.dispatch(closeHistory(view.state.tr))
+  if (kind) view.dispatch(closeHistory(view.state.tr))
   view.focus()
 }
 defineExpose({ focus: () => view.focus(), focused: () => view.hasFocus(), selection, replace })
 
 function chip(node: DocNode, _view: EditorView, getPos: () => number | undefined) {
   const dom = document.createElement('span')
-  dom.className = 'paste-block'
+  const file = node.attrs.file
+  dom.className = file ? 'paste-block file-block' : 'paste-block'
   dom.contentEditable = 'false'
   const edit = document.createElement('button')
   edit.type = 'button'
-  edit.textContent = pasteLabel(node.attrs.text)
-  edit.title = '查看和编辑粘贴文本'
-  edit.onclick = async () => {
-    editPosition = getPos
-    editing.value = node.attrs.text
-    await nextTick()
-    dialog.value?.showModal()
-    dialog.value?.querySelector('textarea')?.setSelectionRange(0, 0)
+  if (file) {
+    const path = mentionPath(node.attrs.text)
+    edit.textContent = path.split('/').pop() || path
+    edit.dataset.source = path
+    edit.className = 'source-link'
+    edit.setAttribute('aria-label', '预览文件 ' + path)
+  } else {
+    edit.textContent = pasteLabel(node.attrs.text)
+    edit.title = '查看和编辑粘贴文本'
+    edit.onclick = async () => {
+      editPosition = getPos
+      editing.value = node.attrs.text
+      await nextTick()
+      dialog.value?.showModal()
+      dialog.value?.querySelector('textarea')?.setSelectionRange(0, 0)
+    }
   }
   const remove = document.createElement('button')
   remove.type = 'button'
   remove.textContent = '×'
-  remove.title = '移除粘贴文本'
+  remove.title = file ? '移除文件引用' : '移除粘贴文本'
   remove.setAttribute('aria-label', remove.title)
   remove.onclick = () => {
     const pos = getPos()
@@ -121,7 +152,7 @@ function closeEditor() {
 function save() {
   const pos = editPosition?.()
   dialog.value?.close()
-  if (pos !== undefined && editing.value !== undefined) replace(pos, pos + 1, editing.value, true)
+  if (pos !== undefined && editing.value !== undefined) replace(pos, pos + 1, editing.value, 'paste')
 }
 
 function keyDown(editor: EditorView, event: KeyboardEvent) {
@@ -200,6 +231,7 @@ onBeforeUnmount(() => view.destroy())
 <template>
   <div
     class="paste-editor"
+    :data-source-root="cwd"
     :class="{ enlarged }"
     ref="mount"
     :data-placeholder="draft.text ? '' : placeholder"

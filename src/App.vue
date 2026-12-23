@@ -61,6 +61,7 @@ import TaskCards from './TaskCards.vue'
 import TerminalPanel from './TerminalPanel.vue'
 import WindowButtons from './WindowButtons.vue'
 import DraftInput from './DraftInput.vue'
+import FilePreview from './FilePreview.vue'
 import { emptyDraft, hasDraft, preview, reading } from './draft'
 import SessionOptions from './SessionOptions.vue'
 import Settings from './Settings.vue'
@@ -508,6 +509,7 @@ onUnmounted(() => window.removeEventListener('keydown', key))
       :initial-tab="settingsPage"
       @close="settings = undefined"
     />
+    <FilePreview :light="light" />
     <dialog ref="lightbox" class="lightbox" @click="lightbox?.close()" @close="preview = ''">
       <img v-if="preview" :src="preview" alt="图片预览" />
       <button class="icon" title="关闭预览"><X /></button>

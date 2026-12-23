@@ -1,14 +1,13 @@
 <script lang="ts">
 import MarkdownIt from 'markdown-it'
 import { isDiagram } from './diagrams'
+import { installFileRefs, mentionsIn } from './fileRefs'
 const md = new MarkdownIt({ html: false, linkify: false, breaks: true })
 md.disable(['image', 'autolink'])
 // Keep conversation content from navigating the privileged desktop webview.
 const validateLink = md.validateLink
 md.validateLink = (url) => validateLink(url) || /^file:\/\/\/[a-z]:\//i.test(url)
-md.renderer.rules.link_open = (tokens, idx) =>
-  '<span class="link" title="' + md.utils.escapeHtml(String(tokens[idx].attrGet('href') || '')) + '">'
-md.renderer.rules.link_close = () => '</span>'
+installFileRefs(md)
 // Keep the renderer responsible for escaping all code and language hints.
 // The static button is outside <pre>, so copying captures just the source.
 for (const rule of ['fence', 'code_block'] as const) {
@@ -74,6 +73,7 @@ const prompt = computed(() => userText(it.value))
 const sections = computed(() =>
   userSections(it.value, prompt.value).map((part) => ({
     ...part,
+    mentions: !part.name && !part.paste ? mentionsIn(part.text) : [],
     name: part.paste ? pasteLabel(part.text) : part.name,
     summary: part.name || part.paste ? undefined : longText(part.text),
   })),
@@ -108,7 +108,7 @@ watch(text, (value) => {
 onBeforeUnmount(() => clearTimeout(pendingRender))
 const body = computed(() => {
   const diagrams: string[] = []
-  const env = { reply: props.reply, diagrams }
+  const env = { reply: props.reply, diagrams, cwd: props.cwd }
   const tokens = md.parse(markdownSource.value, env)
   const html = md.renderer.render(tokens, md.options, env)
   const documents = props.reply ? documentCandidates(tokens, props.cwd, props.reported) : []
@@ -158,7 +158,7 @@ function copyCode(event: MouseEvent) {
     @review="emit('review', $event)"
   />
   <div v-else-if="it.type === 'userMessage'" class="user-entry">
-    <div class="user-message">
+    <div class="user-message" :data-source-root="cwd">
       <div v-if="images.length" class="sent-images row">
         <template v-for="({ src, name }, i) in images" :key="i">
           <button v-if="src && !failed.has(src)" title="预览图片" @click="preview = src">
@@ -212,6 +212,15 @@ function copyCode(event: MouseEvent) {
             <ChevronDown :size="14" />
           </button>
         </div>
+        <template v-else-if="section.mentions.length">
+          <template v-for="(m, j) in section.mentions" :key="m.from">
+            {{ section.text.slice(section.mentions[j - 1]?.to || 0, m.from)
+            }}<button type="button" class="source-link" :data-source="m.path">
+              {{ section.text.slice(m.from, m.to) }}
+            </button>
+          </template>
+          {{ section.text.slice(section.mentions.at(-1)!.to) }}
+        </template>
         <span v-else>{{ section.text }}</span>
       </template>
     </div>
@@ -229,7 +238,14 @@ function copyCode(event: MouseEvent) {
     class="answer"
     :class="{ comment: it.phase === 'commentary' }"
   >
-    <article v-if="text" ref="article" v-html="body.html" class="markdown" @click="copyCode"></article>
+    <article
+      v-if="text"
+      ref="article"
+      v-html="body.html"
+      class="markdown"
+      :data-source-root="cwd"
+      @click="copyCode"
+    ></article>
     <Teleport v-for="({ target, source }, i) in diagrams" :key="i" :to="target">
       <DiagramBlock :source="source" />
     </Teleport>
@@ -243,7 +259,7 @@ function copyCode(event: MouseEvent) {
       <summary>
         <ChevronRight class="chev" /><span class="truncate">思考摘要 · {{ text }}</span>
       </summary>
-      <article v-if="open.has(-1)" v-html="body.html" class="markdown"></article>
+      <article v-if="open.has(-1)" v-html="body.html" class="markdown" :data-source-root="cwd"></article>
     </details>
   </template>
 </template>

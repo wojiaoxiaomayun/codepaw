@@ -36,6 +36,7 @@ function draft(d: Draft): Draft {
   return {
     text: d.text,
     pastes: d.pastes?.map(({ from, to }) => ({ from, to })),
+    mentions: d.mentions?.map(({ from, to }) => ({ from, to })),
     files: d.files.filter((f) => f.kind === 'thread' || f.data !== undefined).map((f) => ({ ...f })),
   }
 }
