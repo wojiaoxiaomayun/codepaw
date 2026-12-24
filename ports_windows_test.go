@@ -102,15 +102,17 @@ func startPortFixture(t *testing.T, b *Board, role string) (string, func() strin
 			cmd.Wait()
 		}
 	})
-	if role == "shell" {
+	switch role {
+	case "shell":
 		mustOK(t, b.ports.attachTerminal("tab", "project", cmd.Process))
-	} else if err := b.ports.attach(cmd.Process); err != nil {
-		t.Fatal(err)
-	}
-	if role == "tree" {
-		windows.CloseHandle(b.ports.job)
+	case "tree":
+		// Simulate tracking by parentage alone without killing the fixture.
+		mustOK(t, b.ports.portGroup.attach(cmd.Process, 0))
+		mustOK(t, windows.CloseHandle(b.ports.job))
 		b.ports.job = 0
 		b.ports.jobErr = windows.ERROR_ACCESS_DENIED
+	default:
+		mustOK(t, b.ports.attach(cmd.Process))
 	}
 	scanner := bufio.NewScanner(out)
 	read := func() string {
@@ -202,8 +204,12 @@ func TestPortServices(t *testing.T) {
 	if err := a.StopPortService(now.ID); !errors.Is(err, errPortChanged) {
 		t.Fatal("accepted old stop request", err)
 	}
-	if err := a.StopPortService(remaining.ID); err != nil {
-		t.Fatal(err)
+	child, err := windows.OpenProcess(windows.SYNCHRONIZE, false, remaining.PID)
+	mustOK(t, err)
+	defer windows.CloseHandle(child)
+	a.ports.close()
+	if status, err := windows.WaitForSingleObject(child, 2000); err != nil || status != windows.WAIT_OBJECT_0 {
+		t.Fatalf("Codex child survived job close: status %d, err %v", status, err)
 	}
 	one(b, other)
 	// A PID alone is not proof of ownership after a process has exited.
@@ -214,7 +220,7 @@ func TestPortServices(t *testing.T) {
 	b.ports.close()
 	conn, err := net.DialTimeout("tcp", other, time.Second)
 	if err != nil {
-		t.Fatal("closing the tracker should not stop services", err)
+		t.Fatal("closing the tracker should not stop services outside its job", err)
 	}
 	conn.Close()
 }

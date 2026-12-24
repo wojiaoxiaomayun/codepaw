@@ -46,7 +46,7 @@ type portService struct {
 func (p *portTracker) attach(server *os.Process) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	return p.portGroup.attach(server)
+	return p.portGroup.attach(server, windows.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE)
 }
 
 func (p *portTracker) attachTerminal(id, project string, shell *os.Process) error {
@@ -57,7 +57,7 @@ func (p *portTracker) attachTerminal(id, project string, shell *os.Process) erro
 	}
 	g := &portGroup{project: project}
 	p.terminals[id] = g
-	return g.attach(shell)
+	return g.attach(shell, 0)
 }
 
 func (p *portTracker) terminalExited(id string) {
@@ -85,7 +85,7 @@ func (p *portTracker) stopCommand(id string) {
 	}
 }
 
-func (p *portGroup) attach(server *os.Process) (err error) {
+func (p *portGroup) attach(server *os.Process, jobFlags uint32) (err error) {
 	defer func() { p.jobErr = err }()
 	if p.known == nil {
 		p.known = make(map[uint32]int64)
@@ -106,7 +106,7 @@ func (p *portGroup) attach(server *os.Process) (err error) {
 		}
 		// Don't block tools that explicitly require a separate job.
 		var limits windows.JOBOBJECT_EXTENDED_LIMIT_INFORMATION
-		limits.BasicLimitInformation.LimitFlags = windows.JOB_OBJECT_LIMIT_BREAKAWAY_OK
+		limits.BasicLimitInformation.LimitFlags = windows.JOB_OBJECT_LIMIT_BREAKAWAY_OK | jobFlags
 		if _, err = windows.SetInformationJobObject(job, windows.JobObjectExtendedLimitInformation,
 			uintptr(unsafe.Pointer(&limits)), uint32(unsafe.Sizeof(limits))); err != nil {
 			windows.CloseHandle(job)
