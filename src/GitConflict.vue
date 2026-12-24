@@ -34,7 +34,7 @@ const blocks = computed(() => {
 })
 const current = computed(() => blocks.value[Math.min(active.value, blocks.value.length - 1)])
 const labels = computed(() => ({
-  result: '保存并暂存',
+  result: props.repo.svn ? '保存并标记已解决' : '保存并暂存',
   worktree: data.value?.missing ? '确认删除并暂存' : '暂存工作区版本',
   ours: data.value?.oursDeleted ? '接受当前删除' : '采用当前文件',
   theirs: data.value?.theirsDeleted ? '接受传入删除' : '采用传入文件',
@@ -47,7 +47,7 @@ async function load() {
   failure.value = ''
   try {
     const next = await callWith<GitConflict>(
-      'Board.GitConflict',
+      props.repo.svn ? 'Board.SvnConflict' : 'Board.GitConflict',
       [props.repo.root, props.repo.version, props.path],
       { signal: job.signal },
     )
@@ -177,7 +177,7 @@ function resolve() {
         <div class="result-head row">
           <strong>合并结果</strong>
           <span v-if="marker.test(result)" class="pending">仍有冲突标记</span>
-          <span v-else class="ready">可暂存</span>
+          <span v-else class="ready">{{ repo.svn ? '可标记已解决' : '可暂存' }}</span>
           <button class="plain ml" :disabled="busy || !edited" @click="result = data.text">
             <Undo2 :size="14" />还原编辑
           </button>
@@ -192,7 +192,7 @@ function resolve() {
         />
       </template>
     </div>
-    <div v-if="data" class="footer row">
+    <div v-if="data && !(repo.svn && data.note)" class="footer row">
       <span class="truncate">只处理当前文件</span>
       <button
         class="primary ml"
@@ -209,7 +209,12 @@ function resolve() {
           <h3>{{ labels[choice] }}？</h3>
         </div>
         <p>{{ path }}</p>
-        <p>
+        <p v-if="repo.svn">
+          {{
+            choice === 'result' ? '将合并结果写入工作副本' : '将用所选一侧的完整版本覆盖当前文件'
+          }}，并标记冲突已解决。更改仍需勾选后提交。
+        </p>
+        <p v-else>
           {{
             choice === 'result'
               ? '将合并结果写入工作区并暂存。'

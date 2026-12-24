@@ -2,6 +2,7 @@ import { computed, ref } from 'vue'
 import { collection, library } from './store'
 import { appEnabled, builtins } from './codepaw'
 import type { McpSpec } from './mcp'
+import type { Parameter } from './parameters'
 
 export type Resource = {
   builtin?: boolean
@@ -16,6 +17,7 @@ export type Resource = {
   favorite: boolean
   fields: { name: string; value: string }[]
   refs: string[]
+  params?: Parameter[]
   mcp?: McpSpec
   mcpTools?: Record<string, string[]>
   skill?: { description: string; dir: string; hash: string; files: string[] }

@@ -70,7 +70,7 @@
   flex-wrap: wrap;
   gap: 7px;
 }
-.library-page input[type='checkbox']:where(:not(.ui-switch)) {
+:is(.library-page, .parameter-editor) input[type='checkbox']:where(:not(.ui-switch)) {
   appearance: none;
   cursor: pointer;
   display: grid;
@@ -83,11 +83,11 @@
   border: 1px solid var(--dim);
   background: var(--side);
 }
-.library-page input[type='checkbox']:where(:not(.ui-switch)):checked {
+:is(.library-page, .parameter-editor) input[type='checkbox']:where(:not(.ui-switch)):checked {
   border-color: var(--accent);
   background: var(--accent);
 }
-.library-page input[type='checkbox']:where(:not(.ui-switch)):checked::before {
+:is(.library-page, .parameter-editor) input[type='checkbox']:where(:not(.ui-switch)):checked::before {
   content: '';
   width: 4px;
   height: 8px;
@@ -95,7 +95,7 @@
   border-width: 0 2px 2px 0;
   transform: translateY(-1px) rotate(45deg);
 }
-.library-page input[type='checkbox']:where(:not(.ui-switch)):focus-visible {
+:is(.library-page, .parameter-editor) input[type='checkbox']:where(:not(.ui-switch)):focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }

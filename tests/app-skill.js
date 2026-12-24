@@ -517,13 +517,13 @@
     (await exec('projects', 'list', { query: '文档组' })).items[0].paths.includes('D:\\Example'),
     'group not updated',
   )
-  await exec('tasks', 'create', { name: '拒绝空范围', text: '整理', groupId: group.id, history: '7d' }, true)
+  await exec('tasks', 'create', { name: '拒绝空范围', text: '整理', groupId: group.id, history: 'projects' }, true)
   id = await start('tasks', 'create', {
     name: '内容核对',
     text: '根据格式整理一周的记录',
     refs: [template.id],
     groupId: dest.id,
-    history: '7d',
+    history: 'projects',
     kind: 'weekly',
     time: '10:00',
     days: [5],

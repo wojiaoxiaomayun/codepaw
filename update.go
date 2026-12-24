@@ -40,6 +40,7 @@ type releaseManifest struct {
 }
 
 type appUpdater struct {
+	codex    codexUpdater
 	client   *http.Client
 	proxy    networkProxy
 	exe      string
@@ -51,6 +52,7 @@ type appUpdater struct {
 	swap       sync.Mutex
 	closed     bool
 	installed  string
+	codexReady bool
 	restarting atomic.Bool
 }
 
@@ -259,7 +261,7 @@ func (b *Board) RestartForUpdate() error {
 
 func (u *appUpdater) restart(relaunch func(...string)) error {
 	u.swap.Lock()
-	ready := u.installed != "" && !u.closed
+	ready := (u.installed != "" || u.codexReady) && !u.closed
 	u.swap.Unlock()
 	if !ready {
 		return errors.New("请先下载更新")

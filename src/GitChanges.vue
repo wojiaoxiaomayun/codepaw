@@ -3,6 +3,7 @@ import { computed, reactive, ref } from 'vue'
 import {
   ChevronDown,
   ChevronRight,
+  Check,
   FileCode2,
   FileText,
   FolderOpen,
@@ -25,6 +26,7 @@ const props = defineProps<{
   locked?: boolean
   allowDiscard: boolean
   filtered: boolean
+  checked?: Set<string>
 }>()
 const emit = defineEmits<{
   select: [file: GitFile]
@@ -32,8 +34,14 @@ const emit = defineEmits<{
   discard: [files: GitFile[]]
   context: [event: MouseEvent | KeyboardEvent, path: string]
   batch: []
+  check: [files: GitFile[], checked: boolean]
+  addDirectory: [file: GitFile]
 }>()
 const discardable = computed(() => props.files.filter((file) => file.discardable))
+const selectable = computed(() => props.files.filter((f) => !f.blocked && !(f.svn?.dir && f.kind === '?')))
+const allChecked = computed(
+  () => selectable.value.length > 0 && selectable.value.every((f) => props.checked?.has(f.path)),
+)
 const folded = reactive(new Set<string>())
 const expanded = ref(true)
 const limit = ref(350)
@@ -52,7 +60,7 @@ function title(f: GitFile) {
 </script>
 
 <template>
-  <section v-if="files.length" class="file-group item-list">
+  <section v-if="files.length" class="file-group item-list" :class="{ 'svn-group': checked }">
     <div class="tree-header row">
       <button class="tree-heading" :aria-expanded="expanded" @click="expanded = !expanded">
         <ChevronDown v-if="expanded" :size="15" /><ChevronRight v-else :size="15" />
@@ -66,14 +74,27 @@ function title(f: GitFile) {
         class="plain batch discard"
         :disabled="disabled"
         :title="
-          '撤销' + (filtered ? '筛选结果中的' : '全部') + '未暂存更改 · ' + discardable.length + ' 个文件'
+          '撤销' +
+          (filtered ? '筛选结果中的' : '全部') +
+          (checked ? '更改 · ' : '未暂存更改 · ') +
+          discardable.length +
+          (checked ? ' 项' : ' 个文件')
         "
         @click="emit('discard', discardable)"
       >
         <Undo2 :size="15" />{{ filtered ? '撤销筛选项' : '全部撤销' }}
       </button>
       <button
-        v-if="!conflicts && !locked"
+        v-if="checked && !conflicts"
+        class="plain batch"
+        :disabled="disabled || !selectable.length"
+        :title="(allChecked ? '取消勾选' : '勾选') + (filtered ? '筛选结果' : '全部可提交项')"
+        @click="emit('check', selectable, !allChecked)"
+      >
+        {{ allChecked ? '取消全选' : filtered ? '全选结果' : '全选' }}
+      </button>
+      <button
+        v-else-if="!conflicts && !locked"
         class="plain batch"
         :class="staged ? 'unstage-all' : 'stage-all'"
         :disabled="disabled || !batchCount"
@@ -110,13 +131,38 @@ function title(f: GitFile) {
         </button>
         <template v-else>
           <button
+            v-if="row.folderKey"
+            class="icon stage"
+            :aria-label="'展开或折叠 ' + row.path"
+            :aria-expanded="!folded.has(row.folderKey)"
+            @click="toggle(row.folderKey)"
+          >
+            <ChevronRight v-if="folded.has(row.folderKey)" /><ChevronDown v-else />
+          </button>
+          <button
+            v-if="checked && !conflicts && !row.file.blocked && !(row.file.svn?.dir && row.file.kind === '?')"
+            class="svn-check"
+            role="checkbox"
+            :aria-checked="checked.has(row.path)"
+            :aria-label="'提交 ' + row.path"
+            :disabled="disabled"
+            @click="emit('check', [row.file], !checked.has(row.path))"
+          >
+            <span><Check v-if="checked.has(row.path)" :size="13" :stroke-width="3" /></span>
+          </button>
+          <button
             class="tree-file"
             :aria-pressed="selected === row.key"
             :title="title(row.file)"
             @click="emit('select', row.file)"
           >
-            <FileText v-if="/\.(md|txt|log)$/i.test(row.name)" :size="15" /><FileCode2 v-else :size="15" />
-            <span class="truncate">{{ row.name }}</span>
+            <FolderOpen v-if="row.folderKey && !folded.has(row.folderKey)" :size="15" />
+            <FolderClosed v-else-if="row.file.svn?.dir" :size="15" />
+            <FileText v-else-if="/\.(md|txt|log)$/i.test(row.name)" :size="15" /><FileCode2
+              v-else
+              :size="15"
+            />
+            <span class="truncate">{{ row.file.svn && row.path === '.' ? '根目录' : row.name }}</span>
             <b :class="'type-' + row.file.kind" class="ml">{{
               row.file.kind === '?' ? 'U' : row.file.kind === 'U' ? '!' : row.file.kind
             }}</b>
@@ -124,14 +170,23 @@ function title(f: GitFile) {
           <button
             v-if="allowDiscard && row.file.discardable"
             class="icon stage discard"
-            :title="'撤销未暂存更改 · ' + row.file.path"
+            :title="(checked ? '撤销更改 · ' : '撤销未暂存更改 · ') + row.file.path"
             :disabled="disabled"
             @click="emit('discard', [row.file])"
           >
             <Undo2 />
           </button>
           <button
-            v-if="!row.file.blocked && !locked"
+            v-if="checked && !row.file.blocked && row.file.kind === '?' && row.file.svn?.dir"
+            class="icon stage"
+            :title="'添加目录以选择其中的文件 · ' + row.file.path"
+            :disabled="disabled"
+            @click="emit('addDirectory', row.file)"
+          >
+            <Plus />
+          </button>
+          <button
+            v-else-if="!checked && !row.file.blocked && !locked"
             class="icon stage"
             :title="(staged ? '取消暂存' : '暂存更改') + ' · ' + row.file.path"
             :disabled="disabled"
@@ -156,6 +211,36 @@ function title(f: GitFile) {
 }
 .tree-header {
   gap: var(--item-gap);
+}
+.svn-group .tree-file {
+  padding-left: 2px;
+}
+.svn-check {
+  flex: none;
+  width: 21px;
+  height: 24px;
+  border-radius: 5px;
+}
+.svn-check span {
+  display: grid;
+  place-items: center;
+  width: 15px;
+  height: 15px;
+  border: 1px solid var(--muted);
+  border-radius: 4px;
+  background: var(--surface);
+}
+.svn-check:hover span {
+  border-color: var(--accent);
+}
+.svn-check[aria-checked='true'] span {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--ink);
+}
+.svn-check:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
 }
 .batch {
   flex: none;

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { call } from 'mygo-runtime'
 import {
   Bell,
@@ -45,10 +45,17 @@ import TimeZoneSettings from './TimeZoneSettings.vue'
 import { setTimeZone, systemZone, timeZone } from './timeZone'
 import { savedEditors, saveEditors, type ProjectEditor } from './editors'
 import {
+  appUpdateHint,
   appVersion,
   canUpdate,
+  cancelCodexDownload,
+  checkCodexUpdate,
   checkUpdate,
+  codexStatus,
+  codexUpdate,
+  installCodexUpdate,
   installUpdate,
+  openCodexStore,
   releasesUrl,
   restartForUpdate,
   update,
@@ -125,6 +132,13 @@ async function openReleases() {
 
 const backupStatus = ref('')
 const backingUp = ref(false)
+watch(
+  () => dirty.value || saving.value || backingUp.value,
+  (blocked) => (update.restartBlocked = blocked),
+  { immediate: true, flush: 'sync' },
+)
+onUnmounted(() => (update.restartBlocked = false))
+
 async function backupWorkspace() {
   if (backingUp.value) return
   backingUp.value = true
@@ -526,7 +540,7 @@ async function save() {
             aria-label="自动更新"
             aria-describedby="update-hint"
           />
-          <span id="update-hint">启动时和每隔 6 小时检查 GitHub，发现新版自动下载并校验，下次启动生效。</span>
+          <span id="update-hint">启动时和每隔 6 小时检查 GitHub，自动下载并校验 CodePaw 新版。</span>
         </label>
         <div v-if="canUpdate" class="row update-actions">
           <span role="status">
@@ -535,13 +549,18 @@ async function save() {
                 ? '正在检查更新…'
                 : update.busy === 'downloading'
                   ? '正在下载并校验 v' + update.latest + '…'
-                  : updateHint || (update.checked ? '已是最新版本' : '从 GitHub 获取最新正式版')
+                  : appUpdateHint || (update.checked ? '已是最新版本' : '从 GitHub 获取最新正式版')
             }}
           </span>
           <button v-if="update.busy" class="secondary ml" disabled>
             <LoaderCircle class="spin" :size="14" />请稍候
           </button>
-          <button v-else-if="update.ready" class="primary ml" :disabled="dirty" @click="restartForUpdate">
+          <button
+            v-else-if="update.ready"
+            class="primary ml"
+            :disabled="update.restartBlocked || codexUpdate.busy === 'downloading' || codexUpdate.busy === 'installing'"
+            @click="restartForUpdate"
+          >
             立即重启
           </button>
           <template v-else>
@@ -553,7 +572,66 @@ async function save() {
         </div>
         <p v-else class="scope">请在 Windows 桌面版中检查更新。</p>
         <p v-if="update.error" class="red" role="alert">{{ update.error }}</p>
-        <p v-if="update.ready && dirty" class="scope">重启前请先保存或取消设置修改。</p>
+        <section v-if="canUpdate" class="codex-updates" aria-label="Codex 桌面版">
+          <div class="row codex-heading">
+            <strong>Codex 桌面版</strong>
+            <span v-if="codexUpdate.release?.current">{{ codexUpdate.release.current }}</span>
+            <label class="row ml">
+              自动检查
+              <input
+                v-model="draft.checkCodex"
+                type="checkbox"
+                class="ui-switch"
+                role="switch"
+                aria-label="自动检查 Codex 更新"
+                aria-describedby="codex-hint"
+              />
+            </label>
+          </div>
+          <p id="codex-hint">启动时和每隔 6 小时检查一次，仅提醒。手动更新成功后自动重启 CodePaw，不启动 ChatGPT。</p>
+          <div class="row codex-actions">
+            <span role="status">{{ codexStatus }}</span>
+            <div class="row ml">
+              <button v-if="codexUpdate.busy === 'downloading'" class="secondary" @click="cancelCodexDownload">
+                取消下载
+              </button>
+              <button v-else-if="codexUpdate.busy" class="secondary" disabled>
+                <LoaderCircle class="spin" :size="14" />请稍候
+              </button>
+              <button
+                v-else-if="codexUpdate.ready && !update.ready"
+                class="primary"
+                :disabled="update.restartBlocked || update.busy === 'downloading'"
+                @click="restartForUpdate"
+              >
+                重启 CodePaw
+              </button>
+              <template v-else-if="!codexUpdate.ready">
+                <button class="secondary" @click="checkCodexUpdate">检查 Codex</button>
+                <button
+                  v-if="codexUpdate.release?.latest"
+                  class="primary"
+                  :disabled="proxyBusy"
+                  @click="installCodexUpdate"
+                >
+                  <Download :size="14" />更新 Codex
+                </button>
+              </template>
+            </div>
+          </div>
+          <p v-if="!codexUpdate.busy && codexUpdate.release?.latest && proxyBusy">
+            请等待任务和审批结束后再更新。
+          </p>
+          <p v-if="codexUpdate.error" class="red" role="alert">{{ codexUpdate.error }}</p>
+          <button
+            v-if="codexUpdate.error || codexUpdate.release?.current === ''"
+            class="plain"
+            @click="openCodexStore"
+          >
+            打开 Microsoft Store <ExternalLink :size="13" />
+          </button>
+        </section>
+        <p v-if="(update.ready || codexUpdate.ready) && dirty" class="scope">重启前请先保存或取消设置修改。</p>
         <div v-if="canUpdate" class="row data-folders">
           <div>
             用户数据
@@ -753,6 +831,40 @@ h4 {
 }
 .data-folders {
   padding-block: 12px 0;
+}
+#settings-updates .preference,
+.version-info,
+.update-actions {
+  padding-block: 10px;
+}
+.codex-updates {
+  display: grid;
+  gap: 8px;
+  border-top: 1px solid var(--border);
+  padding: 14px 0;
+  color: var(--normal);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.codex-heading,
+.codex-actions,
+.codex-actions .row {
+  flex-wrap: wrap;
+}
+.codex-heading strong {
+  color: var(--text);
+  font-size: 15px;
+}
+.codex-heading label {
+  cursor: pointer;
+}
+.codex-heading span,
+.codex-updates p:not(.red) {
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.codex-updates > .plain {
+  justify-self: start;
 }
 [role='tab'] .dot {
   background: var(--accent);

@@ -30,7 +30,10 @@ func (b *Board) GitBranches(ctx context.Context, cwd string) (gitBranchList, err
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 	var list gitBranchList
-	s, err := b.GitStatus(ctx, cwd)
+	if svnRoot(cwd) != "" {
+		return list, nil
+	}
+	s, err := b.gitStatus(ctx, cwd)
 	if errors.Is(err, errNotGitRepo) {
 		return list, nil
 	}

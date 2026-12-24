@@ -28,7 +28,7 @@
 
 ## 查看改动，运行测试
 
-在 Git 页面并排查看代码差异，挑选要暂存的文件并提交。用内置 PowerShell 终端跑测试，遇到报错时可以选中相关输出，直接发给 Codex 分析。
+「版本控制」自动识别 Git 仓库和 SVN 工作副本，可并排查看差异、生成提交说明。Git 项目支持暂存和同步，SVN 项目可勾选提交、更新和处理文本冲突。SVN 使用本机的 `svn.exe`，无需为 Git 项目安装。用内置 PowerShell 终端跑测试，遇到报错时可以选中相关输出，直接发给 Codex 分析。
 
 ![Git 页面并排显示项目搜索功能的修改，下方 PowerShell 终端显示六项测试通过](docs/media/git.png)
 
@@ -37,7 +37,7 @@
 CodePaw 支持 **Windows x64**，需要 **WebView2**。使用前请先在本机安装并登录 **Codex**。
 
 1. 从 [GitHub Releases](https://github.com/wojiaoxiaomayun/codepaw/releases/latest) 下载并运行 `CodePaw-Setup.exe`。
-2. 点击侧栏「项目」旁的文件夹图标，添加项目目录。
+2. 从侧栏选择已有的 Codex 项目，或点「项目」旁的文件夹图标添加目录。添加和移除本地项目会同步到本机 Codex，分组仅保存在 CodePaw 中。
 3. 按 `Ctrl+N` 新建会话，选择项目后发送任务。按 `Ctrl+K` 可以查找并继续之前的会话。
 
 [查看完整使用与构建指南](docs/guide.zh-CN.md)

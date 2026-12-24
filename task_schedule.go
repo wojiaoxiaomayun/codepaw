@@ -184,8 +184,13 @@ func (s *workspaceStore) tick(now int64, online bool) error {
 				run.Status = "skipped"
 				run.Error = "上次执行尚未结束"
 			}
-			if run.Status == "skipped" {
-				run.From, run.Until = historyWindow(task, at, loc)
+			binding, e := bindParameters(tx, task, nil, time.UnixMilli(at).In(loc), true)
+			if e != nil {
+				run.Status = "failed"
+				run.Error = e.Error()
+			} else {
+				run.Values = binding.values
+				run.Labels = binding.labels
 			}
 			return insertRun(tx, run)
 		})
@@ -199,17 +204,24 @@ func newRun(t taskDefinition, source string, now int64) taskRun {
 }
 
 func (b *Board) QueueTask(id, retry string) (string, error) {
-	return b.queueTask(id, retry, "")
+	return b.queueTask(id, retry, "", nil)
+}
+
+func (b *Board) QueueTaskWithParams(id, revision string, values paramValues) (string, error) {
+	if revision == "" {
+		return "", errConflict
+	}
+	return b.queueTask(id, "", revision, values)
 }
 
 func (b *Board) QueueReviewedTask(id, revision string) (string, error) {
 	if revision == "" {
 		return "", errConflict
 	}
-	return b.queueTask(id, "", revision)
+	return b.queueTask(id, "", revision, nil)
 }
 
-func (b *Board) queueTask(id, retry, revision string) (string, error) {
+func (b *Board) queueTask(id, retry, revision string, values paramValues) (string, error) {
 	s, err := b.library()
 	if err != nil {
 		return "", err
@@ -240,9 +252,22 @@ func (b *Board) queueTask(id, retry, revision string) (string, error) {
 			if r.Planned == 0 {
 				r.Planned = prev.Created
 			}
-			r.From = prev.From
-			r.Until = prev.Until
+			values = prev.Values
 		}
+		at := r.Created
+		if r.Planned != 0 {
+			at = r.Planned
+		}
+		loc, e := workspaceLocation(tx)
+		if e != nil {
+			return e
+		}
+		binding, e := bindParameters(tx, task, values, time.UnixMilli(at).In(loc), true)
+		if e != nil {
+			return e
+		}
+		r.Values = binding.values
+		r.Labels = binding.labels
 		key = r.ID
 		return insertRun(tx, r)
 	})

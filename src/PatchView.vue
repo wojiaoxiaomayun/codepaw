@@ -71,6 +71,7 @@ async function jump(direction: number) {
       </div>
       <div v-if="split" class="truncate">{{ dest }} · {{ changeNames[file.kind] }}</div>
     </div>
+    <pre v-if="!error && patch?.properties" class="properties meta scroll">{{ patch.properties }}</pre>
     <div v-if="error" class="placeholder"><FileDiff />{{ error }}</div>
     <div v-else-if="!patch" class="placeholder"><LoaderCircle class="spin" />正在读取差异…</div>
     <div v-else-if="patch.note" class="placeholder"><FileDiff />{{ patch.note }}</div>
@@ -185,6 +186,12 @@ async function jump(direction: number) {
 .meta {
   padding: 14px;
   color: var(--muted);
+}
+.properties {
+  max-height: 30%;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  border-bottom: 1px solid var(--border);
 }
 .meta pre,
 .cell code {

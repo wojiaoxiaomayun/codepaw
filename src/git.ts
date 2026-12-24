@@ -3,6 +3,7 @@ import { ref } from 'vue'
 export const branchRevision = ref(0)
 
 export type GitFile = {
+  svn?: { dir?: boolean; missing?: boolean; props?: boolean }
   path: string
   from?: string
   kind: string
@@ -11,6 +12,7 @@ export type GitFile = {
   discardable?: boolean
 }
 export type GitStatus = {
+  svn?: boolean
   root: string
   branch: string
   version: string
@@ -43,9 +45,10 @@ export type Resolution = {
   choice: 'ours' | 'theirs' | 'worktree' | 'result'
   text: string
 }
-export type GitPatch = { text: string; note: string }
+export type GitPatch = { text: string; note: string; properties?: string }
 
 export const changeNames: Record<string, string> = {
+  P: '属性变更',
   M: '已修改',
   A: '已添加',
   D: '已删除',
@@ -60,29 +63,41 @@ export function fileKey(f: GitFile) {
 }
 
 export type IgnoreChange = { ignore: string; dir: string }
-type TreeRow = { key: string; depth: number; name: string; path: string; file?: GitFile }
-type Folder = { folders: Map<string, Folder>; files: GitFile[] }
+type TreeRow = { key: string; depth: number; name: string; path: string; file?: GitFile; folderKey?: string }
+type Folder = { folders: Map<string, Folder>; files: GitFile[]; change?: GitFile }
 export function fileTree(files: GitFile[], folded: Set<string>, scope: string) {
   const folder = (): Folder => ({ folders: new Map(), files: [] })
   const root = folder()
   for (const f of files) {
     let at = root
-    for (const part of f.path.replace(/\/$/, '').split('/').slice(0, -1)) {
+    const directory = f.svn?.dir && f.path !== '.'
+    const parts = f.path.replace(/\/$/, '').split('/')
+    if (!directory) parts.pop()
+    for (const part of parts) {
       if (!at.folders.has(part)) at.folders.set(part, folder())
       at = at.folders.get(part)!
     }
-    at.files.push(f)
+    if (directory) at.change = f
+    else at.files.push(f)
   }
   const rows: TreeRow[] = []
   function visit(dir: Folder, prefix: string, depth: number) {
     for (let [name, child] of dir.folders) {
-      while (!child.files.length && child.folders.size === 1) {
+      while (!child.change && !child.files.length && child.folders.size === 1) {
         const [suffix, next] = child.folders.entries().next().value!
         name += '/' + suffix
         child = next
       }
       const key = prefix + name + '/'
-      rows.push({ key, name, depth, path: key.slice(scope.length + 1) })
+      const file = child.change
+      rows.push({
+        key: file ? fileKey(file) : key,
+        name,
+        depth,
+        path: file?.path ?? key.slice(scope.length + 1),
+        file,
+        folderKey: child.files.length || child.folders.size ? key : undefined,
+      })
       if (!folded.has(key)) visit(child, key, depth + 1)
     }
     for (const file of dir.files)

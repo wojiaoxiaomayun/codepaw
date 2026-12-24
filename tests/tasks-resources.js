@@ -159,6 +159,10 @@
             output: 'outputs\\new',
           })
           version++
+          if (window.blockClaim)
+            await new Promise((resolve) => {
+              window.finishClaim = resolve
+            })
           return structuredClone({ run, zone: timeZone, text: '整理报告', resources })
         }
         if (name === 'Board.RecordTask') {
@@ -180,10 +184,6 @@
             })),
           })
         if (method === 'thread/turns/list') {
-          if (window.blockHistory)
-            await new Promise((resolve) => {
-              window.finishHistory = resolve
-            })
           window.readThreads.push(params.threadId)
           return JSON.stringify({
             data: [
@@ -209,6 +209,7 @@
           })
         }
         if (method === 'turn/start') {
+          window.historyRun = params.codePawTaskRun
           window.sent = params.input[0].text
           const turn = { id: 'turn', status: 'completed' }
           const threadId = params.threadId
@@ -292,9 +293,12 @@
   await page.locator('dialog[open]').getByTitle('关闭预览').click()
   await rows.first().click()
   const { sent, read } = await page.evaluate(() => ({ sent: window.sent, read: window.readThreads }))
-  check(read.join(',') === 'inside', 'history scope or self-exclusion failed')
   check(
-    sent.includes('已完成迁移') && sent.includes('列出来源') && sent.includes('outputs\\new'),
+    !read.length && sent.includes('task_history') && (await page.evaluate(() => !!window.historyRun)),
+    'history must be retrieved on demand',
+  )
+  check(
+    !sent.includes('已完成迁移') && sent.includes('列出来源') && sent.includes('outputs\\new'),
     'missing task context',
   )
   const config = await page.evaluate(() => window.taskMcp)
@@ -384,13 +388,14 @@
   await page.locator('dialog[open]').waitFor({ state: 'hidden' })
   check((await page.evaluate(() => window.doc.text)) === '我的编辑', 'conflict resolution lost the draft')
   await page.evaluate(() => {
-    window.blockHistory = true
+    window.blockClaim = true
     window.sent = ''
   })
   await button('立即执行').click()
-  await page.waitForFunction(() => !!window.finishHistory)
+  await page.waitForFunction(() => !!window.finishClaim)
+  await rows.first().getByText('执行中', { exact: true }).waitFor()
   await button('停止').click()
-  await page.evaluate(() => window.finishHistory())
+  await page.evaluate(() => window.finishClaim())
   await rows.first().getByText('已中断', { exact: true }).waitFor()
   await rows.first().click()
   await details.getByText('已停止准备，未发送给 Codex').waitFor()

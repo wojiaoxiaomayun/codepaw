@@ -31,7 +31,11 @@ async (page) => {
       async call(method, ...args) {
         window.calls.push([method, ...args])
         const [id, text] = args
-        if (method === 'Board.Projects') return location.hash === '#empty' ? [] : dirs
+        if (method === 'Board.Projects') return location.hash === '#empty' ? window.added || [] : dirs
+        if (method === 'Board.AddProject') {
+          window.added = [id]
+          return
+        }
         if (method === 'Board.ChooseFolder') return window.folder || ''
         if (method === 'Board.Request') {
           if (id === 'account/rateLimits/read') return '{"rateLimits":{}}'

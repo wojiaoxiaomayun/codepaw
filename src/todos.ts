@@ -151,9 +151,6 @@ window.addEventListener('storage', (event) => {
 })
 
 export const todos = computed(() => [...records.values()].sort((a, b) => b.created - a.created))
-export const todoProjects = computed(() => [
-  ...new Set([...records.values()].map((t) => t.cwd).filter(Boolean)),
-])
 export const incomplete = computed(() => {
   const byProject = new Map<string, number>()
   let total = 0

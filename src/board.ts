@@ -1,4 +1,5 @@
 import { computed, markRaw, nextTick, reactive, ref, watch } from 'vue'
+import { requestValues, resolveParameters, type Values } from './parameters'
 import {
   appGrant,
   appInChat,
@@ -25,12 +26,18 @@ import {
 } from './draft'
 import { savedDefaults, savedSettings, type Access, type SessionConfig } from './defaults'
 import { createQuota } from './quota'
-import { todoProjects } from './todos'
-import { collection, library, writeStore } from './store'
+import { library, writeStore } from './store'
 import { resolveMcp, type McpSelection } from './mcp'
 import { answerText, asyncPrompt, type AsyncQuestion } from './asyncQuestions'
 import { call, isMyGo, on } from 'mygo-runtime'
-import { libraryPaths, normalize, owners, projectGroups, ungrouped, type ProjectGroup } from './groups'
+import {
+  forgetMembership,
+  normalize,
+  owners,
+  projectGroups,
+  ungrouped,
+  type ProjectGroup,
+} from './groups'
 export { normalize } from './groups'
 
 export const appName = 'CodePaw'
@@ -138,7 +145,8 @@ export type Session = SessionConfig & {
   title: string
   loaded: boolean
   items: Item[]
-  cursor?: string
+  cursor?: string | { before: string }
+  keepHistory?: boolean
   loading: boolean
   active: boolean
   turnId: string
@@ -184,7 +192,7 @@ export const projectFilter = ref('')
 export const sections = computed<ProjectGroup[]>(() => [
   ...projectGroups.value.map((group) => ({
     ...group,
-    paths: group.paths.filter((path) => !inTemporaryRoot(path)),
+    paths: group.paths.flatMap((path) => projectByPath.value.get(normalize(path))?.path ?? []),
   })),
   {
     id: ungrouped,
@@ -302,6 +310,7 @@ export async function newTemporaryWorkspace() {
 export function nameOf(path: string) {
   if (isTemporary(path)) return '临时会话'
   return (
+    (path && projectByPath.value.get(normalize(path))?.name) ||
     path
       ?.replace(/[\\/]+$/, '')
       .split(/[\\/]/)
@@ -357,49 +366,89 @@ export function color(path: string) {
   const hue = ['#8e9efb', '#56c3aa', '#e9ad69', '#b997f6', '#73bbec', '#e88d99']
   return hue[Array.from(normalize(path)).reduce((a, x) => (a * 31 + x.charCodeAt(0)) >>> 0, 0) % hue.length]
 }
-function cached(): string[] {
+// Codex owns the project list. Groups can arrange existing roots, but a saved
+// draft, task, history entry or old local preference must never register one.
+type LocalProject = { path: string; name?: string; cloud?: false }
+type CloudProject = { cloud: true; id: string; name: string }
+type Project = LocalProject | CloudProject
+const catalog = ref<Project[]>([])
+export const projectByPath = computed(() => {
+  const roots = new Map<string, LocalProject>()
+  for (const p of catalog.value) {
+    if (!p.cloud && p.path && !inTemporaryRoot(p.path)) roots.set(normalize(p.path), p)
+  }
+  return roots
+})
+export const projects = computed(() => Array.from(projectByPath.value.values(), (p) => p.path))
+export const ungroupedEntries = computed(() =>
+  catalog.value.flatMap<string | CloudProject>((p) => {
+    if (p.cloud) return [p]
+    const key = normalize(p.path)
+    return projectByPath.value.get(key) === p && !owners.value.has(key) ? [p.path] : []
+  }),
+)
+watch(projectByPath, (current, previous) => {
+  const key = normalize(projectFilter.value)
+  if (previous.has(key) && !current.has(key)) projectFilter.value = ''
+})
+
+let generationProjects = 0
+let readingProjects = false
+export const projectError = ref('')
+export async function refreshProjects() {
+  const generation = ++generationProjects
+  readingProjects = true
   try {
-    return JSON.parse(localStorage.getItem('codepaw.projects') || '[]')
-  } catch {
-    return []
+    const data = await call<Array<string | Project>>('Board.Projects')
+    if (generation !== generationProjects) return
+    if (!Array.isArray(data)) throw Error('未能读取 Codex 项目列表')
+    const next = data.map((item) => (typeof item === 'string' ? { path: item } : item))
+    if (JSON.stringify(next) !== JSON.stringify(catalog.value)) catalog.value = next
+    projectError.value = ''
+  } catch (e) {
+    if (generation === generationProjects) projectError.value = message(e)
+  } finally {
+    if (generation === generationProjects) readingProjects = false
   }
 }
-const saved = ref<string[]>(cached()),
-  local = ref<string[]>([]),
-  discovered = ref<string[]>([])
-export const projects = computed(() => {
-  const unique = new Map<string, string>()
-  const standalone = new Set(collection<{ workspace: string }>('tasks').map((t) => normalize(t.workspace)))
-  for (const p of [
-    ...saved.value,
-    ...local.value,
-    ...sessions.value.map((s) => s.cwd).filter((p) => !standalone.has(normalize(p))),
-    ...discovered.value.filter((p) => !standalone.has(normalize(p))),
-    ...libraryPaths.value,
-    ...todoProjects.value,
-  ]) {
-    if (p && !inTemporaryRoot(p) && !unique.has(normalize(p))) unique.set(normalize(p), p)
+if (isMyGo()) {
+  const check = () => {
+    if (!document.hidden && !readingProjects) void refreshProjects()
   }
-  return [...unique.values()]
-})
-function remember(path: string) {
-  if (inTemporaryRoot(path)) return
-  saved.value = [path, ...saved.value.filter((p) => !same(p, path))].slice(0, 60)
-  localStorage.setItem('codepaw.projects', JSON.stringify(saved.value))
+  window.addEventListener('focus', check)
+  document.addEventListener('visibilitychange', check)
+  window.setInterval(check, 5000)
 }
 export async function chooseFolder() {
   try {
     const path = await call<string>('Board.ChooseFolder')
-    if (path && inTemporaryRoot(path)) {
+    if (!path) return ''
+    if (inTemporaryRoot(path)) {
       toast('临时会话目录不加入项目列表，请从历史会话继续使用')
       return ''
     }
-    if (path) remember(path)
-    return path
+    const key = normalize(path)
+    const existing = projectByPath.value.get(key)
+    if (existing) return existing.path
+    await call('Board.AddProject', path)
+    await refreshProjects()
+    const added = projectByPath.value.get(key)
+    if (!added) throw Error(projectError.value || '未能在 Codex 项目列表中找到该目录，请刷新后重试')
+    toast('已添加项目。若 Codex 未刷新，请完全退出后重新打开。')
+    return added.path
   } catch (e) {
     toast(message(e))
     return ''
   }
+}
+export async function removeProject(path: string) {
+  const changed = await call<boolean>('Board.RemoveProject', path)
+  await refreshProjects()
+  if (projectByPath.value.has(normalize(path))) {
+    throw Error(projectError.value || 'Codex 仍显示该项目，请刷新后重试')
+  }
+  forgetMembership(path)
+  return changed
 }
 export async function openProjectFolder(cwd: string) {
   try {
@@ -595,9 +644,6 @@ export async function refresh(more = false) {
     history.value = [
       ...new Map([...(more ? history.value : marked), ...page.data].map((x) => [x.id, x])).values(),
     ]
-    discovered.value = Array.from(
-      new Set([...discovered.value, ...page.data.map((t) => t.cwd).filter((p) => p && !inTemporaryRoot(p))]),
-    )
     next.value = page.nextCursor || ''
   } catch (e) {
     if (seq === generation) toast('读取历史失败 · ' + message(e))
@@ -678,7 +724,6 @@ export function setSessionProject(s: Session, path: string) {
   if (!path || s.threadId || s.active || s.starting) return false
   s.cwd = path
   s.draftScope = undefined
-  remember(path)
   show(s, focus.value === s.key)
   return true
 }
@@ -711,7 +756,6 @@ export function make(cwd: string, { model, effort, access }: SessionConfig, t?: 
     started: 0,
     elapsed: 0,
   })
-  if (cwd && !collection<{ workspace: string }>('tasks').some((t) => same(cwd, t.workspace))) remember(cwd)
   sessions.value.push(s)
   if (activate) show(s)
   return s
@@ -737,18 +781,69 @@ export async function openThread(t: Thread) {
     s.locateItem = id
   }
 }
+const turnPageSize = 5
+// Match the native undo journal. Keep only its handles, never the edit cards.
+const recentUndo = new Map<string, NonNullable<Item['undo']>>()
+
+export function trimTurns(s: Session) {
+  if (s.keepHistory) return
+  // The live turn counts before its first item arrives. A steer adds another
+  // user message to the same turn, so count IDs rather than prompts.
+  const keep = new Set<string>()
+  const current = s.turnId || s.turnTime?.turnId
+  if (current) keep.add(current)
+  let first = current
+  for (let i = s.items.length - 1; i >= 0; i--) {
+    const id = s.items[i].turnId
+    if (!id || keep.has(id)) continue
+    if (keep.size === turnPageSize && first) {
+      s.items = s.items.slice(i + 1)
+      // The previous page cursor would skip the turns we just released.
+      s.cursor = { before: first }
+      return
+    }
+    keep.add(id)
+    first = id
+  }
+}
+
+async function readTurnPage(s: Session, position: Session['cursor']) {
+  const read = (itemsView: 'notLoaded' | 'full', limit: number, cursor?: string) =>
+    request<Page<Turn>>('thread/turns/list', {
+      threadId: s.threadId,
+      itemsView,
+      limit,
+      sortDirection: 'desc',
+      cursor,
+    })
+  if (typeof position !== 'object') return read('full', turnPageSize, position)
+
+  // Cursors are opaque. Seek by ID only when paging back after eviction.
+  // The current turn might not be saved yet, so verify the exact boundary
+  // using lightweight headers before requesting the older message bodies.
+  let cursor: string | undefined
+  while (s.cursor === position && s.keepHistory) {
+    let head = await read('notLoaded', turnPageSize, cursor)
+    const count = head.data.findIndex((turn) => turn.id === position.before) + 1
+    if (count && count < head.data.length) head = await read('notLoaded', count, cursor)
+    if (s.cursor !== position || !s.keepHistory) return
+    if (!head.nextCursor || head.nextCursor === cursor || (count && head.data.at(-1)?.id !== position.before))
+      throw Error('历史记录尚未同步，请稍后重试')
+    cursor = head.nextCursor
+    if (count) return read('full', turnPageSize, cursor)
+  }
+}
+
 export async function loadTurns(s: Session) {
   if (s.loading) return
+  const position = s.cursor
+  // Full-text search also pages backward before the stream jumps to its match.
+  if (position) s.keepHistory = true
   s.loading = true
-  s.problem = ''
+  if (!position) s.problem = ''
   try {
-    const page = await request<Page<Turn>>('thread/turns/list', {
-      threadId: s.threadId,
-      itemsView: 'full',
-      limit: 5,
-      sortDirection: 'desc',
-      cursor: s.cursor,
-    })
+    const page = await readTurnPage(s, position)
+    if (!page || position !== s.cursor || (position && !s.keepHistory)) return
     // Only offer a manual reply to the last unanswered question of an
     // interrupted conversation. Paging backward must never revive prompts.
     const latest = page.data[0]
@@ -756,7 +851,9 @@ export async function loadTurns(s: Session) {
       const last = latest.items?.findLast((i) => i.type === 'userMessage' || i.type === 'agentMessage')
       if (last) s.interruptedQuestion = asyncPrompt(last, latest.id)
     }
+    const loaded = new Set(s.items.map((item) => item.turnId))
     const data = page.data.reverse().flatMap((turn) => {
+      if (turn.id && (loaded.has(turn.id) || turn.id === s.turnId || turn.id === s.turnTime?.turnId)) return []
       const items = (turn.items || []).filter(displayable)
       const applied = new Map<string, FileChange[]>()
       for (const item of items) {
@@ -771,6 +868,7 @@ export async function loadTurns(s: Session) {
       const card = turn.status === 'inProgress' ? undefined : editCard(s.cwd, applied, turn.diff)
       if (card) {
         card.turnId = turn.id
+        card.undo = recentUndo.get(s.key + '/' + turn.id)
         items.push(card)
       }
       const time = makeTurnTime(turn.id, turn.status, turn)
@@ -781,7 +879,8 @@ export async function loadTurns(s: Session) {
     s.cursor = page.nextCursor || undefined
     return latest?.status
   } catch (e) {
-    s.problem = '历史加载失败 · ' + message(e)
+    if (!position) s.problem = '历史加载失败 · ' + message(e)
+    else if (s.keepHistory) toast('历史加载失败 · ' + message(e))
   } finally {
     s.loading = false
   }
@@ -890,6 +989,7 @@ function finish(s: Session, status: Session['status'], err = '', keepQuestions =
   s.elapsed = s.turnTime?.durationMs ?? Math.max(0, Date.now() - s.started)
   s.active = false
   s.turnId = ''
+  trimTurns(s)
   s.status = status
   // An async question does not block Codex from finishing before the user answers.
   if (status === 'interrupted') s.interruptedQuestion = s.prompts.find((p) => p.asyncTurnId)
@@ -900,7 +1000,12 @@ function finish(s: Session, status: Session['status'], err = '', keepQuestions =
   if (!current.value.length) void refresh()
 }
 // Jobs can target an existing chat, but never inherit its interactive permissions.
-type Job = 'todo' | { appAccess?: TaskAccess; paths: string[] }
+type Job = 'todo' | { appAccess?: TaskAccess; paths: string[]; historyRun?: string }
+function resourceParams(draft: Draft) {
+  const refs = draft.files.filter((f) => f.kind === 'resource').map((f) => f.data || '')
+  const source = { refs, text: '' }
+  if (refs.length && resolveParameters(source).fields.length) return source
+}
 export async function send(s: Session, source?: string | Draft, job?: Job) {
   if (!s.cwd) return
   const answer = typeof source === 'string'
@@ -921,7 +1026,13 @@ export async function send(s: Session, source?: string | Draft, job?: Job) {
   if (job && job !== 'todo' && job.appAccess) app = { role: job.appAccess, paths: job.paths }
   else if (!job && !s.taskRun && (selected || remembered)) app = { role: 'chat' }
   try {
-    input = inputs(draft, skillHashes)
+    const sourceParams = !job && resourceParams(draft)
+    let values: Values | undefined
+    if (sourceParams) {
+      values = await requestValues('填写资源参数', '发送消息', sourceParams)
+      if (!values || !connected.value || s.active || s.starting || s.loading || s.prompts.length) return
+    }
+    input = inputs(draft, skillHashes, values)
     mcp = resolveMcp(s.mcp, draft, !!app)
     if (mcp.error) throw Error(mcp.error)
   } catch (e) {
@@ -995,6 +1106,7 @@ export async function send(s: Session, source?: string | Draft, job?: Job) {
     const result = await request<{ turn: Turn }>('turn/start', {
       threadId: s.threadId,
       codePawReferenceIds: codePawReferenceIds.length ? codePawReferenceIds : undefined,
+      codePawTaskRun: job && job !== 'todo' ? job.historyRun : undefined,
       codePawAppGrant: app ? beginAppTurn(s.threadId, s.title, app) : undefined,
       codePawAppContinue: app?.role === 'chat' && !selected ? true : undefined,
       access: s.access,
@@ -1002,7 +1114,10 @@ export async function send(s: Session, source?: string | Draft, job?: Job) {
       model: s.model || undefined,
       effort: s.effort || undefined,
     })
-    if (s.active) s.turnId = result.turn.id
+    if (s.active && s.turnId !== result.turn.id) {
+      s.turnId = result.turn.id
+      trimTurns(s)
+    }
     if (app?.role === 'chat' && selected && !remembered) {
       // A failed send should not enable the service. A failed settings write
       // must not restore or resubmit a message Codex already accepted.
@@ -1059,11 +1174,21 @@ export async function steer(s: Session, item?: QueuedMessage) {
   const reason = steerBlock(s, draft)
   if (reason) return toast(reason)
   const expectedTurnId = s.turnId
+  let values: Values | undefined
+  try {
+    const source = resourceParams(draft)
+    if (source) {
+      values = await requestValues('填写资源参数', '发送引导', source)
+      if (!values || expectedTurnId !== s.turnId || steerBlock(s, draft)) return
+    }
+  } catch (e) {
+    return toast(message(e))
+  }
   s.sending = item?.id ?? 'steer'
   if (!item) s.draft = emptyDraft()
   try {
     const hashes: Record<string, string> = {}
-    const input = inputs(draft, hashes)
+    const input = inputs(draft, hashes, values)
     if (Object.keys(hashes).length) await call('Board.ValidateSkills', hashes)
     await request('turn/steer', { threadId: s.threadId, expectedTurnId, input })
     if (item) s.queue = s.queue.filter((q) => q.id !== item.id)
@@ -1219,6 +1344,7 @@ function update(raw: string) {
       s.editTurn = p.turn.id
       s.turnId = p.turn.id
       s.active = true
+      trimTurns(s)
       break
     case 'turn/completed':
       if (!s.active || (p.turn.id && s.turnId && p.turn.id !== s.turnId)) break
@@ -1228,7 +1354,12 @@ function update(raw: string) {
         if (isExecution(item)) upsert(s, item, p.turn.id || s.turnId, imagePending(item))
       }
       updateEdits(s, p.turn.id || s.turnId, p.turn.items || [], p.turn.diff)
-      if (codePawUndo?.id && s.editCard) s.editCard.undo = { ...codePawUndo, done: [], busy: false }
+      if (codePawUndo?.id && s.editCard) {
+        const undo = { id: codePawUndo.id, paths: codePawUndo.paths, done: [], busy: false }
+        s.editCard.undo = undo
+        recentUndo.set(s.key + '/' + s.editCard.turnId, undo)
+        if (recentUndo.size > 32) recentUndo.delete(recentUndo.keys().next().value!)
+      }
       finish(
         s,
         p.turn.status === 'completed' ? 'done' : p.turn.status === 'interrupted' ? 'interrupted' : 'failed',
@@ -1312,7 +1443,7 @@ export async function connect() {
   try {
     if (!isMyGo()) throw new Error(`请在 ${appName} 桌面应用中连接本机 Codex`)
     // Git and Todos can use local folders while the model service is offline.
-    local.value = (await call<string[]>('Board.Projects').catch(() => [])) || []
+    await refreshProjects()
     await call('Board.Connect', proxyMode, proxyAddress)
     connected.value = true
     void quota.refresh()

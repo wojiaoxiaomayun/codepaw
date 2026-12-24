@@ -17,16 +17,18 @@ import (
 )
 
 type gitFile struct {
-	Path         string `json:"path"`
-	From         string `json:"from,omitempty"`
-	Kind         string `json:"kind"`
-	Staged       bool   `json:"staged"`
-	Discardable  bool   `json:"discardable,omitempty"`
-	Blocked      string `json:"blocked,omitempty"`
+	SVN          *svnChange `json:"svn,omitempty"`
+	Path         string     `json:"path"`
+	From         string     `json:"from,omitempty"`
+	Kind         string     `json:"kind"`
+	Staged       bool       `json:"staged"`
+	Discardable  bool       `json:"discardable,omitempty"`
+	Blocked      string     `json:"blocked,omitempty"`
 	ours, theirs string
 }
 
 type gitStatus struct {
+	SVN       bool      `json:"svn,omitempty"`
 	Root      string    `json:"root"`
 	Branch    string    `json:"branch"`
 	Version   string    `json:"version"`
@@ -39,8 +41,9 @@ type gitStatus struct {
 }
 
 type gitPatch struct {
-	Text string `json:"text"`
-	Note string `json:"note"`
+	Properties string `json:"properties,omitempty"`
+	Text       string `json:"text"`
+	Note       string `json:"note"`
 }
 
 // Bound captured output even for generated files with very long lines.
@@ -228,6 +231,7 @@ func parseGitStatus(root, raw string) (gitStatus, error) {
 }
 
 type gitPending struct {
+	SVN       bool   `json:"svn,omitempty"`
 	Branch    string `json:"branch"`
 	Total     int    `json:"total"`
 	Unstaged  int    `json:"unstaged"`
@@ -269,6 +273,15 @@ func (b *Board) GitPending(ctx context.Context, cwd string) (gitPending, error) 
 	}
 	ctx, cancel := context.WithTimeout(ctx, 12*time.Second)
 	defer cancel()
+	if root := svnRoot(cwd); root != "" {
+		s, err := svnStatus(ctx, root, true)
+		if err != nil {
+			return gitPending{}, err
+		}
+		counts := pendingCounts(s.Files)
+		counts.SVN, counts.Branch = true, s.Branch
+		return counts, nil
+	}
 	raw, err := runGit(ctx, cwd, "", 8<<20, "status", "--porcelain=v2", "--branch", "--no-ahead-behind", "-z", "--untracked-files=all", "--renames")
 	if err != nil {
 		return gitPending{}, err
@@ -282,7 +295,16 @@ func (b *Board) GitPending(ctx context.Context, cwd string) (gitPending, error) 
 	return counts, nil
 }
 
+// The existing status RPC serves both views. Keep Git-only operations on
+// their own status reader so they can never consume an SVN selection.
 func (b *Board) GitStatus(ctx context.Context, cwd string) (gitStatus, error) {
+	if root := svnRoot(cwd); root != "" {
+		return svnStatus(ctx, root, false)
+	}
+	return b.gitStatus(ctx, cwd)
+}
+
+func (b *Board) gitStatus(ctx context.Context, cwd string) (gitStatus, error) {
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 	if f, err := os.Stat(cwd); !filepath.IsAbs(cwd) || err != nil || !f.IsDir() {
@@ -381,7 +403,7 @@ func gitFilePatch(ctx context.Context, root string, f gitFile, limit int) (gitPa
 func (b *Board) GitDiff(ctx context.Context, cwd, path string, staged bool) (gitPatch, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	s, err := b.GitStatus(ctx, cwd)
+	s, err := b.gitStatus(ctx, cwd)
 	if err != nil {
 		return gitPatch{}, err
 	}
@@ -393,7 +415,7 @@ func (b *Board) GitDiff(ctx context.Context, cwd, path string, staged bool) (git
 }
 
 func (b *Board) checkedGitStatus(ctx context.Context, cwd, version string) (gitStatus, error) {
-	s, err := b.GitStatus(ctx, cwd)
+	s, err := b.gitStatus(ctx, cwd)
 	if err == nil && s.Version != version {
 		return gitStatus{}, errors.New("分支或变更已更新，请刷新后重新确认")
 	}

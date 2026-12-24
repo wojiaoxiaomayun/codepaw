@@ -9,7 +9,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -28,6 +27,8 @@ type taskRun struct {
 	End        int64           `json:"end"`
 	From       int64           `json:"from"`
 	Until      int64           `json:"until"`
+	Values     paramValues     `json:"values,omitempty"`
+	Labels     paramValues     `json:"labels,omitempty"`
 	LastMissed int64           `json:"lastMissed"`
 	Missed     int             `json:"missed"`
 	Source     string          `json:"source"`
@@ -79,35 +80,6 @@ type claim struct {
 	Resources []resource `json:"resources"`
 }
 
-// Windows like "7d" remain valid for existing tasks. Day offsets use the
-// workspace clock, including across daylight saving transitions.
-func recentDays(window string) int {
-	n, err := strconv.Atoi(strings.TrimSuffix(window, "d"))
-	if err != nil || n < 1 || n > 365 || strconv.Itoa(n)+"d" != window {
-		return 0
-	}
-	return n
-}
-
-func historyWindow(t taskDefinition, at int64, loc *time.Location) (int64, int64) {
-	now := time.UnixMilli(at).In(loc)
-	midnight := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, loc)
-	switch t.History {
-	case "today":
-		return midnight.UnixMilli(), at
-	case "month":
-		return midnight.AddDate(0, 0, 1-now.Day()).UnixMilli(), at
-	case "week":
-		return midnight.AddDate(0, 0, -(int(now.Weekday())+6)%7).UnixMilli(), at
-	case "yesterday":
-		return midnight.AddDate(0, 0, -1).UnixMilli(), midnight.UnixMilli()
-	}
-	if days := recentDays(t.History); days > 0 {
-		return now.AddDate(0, 0, -days).UnixMilli(), at
-	}
-	return 0, 0
-}
-
 func (b *Board) ClaimTask(ctx context.Context, id, revision string) (out claim, err error) {
 	s, err := b.library()
 	if err != nil {
@@ -125,18 +97,11 @@ func (b *Board) ClaimTask(ctx context.Context, id, revision string) (out claim, 
 		}
 		r.Status = "running"
 		r.Start = time.Now().UnixMilli()
-		at := r.Planned
-		if at == 0 {
-			at = r.Created
-		}
 		loc, err := workspaceLocation(tx)
 		if err != nil {
 			return err
 		}
 		out.Zone = loc.String()
-		if r.Until == 0 {
-			r.From, r.Until = historyWindow(t, at, loc)
-		}
 		stamp := time.UnixMilli(r.Start).In(loc)
 		r.Output = filepath.Join("outputs", stamp.Format("2006-01-02"), stamp.Format("150405")+"-"+r.ID[:8])
 		out.Run = r
@@ -200,7 +165,38 @@ func (s *workspaceStore) prepare(ctx context.Context, t taskDefinition, out *cla
 	if doc.Hash != t.Hash || scope != t.Approval {
 		return errConfirmTask
 	}
-	size := len(doc.Text)
+	loc, err := workspaceLocation(s.db)
+	if err != nil {
+		return err
+	}
+	at := out.Run.Created
+	if out.Run.Planned != 0 {
+		at = out.Run.Planned
+	}
+	binding, err := bindParameters(s.db, t, out.Run.Values, time.UnixMilli(at).In(loc), true)
+	if err != nil {
+		return err
+	}
+	refs = append(refs, binding.extra...)
+	out.Text, err = binding.render(doc.Text)
+	if err != nil {
+		return err
+	}
+	size := len(out.Text)
+	for i := range refs {
+		r := &refs[i]
+		if r.MCP != nil || r.Skill != nil {
+			continue
+		}
+		if r.Text, err = binding.render(r.Text); err != nil {
+			return err
+		}
+		for j := range r.Fields {
+			if r.Fields[j].Value, err = binding.render(r.Fields[j].Value); err != nil {
+				return err
+			}
+		}
+	}
 	for _, r := range refs {
 		size += len(r.Text)
 		for _, f := range r.Fields {
@@ -221,7 +217,6 @@ func (s *workspaceStore) prepare(ctx context.Context, t taskDefinition, out *cla
 	if err = root.Mkdir(out.Run.Output, 0700); err != nil {
 		return err
 	}
-	out.Text = doc.Text
 	// Task snapshots describe the service and its policy, never the launch
 	// arguments or connection settings. Dispatch resolves the saved revision.
 	for i, r := range refs {
@@ -234,7 +229,10 @@ func (s *workspaceStore) prepare(ctx context.Context, t taskDefinition, out *cla
 		Text      string         `json:"text"`
 		Resources []resource     `json:"resources"`
 		Task      taskDefinition `json:"task"`
-	}{doc.Text, out.Resources, t})
+		Values    paramValues    `json:"values,omitempty"`
+		Labels    paramValues    `json:"labels,omitempty"`
+		Template  string         `json:"template,omitempty"`
+	}{out.Text, out.Resources, t, binding.values, binding.labels, doc.Text})
 	if err != nil {
 		return err
 	}

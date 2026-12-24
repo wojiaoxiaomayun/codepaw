@@ -109,6 +109,11 @@ async function open() {
   window.addEventListener('resize', place)
   window.addEventListener('scroll', outsideScroll, true)
 }
+// Native light dismissal closes the popover before the queued toggle event.
+// Update the trigger in the same interaction, including outside clicks.
+function beforeToggle(event: Event) {
+  if ((event as ToggleEvent).newState === 'closed') cleanup()
+}
 function cleanup() {
   if (shown.value) emit('dismiss')
   shown.value = false
@@ -210,7 +215,8 @@ defineExpose({ open })
     :aria-expanded="shown"
     aria-haspopup="listbox"
     :aria-controls="id"
-    @click="open"
+    :popovertarget="id + '-panel'"
+    @click.prevent="open"
     @keydown.down.prevent="open"
     @keydown.up.prevent="open"
   >
@@ -221,12 +227,13 @@ defineExpose({ open })
     </slot>
   </button>
   <div
+    :id="id + '-panel'"
     popover="auto"
     ref="menu"
     class="choice-panel"
     :class="kind + '-panel'"
     tabindex="-1"
-    @toggle="!menu?.matches(':popover-open') && cleanup()"
+    @beforetoggle="beforeToggle"
     @keydown="keys"
   >
     <template v-if="shown || !['thread', 'branch', 'project', 'field'].includes(kind)">

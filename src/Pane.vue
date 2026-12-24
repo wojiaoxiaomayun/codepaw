@@ -166,13 +166,14 @@ function drop(event: DragEvent) {
           <button
             class="git-open"
             :title="pendingGit.title"
-            :aria-label="'打开项目 Git，' + pendingGit.summary"
+            :aria-label="(pendingGit.svn ? '打开项目 SVN，' : '打开项目 Git，') + pendingGit.summary"
             @click="navigate('git', { project: s.cwd })"
           >
             <GitCommitHorizontal :size="15" />
             <span v-if="pendingGit.total" class="git-count">{{ pendingGit.total }}</span>
           </button>
-          <GitBranchPicker :cwd="s.cwd" :header-branch="pendingGit.branch" />
+          <span v-if="pendingGit.svn" class="git-branch truncate" :title="pendingGit.title">{{ pendingGit.branch }}</span>
+          <GitBranchPicker v-else :cwd="s.cwd" :header-branch="pendingGit.branch" />
         </div>
         <span class="row status" :class="state(s)"><i class="dot" />{{ stateLabel(s) }}</span>
       </div>

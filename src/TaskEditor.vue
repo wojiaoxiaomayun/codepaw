@@ -17,9 +17,9 @@ import DatePicker from './DatePicker.vue'
 import TimeField from './TimeField.vue'
 import SessionOptions from './SessionOptions.vue'
 import ResourceLinks from './ResourceLinks.vue'
+import { completeParameters, resolveParameters } from './parameters'
 import TaskProjects from './TaskProjects.vue'
 import { appSkillId, appEnabled, type TaskAccess } from './codepaw'
-import { expandResources } from './resources'
 import { formatTime, newPlan, newTask, pickTaskFolder, schedulerKinds, type Task } from './tasks'
 import { writeStore } from './store'
 import { timeZone } from './timeZone'
@@ -67,30 +67,16 @@ const targets = ref<Thread[]>([])
 const historyPanel = ref<HTMLElement>()
 const historyToggle = ref<HTMLButtonElement>()
 const scope = ref(form.value.history && !form.value.paths.length ? 'all' : 'selected')
-const days = ref(Number.parseInt(form.value.history) || 7)
-const range = computed(() => (/^\d+d$/.test(form.value.history) ? 'rolling' : form.value.history))
-const ranges = [
-  { value: 'today', label: '今天' },
-  { value: 'yesterday', label: '昨天' },
-  { value: 'week', label: '本周' },
-  { value: 'month', label: '本月' },
-  { value: 'rolling', label: '自定义最近天数' },
-]
-function setRange(value: string) {
-  form.value.history = value === 'rolling' ? `${days.value}d` : (value as Task['history'])
-}
 const historyOpen = ref(false)
-const historySummary = computed(() => {
-  const period =
-    range.value === 'rolling'
-      ? '最近 ' + days.value + ' 天'
-      : ranges.find((r) => r.value === range.value)?.label
-  const n = form.value.paths.length
-  const projects = scope.value === 'all' ? '全部可读会话' : n ? n + ' 个项目' : '待选项目'
-  return period + ' · ' + projects
-})
+const historySummary = computed(() =>
+  scope.value === 'all'
+    ? '全部可读会话'
+    : form.value.paths.length
+      ? form.value.paths.length + ' 个项目'
+      : '待选项目',
+)
 async function toggleHistory(open: boolean) {
-  if (!form.value.history) setRange('today')
+  if (!form.value.history) form.value.history = 'projects'
   historyOpen.value = open
   await nextTick()
   if (open) historyPanel.value?.scrollIntoView({ block: 'nearest' })
@@ -98,17 +84,15 @@ async function toggleHistory(open: boolean) {
 }
 function removeHistory() {
   historyOpen.value = false
-  setRange('')
+  form.value.history = ''
   scope.value = 'selected'
   form.value.paths = []
-  days.value = 7
 }
 const projectError = '请至少选择一个项目'
-const daysError = '请输入 1 至 365 天'
 watch(
-  () => [form.value.history, scope.value, form.value.paths.length, days.value],
+  () => [form.value.history, scope.value, form.value.paths.length],
   () => {
-    if (problem.value === projectError || problem.value === daysError) problem.value = ''
+    if (problem.value === projectError) problem.value = ''
   },
 )
 const scopes = [
@@ -141,7 +125,8 @@ const weekdays = ['日', '一', '二', '三', '四', '五', '六']
 const ready = ref(false)
 const context = computed(() => {
   try {
-    return { ...expandResources(links.value), error: '' }
+    const resolved = resolveParameters({ text: '', refs: links.value, params: form.value.params })
+    return { entries: resolved.entries, text: resolved.context, error: '' }
   } catch (e) {
     return { text: '', entries: [], error: message(e) }
   }
@@ -266,13 +251,6 @@ async function save(start = false) {
     problem.value = '请选择执行日期'
     return
   }
-  if (range.value === 'rolling') {
-    if (!Number.isInteger(days.value) || days.value < 1 || days.value > 365) {
-      problem.value = daysError
-      await toggleHistory(true)
-      return
-    }
-  }
   if (t.session === 'target' && !t.target) {
     problem.value = '请选择目标会话'
     return
@@ -298,7 +276,8 @@ async function save(start = false) {
     }
     const task = {
       ...t,
-      history: range.value === 'rolling' ? `${days.value}d` : t.history,
+      history: !t.history ? '' : scope.value === 'all' ? 'all' : 'projects',
+      params: completeParameters({ text: text.value, refs: t.refs, params: t.params }, enabled.value),
       plan: enabled.value ? t.plan : newPlan(),
       target: t.session === 'target' ? t.target : '',
       paths: t.history && scope.value === 'selected' ? t.paths : [],
@@ -345,8 +324,9 @@ async function save(start = false) {
             v-model="links"
             allow-app
             v-model:text="text"
+            v-model:params="form.params"
             input-id="task-instructions"
-            placeholder="描述要完成的工作，输入 @ 引用资源，输入 $ 选择技能。"
+            placeholder="描述要完成的工作，输入 {{ 插入参数、@ 引用资源、$ 选择技能。"
             required
           >
             <template v-if="form.history" #attachment>
@@ -384,33 +364,21 @@ async function save(start = false) {
                       收起<ChevronRight :size="15" />
                     </button>
                   </div>
-                  <small>每次运行会把所选范围内的提问和正式回复摘录发给 Codex，排除本任务生成的会话。</small>
+                  <small
+                    >Codex
+                    按需查阅授权项目的会话，排除本任务生成的会话。默认不限时间，需要限定日期时请写在任务说明里。</small
+                  >
                 </header>
-                <div class="pair">
-                  <div class="lib-label">
-                    时间范围
-                    <ChoiceMenu
-                      kind="field"
-                      label="时间范围"
-                      :value="range"
-                      :options="ranges"
-                      @change="setRange"
-                    />
-                  </div>
-                  <div class="lib-label">
-                    授权范围
-                    <ChoiceMenu
-                      kind="field"
-                      label="授权范围"
-                      :value="scope"
-                      :options="scopes"
-                      @change="scope = $event"
-                    />
-                  </div>
+                <div class="lib-label">
+                  授权范围
+                  <ChoiceMenu
+                    kind="field"
+                    label="授权范围"
+                    :value="scope"
+                    :options="scopes"
+                    @change="scope = $event"
+                  />
                 </div>
-                <label v-if="range === 'rolling'"
-                  >最近天数<input type="number" required min="1" max="365" v-model.number="days"
-                /></label>
                 <TaskProjects v-if="scope === 'selected'" v-model="form.paths" />
                 <small v-else class="all-sessions">此范围也包含项目列表之外的可读会话。</small>
               </section>

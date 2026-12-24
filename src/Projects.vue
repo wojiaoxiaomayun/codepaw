@@ -5,7 +5,9 @@ import {
   ArrowUp,
   Check,
   ChevronRight,
+  Cloud,
   Ellipsis,
+  ExternalLink,
   Folder,
   FolderOpen,
   FolderPlus,
@@ -29,12 +31,17 @@ import {
   message,
   nameOf,
   navigate,
+  openBrowser,
   openProjectFolder,
+  projectError,
   projectFilter,
+  refreshProjects,
+  removeProject,
   same,
   sections,
   sessions,
   toast,
+  ungroupedEntries,
   view,
 } from './board'
 import {
@@ -66,6 +73,7 @@ const filter = computed(() => normalize(query.value.trim()))
 const { menu, submenu, trigger, position, showSubmenu, closeSubmenu, leaveSubmenu, menuScrolled, keys } =
   useContextMenu()
 const projectList = ref<HTMLDivElement>()
+const addButton = ref<HTMLButtonElement>()
 const sessionMenu = ref<string>()
 const dragging = ref(''),
   over = ref('')
@@ -82,15 +90,18 @@ const rows = computed(() => {
   }
   return sections.value.flatMap((section) => {
     const matchGroup = grouped.value && normalize(section.name).includes(filter.value)
-    const entries = section.paths.filter(
-      (p) => !filter.value || matchGroup || normalize(p).includes(filter.value),
-    )
+    const items = section.id === ungrouped ? ungroupedEntries.value : section.paths
+    const entries = items.filter((p) => {
+      if (!filter.value || matchGroup) return true
+      const label = typeof p === 'string' ? nameOf(p) + ' ' + p : p.name
+      return normalize(label).includes(filter.value)
+    })
     if (filter.value && !entries.length) return []
     return [
       {
         section,
         entries,
-        active: entries.reduce((n, p) => n + (byPath.get(normalize(p)) || 0), 0),
+        active: entries.reduce((n, p) => n + (typeof p === 'string' ? byPath.get(normalize(p)) || 0 : 0), 0),
       },
     ]
   })
@@ -104,9 +115,13 @@ function fold(id: string, collapsed: boolean) {
   }
 }
 function reveal(p: string) {
-  if (!rows.value.some((row) => row.entries.some((x) => same(x, p)))) query.value = ''
+  if (!rows.value.some((row) => row.entries.some((x) => typeof x === 'string' && same(x, p)))) query.value = ''
   const id = owners.value.get(normalize(p))?.id || ungrouped
   if (collapsedGroups.value.includes(id)) fold(id, false)
+}
+async function addProject() {
+  const path = await chooseFolder()
+  if (path) reveal(path)
 }
 function projectView() {
   return view.value === 'tasks' || view.value === 'resources' ? 'all' : view.value
@@ -215,6 +230,39 @@ function configureEditors() {
   menu.value?.hidePopover()
   emit('editors')
 }
+const removal = ref<HTMLDialogElement>()
+const target = ref('')
+const deleting = ref(false)
+const removalError = ref('')
+async function askRemove() {
+  if (!menuProject.value || sessionMenu.value || deleting.value) return
+  target.value = menuProject.value
+  removalError.value = ''
+  closeSubmenu()
+  menu.value?.hidePopover()
+  menuTrigger?.closest('.project-row')?.querySelector<HTMLButtonElement>('.project-actions')?.focus()
+  await nextTick()
+  removal.value?.showModal()
+}
+async function confirmRemove() {
+  if (deleting.value || !target.value) return
+  deleting.value = true
+  removalError.value = ''
+  try {
+    const labels = Array.from(projectList.value?.querySelectorAll<HTMLButtonElement>('.project-label') ?? [])
+    const index = labels.findIndex((button) => button.title === target.value)
+    const changed = await removeProject(target.value)
+    removal.value?.close()
+    toast(changed ? '已删除项目。若 Codex 仍显示，请完全退出后重新打开。' : '已从项目列表删除')
+    await nextTick()
+    const next = labels[index + 1] ?? labels[index - 1] ?? addButton.value
+    next?.focus()
+  } catch (e) {
+    removalError.value = message(e)
+  } finally {
+    deleting.value = false
+  }
+}
 defineExpose({ reveal, edit, openSessionMenu })
 </script>
 <template>
@@ -223,7 +271,9 @@ defineExpose({ reveal, edit, openSessionMenu })
     <button class="plain create-group ml" title="新建项目分组" @click="edit()">
       <Plus :size="13" />分组
     </button>
-    <button class="icon" title="添加项目文件夹" @click="chooseFolder()"><FolderPlus /></button>
+    <button ref="addButton" class="icon" title="添加项目文件夹" @click="addProject">
+      <FolderPlus />
+    </button>
   </div>
   <div class="project-search row">
     <Search :size="14" />
@@ -236,6 +286,9 @@ defineExpose({ reveal, edit, openSessionMenu })
     <button v-if="query" class="icon" title="清空筛选" @click="query = ''"><X /></button>
   </div>
   <div ref="projectList" class="projects scroll" :class="{ 'has-groups': grouped }" @scroll="listScrolled">
+    <button v-if="projectError" class="sync-error red" :title="projectError" @click="refreshProjects">
+      同步失败，点击重试
+    </button>
     <div v-if="!rows.length" class="no-projects">没有匹配的项目</div>
     <section
       class="bucket"
@@ -293,7 +346,7 @@ defineExpose({ reveal, edit, openSessionMenu })
       </div>
       <div v-if="!grouped || !folded(section.id)" class="branch item-list">
         <div v-if="!entries.length && !grouped" class="no-projects">
-          选择本地文件夹，或从历史会话中打开项目。
+          点击上方的文件夹按钮添加项目。
         </div>
         <button
           v-else-if="!entries.length && section.id !== ungrouped"
@@ -302,8 +355,20 @@ defineExpose({ reveal, edit, openSessionMenu })
         >
           <Plus :size="13" />添加或拖入项目
         </button>
-        <div v-for="p of entries" :key="p" class="project">
+        <div v-for="p of entries" :key="typeof p === 'string' ? p : p.id" class="project">
+          <button
+            v-if="typeof p !== 'string'"
+            class="cloud-project project-label"
+            :title="p.name + ' · 在 ChatGPT 中打开'"
+            :aria-label="p.name + '，在 ChatGPT 中打开'"
+            @click="openBrowser('https://chatgpt.com/g/' + encodeURIComponent(p.id) + '/project')"
+          >
+            <Cloud :size="16" />
+            <span class="truncate">{{ p.name }}</span>
+            <ExternalLink class="ml" :size="13" />
+          </button>
           <div
+            v-else
             :class="['project-row row', { picked: same(p, projectFilter), moving: dragging === p }]"
             :draggable="grouped"
             @dragstart="start($event, p)"
@@ -367,7 +432,7 @@ defineExpose({ reveal, edit, openSessionMenu })
         <template v-if="!isTemporary(menuProject)">
           <button @click="commandSettings"><Zap />快捷指令管理</button>
           <hr />
-          <button @click="openProjectView('git')"><GitBranch />打开 Git</button>
+          <button @click="openProjectView('git')"><GitBranch />打开版本控制</button>
           <button @click="openProjectView('todos')"><ListTodo />打开 Todos</button>
         </template>
         <hr />
@@ -408,14 +473,82 @@ defineExpose({ reveal, edit, openSessionMenu })
             <button role="menuitem" @click="edit(undefined, menuProject)"><Plus />新建分组</button>
           </div>
         </div>
+        <template v-if="!sessionMenu && !isTemporary(menuProject)">
+          <hr />
+          <button class="red" @click="askRemove"><Trash2 />删除项目</button>
+        </template>
       </template>
     </div>
+    <dialog
+      ref="removal"
+      class="project-removal"
+      aria-labelledby="remove-project-title"
+      aria-describedby="remove-project-path remove-project-note"
+      @click.self="!deleting && removal?.close()"
+      @cancel="deleting && $event.preventDefault()"
+    >
+      <div class="modal">
+        <h3 id="remove-project-title">删除项目“{{ nameOf(target) }}”？</h3>
+        <p id="remove-project-path">{{ target }}</p>
+        <p id="remove-project-note">
+          将从 CodePaw 和本机 Codex 的项目列表中移除。文件和历史会话都会保留。
+        </p>
+        <p v-if="removalError" role="alert" class="red">{{ removalError }}</p>
+        <div class="row">
+          <button class="secondary ml" autofocus :disabled="deleting" @click="removal?.close()">取消</button>
+          <button class="secondary red" :disabled="deleting" @click="confirmRemove">
+            {{ deleting ? '正在删除…' : '确认删除' }}
+          </button>
+        </div>
+      </div>
+    </dialog>
   </Teleport>
   <GroupEditor ref="editor" />
 </template>
 <style scoped>
+.sync-error {
+  margin-bottom: 8px;
+  padding: 6px 8px;
+  font-size: 12px;
+}
+.project-label.cloud-project {
+  width: 100%;
+  padding-right: 9px;
+  justify-content: start;
+}
+.cloud-project svg {
+  color: var(--muted);
+  fill: none;
+}
+.project-menu {
+  max-height: min(520px, 100dvh - 16px);
+}
+.project-removal {
+  width: min(430px, 100vw - 24px);
+  max-height: calc(100dvh - 24px);
+  overflow-wrap: anywhere;
+}
+.project-removal .modal {
+  display: grid;
+  gap: 12px;
+  color: var(--normal);
+  font-size: 13px;
+  line-height: 1.6;
+}
+.project-removal h3 {
+  color: var(--text);
+}
+#remove-project-path {
+  padding: 8px 12px;
+  border-radius: 9px;
+  background: var(--raised);
+  user-select: text;
+}
+.project-removal .row {
+  margin-top: 4px;
+}
 .side-title {
-  gap: 5px;
+  gap: 8px;
   padding-bottom: 6px;
 }
 .project-search {

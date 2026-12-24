@@ -28,7 +28,7 @@ Run a task from the **Todos** board in a new or existing session. Queued tasks r
 
 ## Review and test changes
 
-Compare Git diffs side by side, stage files, and commit. Run tests in the built-in PowerShell terminal and send selected output back to a Codex session for analysis.
+Version Control detects Git repositories and SVN working copies. Review side-by-side diffs, generate commit messages, and stage or sync Git changes. For SVN, select changes to commit, update the working copy, and resolve text conflicts using your local `svn.exe`. Only SVN projects need this client. Run tests in the built-in PowerShell terminal and send selected output back to a Codex session for analysis.
 
 ![Git diff for project search above the PowerShell terminal showing six passing tests](docs/media/git.png)
 
@@ -37,7 +37,7 @@ Compare Git diffs side by side, stage files, and commit. Run tests in the built-
 CodePaw runs on **Windows x64** and requires **WebView2**. Install **Codex** and sign in on the same machine before you start. The app interface is currently in Simplified Chinese.
 
 1. Download and run `CodePaw-Setup.exe` from [GitHub Releases](https://github.com/wojiaoxiaomayun/codepaw/releases/latest).
-2. Click the folder icon beside **项目** (Projects) and add a project folder.
+2. Choose an existing Codex project or click the folder icon beside **项目** (Projects) to add a folder. Adding or removing local projects updates the Codex desktop list. Groups stay in CodePaw.
 3. Press `Ctrl+N`, choose the project, and send your first prompt. Use `Ctrl+K` to find an earlier conversation.
 
 [Full user and build guide (Chinese)](docs/guide.zh-CN.md)

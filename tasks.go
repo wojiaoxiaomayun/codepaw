@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"strings"
 	"time"
 
@@ -33,25 +34,26 @@ func init() {
 }
 
 type taskDefinition struct {
-	ID         string   `json:"id"`
-	Revision   string   `json:"revision"`
-	Workspace  string   `json:"workspace"`
-	Name       string   `json:"name"`
-	Hash       string   `json:"hash"`
-	Approval   string   `json:"approval"`
-	Plan       schedule `json:"plan"`
-	Next       int64    `json:"next"`
-	Model      string   `json:"model"`
-	Access     string   `json:"access"`
-	Effort     string   `json:"effort"`
-	Session    string   `json:"session"`
-	Target     string   `json:"target"`
-	Refs       []string `json:"refs"`
-	AppAccess  string   `json:"appAccess,omitempty"`
-	History    string   `json:"history"`
-	Paths      []string `json:"paths"`
-	Structured bool     `json:"structured"`
-	Notify     string   `json:"notify"`
+	ID         string      `json:"id"`
+	Revision   string      `json:"revision"`
+	Workspace  string      `json:"workspace"`
+	Name       string      `json:"name"`
+	Hash       string      `json:"hash"`
+	Approval   string      `json:"approval"`
+	Plan       schedule    `json:"plan"`
+	Next       int64       `json:"next"`
+	Model      string      `json:"model"`
+	Access     string      `json:"access"`
+	Effort     string      `json:"effort"`
+	Session    string      `json:"session"`
+	Target     string      `json:"target"`
+	Refs       []string    `json:"refs"`
+	Params     []parameter `json:"params,omitempty"`
+	AppAccess  string      `json:"appAccess,omitempty"`
+	History    string      `json:"history"`
+	Paths      []string    `json:"paths"`
+	Structured bool        `json:"structured"`
+	Notify     string      `json:"notify"`
 }
 type queryOne interface{ QueryRow(string, ...any) *sql.Row }
 
@@ -84,6 +86,8 @@ func updateTask(tx *sql.Tx, t taskDefinition) error {
 func digest(data []byte) string { return fmt.Sprintf("%x", sha256.Sum256(data)) }
 
 // Check the fields of all referenced resources, including nested references.
+var oldHistoryWindow = regexp.MustCompile(`^(today|yesterday|week|month|[1-9][0-9]{0,2}d)$`)
+
 func taskInputs(q queryOne, t taskDefinition) ([]resource, string, error) {
 	all := []resource{}
 	kinds := map[string]string{}
@@ -111,7 +115,25 @@ func taskInputs(q queryOne, t taskDefinition) ([]resource, string, error) {
 			return nil, "", err
 		}
 	}
+	// Sign default resource dependencies too. Only the actual selection will
+	// be appended to the prompt when the run is bound.
+	explicit := len(all)
+	for _, id := range withDefaults(nil, t.Params) {
+		if err := visit(id); err != nil {
+			return nil, "", err
+		}
+	}
+	for i := 0; i < len(all); i++ {
+		for _, id := range withDefaults(nil, all[i].Params) {
+			if err := visit(id); err != nil {
+				return nil, "", err
+			}
+		}
+	}
 	h := sha256.New()
+	if len(t.Params) > 0 {
+		json.NewEncoder(h).Encode(t.Params)
+	}
 	if t.AppAccess != "" {
 		if t.AppAccess != "read" && t.AppAccess != "todos" {
 			return nil, "", errors.New("无效的 CodePaw 授权范围")
@@ -139,6 +161,9 @@ func taskInputs(q queryOne, t taskDefinition) ([]resource, string, error) {
 		}
 		// Preserve the v5 signature of ordinary resources so existing schedules keep running.
 		json.NewEncoder(h).Encode([]any{r.ID, r.Environment, r.Fields, "", ""})
+		if len(r.Params) > 0 {
+			json.NewEncoder(h).Encode(r.Params)
+		}
 		// A direct link can enable the service defaults even if it was already
 		// visited through a skill that grants only a subset of its tools.
 		for _, id := range r.Refs {
@@ -147,7 +172,7 @@ func taskInputs(q queryOne, t taskDefinition) ([]resource, string, error) {
 			}
 		}
 	}
-	return all, fmt.Sprintf("%x", h.Sum(nil)), nil
+	return all[:explicit], fmt.Sprintf("%x", h.Sum(nil)), nil
 }
 
 func (b *Board) TaskRoot() (string, error) {
@@ -294,11 +319,25 @@ func (b *Board) SaveTask(t taskDefinition, body, expected string) error {
 	switch t.History {
 	case "":
 		t.Paths = []string{}
-	case "today", "yesterday", "week", "month":
-	default:
-		if recentDays(t.History) == 0 {
-			return errors.New("会话记录的时间范围无效")
+	case "projects":
+		if len(t.Paths) == 0 {
+			return errors.New("请至少选择一个授权项目")
 		}
+	case "all":
+		t.Paths = []string{}
+	default:
+		// Older versions stored a relative time window in this field.
+		if !oldHistoryWindow.MatchString(t.History) {
+			return errors.New("请检查会话授权范围")
+		}
+		if len(t.Paths) > 0 {
+			t.History = "projects"
+		} else {
+			t.History = "all"
+		}
+	}
+	if err := checkParameters(t.Params); err != nil {
+		return err
 	}
 	loc, e := workspaceLocation(s.db)
 	if e != nil {
@@ -403,13 +442,16 @@ func (b *Board) SaveTask(t taskDefinition, body, expected string) error {
 		if err != nil {
 			return err
 		}
+		if _, err = bindParameters(tx, t, nil, time.Now().In(loc), t.Plan.Kind != ""); err != nil {
+			return err
+		}
 		if err = updateTask(tx, t); err != nil {
 			return err
 		}
 		if _, err = tx.Exec("DELETE FROM task_resources WHERE task=?", t.ID); err != nil {
 			return err
 		}
-		for _, id := range t.Refs {
+		for _, id := range withDefaults(t.Refs, t.Params) {
 			if _, err = tx.Exec("INSERT INTO task_resources VALUES(?,?)", t.ID, id); err != nil {
 				return err
 			}
@@ -455,6 +497,9 @@ func (b *Board) ManageTask(id, revision, action string) error {
 				return err
 			}
 			t.Next, err = t.Plan.next(time.Now().UnixMilli(), loc)
+			if _, e := bindParameters(tx, t, nil, time.Now().In(loc), true); e != nil {
+				return e
+			}
 			if err != nil || t.Next == 0 {
 				return errors.New("请重新设置执行时间")
 			}

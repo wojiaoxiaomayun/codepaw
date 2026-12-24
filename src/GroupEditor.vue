@@ -36,9 +36,10 @@ const duplicate = computed(
       (g) => g.id !== editing.value && g.name.toLowerCase() === name.value.trim().toLowerCase(),
     ),
 )
-const matches = computed(() =>
-  projects.value.filter((p) => p.toLowerCase().includes(query.value.trim().toLowerCase())),
-)
+const matches = computed(() => {
+  const term = query.value.trim().toLowerCase()
+  return projects.value.filter((p) => (nameOf(p) + ' ' + p).toLowerCase().includes(term))
+})
 function open(group?: ProjectGroup, first?: string, remove = false) {
   editing.value = group?.id || ''
   name.value = group?.name || ''

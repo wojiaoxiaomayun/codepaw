@@ -34,8 +34,8 @@ func TestTaskOutputFormats(t *testing.T) {
 		mustOK(t, err)
 		c, err := b.ClaimTask(t.Context(), id, task.Revision)
 		mustOK(t, err)
-		if c.Run.Until-c.Run.From != (12 * 24 * time.Hour).Milliseconds() {
-			t.Fatalf("wrong rolling window: %+v", c.Run)
+		if c.Run.Until != 0 || c.Run.From != 0 || task.History != "all" {
+			t.Fatalf("legacy grant still time limited: %+v", c.Run)
 		}
 		file := filepath.Join(task.Workspace, c.Run.Output, "result.json")
 		raw := `{"summary":"已整理","fields":{"目录":"素材","已发布":false,"新增":0,"作者":null}}`
@@ -124,8 +124,8 @@ func TestTaskScheduledOnce(t *testing.T) {
 	}
 	c, err := other.ClaimTask(t.Context(), r.ID, task.Revision)
 	mustOK(t, err)
-	if c.Run.Until != at-9*3600000 || c.Run.Until-c.Run.From != 86400000 {
-		t.Fatal("unexpected local day", c.Run)
+	if c.Run.Until != 0 || c.Run.From != 0 {
+		t.Fatal("scheduled history is time limited", c.Run)
 	}
 	result := filepath.Join(task.Workspace, c.Run.Output, "result.json")
 	mustOK(t, os.WriteFile(result, []byte(`{"level":"normal","summary":"没有异常","metrics":{"count":null}}`), 0600))
@@ -165,7 +165,7 @@ func TestTaskLifecycle(t *testing.T) {
 	}
 	c, err := b.ClaimTask(t.Context(), id, d.Revision)
 	mustOK(t, err)
-	if c.Run.From == 0 || c.Text != "新周报" {
+	if c.Run.From != 0 || c.Text != "新周报" {
 		t.Fatal(c)
 	}
 	if _, e := b.ClaimTask(t.Context(), id, d.Revision); e == nil {

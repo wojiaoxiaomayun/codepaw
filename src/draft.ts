@@ -1,5 +1,5 @@
 import { reactive, ref } from 'vue'
-import { expandResources } from './resources'
+import { resolveParameters, type Values } from './parameters'
 import type { McpSelection } from './mcp'
 import { pasteElements, pastePreview, validPastes, type PasteRange, type TextElement } from './pastes'
 
@@ -148,7 +148,7 @@ export function attachResource(draft: Draft, r: { id: string; name: string }) {
     draft.files.push({ kind: 'resource', data: r.id, name: r.name, size: 0 })
 }
 
-export function inputs(draft: Draft, skillHashes?: Record<string, string>): Content[] {
+export function inputs(draft: Draft, skillHashes?: Record<string, string>, values?: Values): Content[] {
   const parts: Content[] = []
   const skills = draft.files.filter((f) => f.kind === 'skill')
   const ranges = validPastes(draft.text, draft.pastes)
@@ -163,7 +163,7 @@ export function inputs(draft: Draft, skillHashes?: Record<string, string>): Cont
   })
   const refs = draft.files.filter((f) => f.kind === 'resource').map((f) => f.data || '')
   if (refs.length) {
-    const { entries, text } = expandResources(refs)
+    const { entries, context: text } = resolveParameters({ refs, text: '' }, values, true)
     if (skillHashes) {
       for (const r of entries) if (r.skill && !r.builtin) skillHashes[r.id] = r.skill.hash
     }

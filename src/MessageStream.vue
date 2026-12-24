@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { ArrowDown, LoaderCircle } from 'lucide-vue-next'
-import { isTemporary, loadTurns, message, nameOf, toast, type Item, type Session } from './board'
+import { isTemporary, loadTurns, message, nameOf, toast, trimTurns, type Item, type Session } from './board'
 import Message from './Message.vue'
 import EditMessage from './EditMessage.vue'
 import { forkReply } from './messageActions'
@@ -18,6 +18,22 @@ const stream = ref<HTMLDivElement>()
 const list = ref<HTMLDivElement>()
 const footer = ref<HTMLDivElement>()
 const follow = ref(true)
+let releaseTimer: ReturnType<typeof setTimeout> | undefined
+function releaseHistory() {
+  clearTimeout(releaseTimer)
+  props.s.keepHistory = false
+  trimTurns(props.s)
+}
+// Keep the reader's anchor through incoming turns and short trips to the bottom.
+watch(
+  follow,
+  (latest) => {
+    clearTimeout(releaseTimer)
+    if (latest) releaseTimer = setTimeout(releaseHistory, 30_000)
+    else props.s.keepHistory = true
+  },
+  { flush: 'sync' },
+)
 const scrollable = ref(false)
 const selected = ref<Item>()
 const editing = shallowRef<Item>()
@@ -123,6 +139,7 @@ let items: Item[] = []
 let heights = new WeakMap<Item, number>()
 const offsets = [0]
 let top = 0
+let anchorAfterPrepend: number | undefined
 let lastScroll = 0
 let width = 0
 let frame = 0
@@ -180,26 +197,38 @@ function renderWindow(force = false) {
 function restore() {
   const el = stream.value
   if (!el || !list.value) return
+  anchorAfterPrepend = undefined
   el.scrollTop = follow.value ? el.scrollHeight : list.value.offsetTop + top
   scrollable.value = el.scrollHeight > el.clientHeight + 1
+  if (!scrollable.value && !props.s.loading) follow.value = true
   lastScroll = el.scrollTop
   top = lastScroll - list.value.offsetTop
 }
 function onScroll() {
   const el = stream.value!
   if (el.scrollTop === lastScroll) return
+  const up = el.scrollTop < lastScroll
   lastScroll = el.scrollTop
   top = el.scrollTop - list.value!.offsetTop
   follow.value = el.scrollHeight - el.clientHeight - el.scrollTop < 24
+  if (up && el.scrollTop <= 48) older()
   selected.value = undefined
   renderWindow()
+}
+
+function onWheel(event: WheelEvent) {
+  // At the top (including five short turns without a scrollbar) a wheel
+  // gesture won't fire a scroll event.
+  if (event.deltaY < 0 && !event.ctrlKey && stream.value?.scrollTop === 0) older()
 }
 
 // Keep the first visible row at the same pixel when an image decodes, a
 // disclosure opens, or estimated rows above it receive their actual heights.
 function measure() {
   const root = list.value!
-  const anchor = rowAt(top + 16)
+  // At scrollTop 0 the history button sits above the old first row. After
+  // a prepend that same pixel can belong to a newly inserted, unmeasured row.
+  const anchor = anchorAfterPrepend ?? rowAt(top + 16)
   const before = offsets[anchor]
   let from = items.length
   if (width !== root.clientWidth) {
@@ -248,11 +277,14 @@ function reset() {
   const old = items
   const delta = top - offsets[anchor]
   items = messages.value
+  anchorAfterPrepend = undefined
   reflow(0)
   if (!follow.value && old[anchor]) {
     const index = items.indexOf(old[anchor])
-    if (index >= 0) top = offsets[index] + delta
-    else {
+    if (index >= 0) {
+      top = offsets[index] + delta
+      if (index > anchor) anchorAfterPrepend = index
+    } else {
       // Compact mode may remove the row being read. Stay in that turn.
       const prompt = old.slice(0, anchor + 1).findLast((item) => item.type === 'userMessage')
       top = offsets[Math.max(0, prompt ? items.indexOf(prompt) : 0)]
@@ -277,7 +309,7 @@ function jump(index: number) {
   nextTick(restore)
 }
 function older() {
-  if (props.s.loading) return
+  if (!props.s.cursor || props.s.loading) return
   follow.value = false
   void loadTurns(props.s)
 }
@@ -292,11 +324,13 @@ function locate() {
   if (!props.s.locateItem || !list.value) return
   const i = items.findIndex((item) => item.id === props.s.locateItem)
   if (i >= 0) jump(i)
+  else if (follow.value) releaseHistory()
   props.s.locateItem = undefined
 }
 watch(() => props.s.locateItem, locate, { flush: 'post' })
 watch(messages, reset)
 onBeforeUnmount(() => {
+  releaseHistory()
   observer.disconnect()
   cancelAnimationFrame(frame)
   clearTimeout(flashTimer)
@@ -305,7 +339,7 @@ defineExpose({ toBottom, reviewCurrent })
 </script>
 
 <template>
-  <div class="stream scroll" ref="stream" @scroll.passive="onScroll">
+  <div class="stream scroll" ref="stream" @scroll.passive="onScroll" @wheel.passive="onWheel">
     <div class="flow" :class="{ indexed: showRail }">
       <button class="plain history-load" @click="older" v-if="s.cursor" :disabled="s.loading">
         <LoaderCircle v-if="s.loading" class="spin" :size="14" />

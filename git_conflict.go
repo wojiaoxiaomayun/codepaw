@@ -35,7 +35,7 @@ func readConflict(root *os.Root, f gitFile) (gitConflict, error) {
 		return c, errors.New("该文件没有待处理冲突")
 	}
 	for _, mode := range []string{f.ours, f.theirs} {
-		if mode != "100644" && mode != "100755" && mode != "000000" {
+		if f.SVN == nil && mode != "100644" && mode != "100755" && mode != "000000" {
 			return c, errors.New("链接或子模块冲突，请在外部 Git 中处理后刷新")
 		}
 	}

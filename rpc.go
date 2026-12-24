@@ -48,6 +48,10 @@ type client struct {
 
 func findCodex() (string, error) {
 	if path, err := exec.LookPath("codex.exe"); err == nil {
+		if root := os.Getenv("LOCALAPPDATA"); filepath.IsAbs(root) &&
+			strings.EqualFold(filepath.Dir(filepath.Dir(path)), filepath.Join(root, "OpenAI", "Codex", "bin")) {
+			return desktopCodex(path)
+		}
 		return path, nil
 	}
 	// GUI apps launched from Explorer may not inherit the desktop CLI's PATH.
@@ -63,13 +67,13 @@ func findCodex() (string, error) {
 			}
 		}
 		if best != "" {
-			return best, nil
+			return desktopCodex(best)
 		}
 	}
 	if path, err := exec.LookPath("codex"); err == nil && !strings.HasSuffix(strings.ToLower(path), ".cmd") {
 		return path, nil
 	}
-	return "", errors.New("找不到 Codex，请安装 Codex CLI 并将 codex.exe 加入 PATH")
+	return desktopCodex("")
 }
 
 func launch(cmd *exec.Cmd, emit func(string)) (*client, error) {
@@ -77,6 +81,10 @@ func launch(cmd *exec.Cmd, emit func(string)) (*client, error) {
 }
 
 func launchTracked(cmd *exec.Cmd, ports *portTracker, emit func(string)) (*client, error) {
+	return launchServer(cmd, ports, emit, false)
+}
+
+func launchServer(cmd *exec.Cmd, ports *portTracker, emit func(string), experimental bool) (*client, error) {
 	hideConsole(cmd)
 	in, err := cmd.StdinPipe()
 	if err != nil {
@@ -101,7 +109,11 @@ func launchTracked(cmd *exec.Cmd, ports *portTracker, emit func(string)) (*clien
 	go c.read(out)
 	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
 	defer cancel()
-	_, err = c.call(ctx, "initialize", object{"clientInfo": object{"name": "codepaw", "title": displayName, "version": appVersion.String()}})
+	init := object{"clientInfo": object{"name": "codepaw", "title": displayName, "version": appVersion.String()}}
+	if experimental {
+		init["capabilities"] = object{"experimentalApi": true}
+	}
+	_, err = c.call(ctx, "initialize", init)
 	if err == nil {
 		err = c.write(object{"method": "initialized", "params": object{}})
 	}

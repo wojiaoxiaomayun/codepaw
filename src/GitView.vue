@@ -12,6 +12,7 @@ import { call, callWith } from 'mygo-runtime'
 import {
   CheckCheck,
   Copy,
+  Database,
   FolderPlus,
   GitBranch,
   GitCommitHorizontal,
@@ -43,6 +44,7 @@ import GitDiff from './GitDiff.vue'
 import GitChanges from './GitChanges.vue'
 import GitIgnore from './GitIgnore.vue'
 import GitActions from './GitActions.vue'
+import SvnActions from './SvnActions.vue'
 import GitConflict from './GitConflict.vue'
 import {
   branchRevision,
@@ -78,6 +80,9 @@ const replacedDraft = ref('')
 const confirm = ref<HTMLDialogElement>()
 const ignoreMenu = ref<InstanceType<typeof GitIgnore>>()
 const actions = ref<InstanceType<typeof GitActions>>()
+const svnActions = ref<InstanceType<typeof SvnActions>>()
+const checked = ref(new Set<string>())
+const svnFiles = computed(() => repo.value?.files.filter((f) => checked.value.has(f.path)) ?? [])
 const running = ref<GitAction>()
 const problem = ref('')
 const edits = new Map<string, string>()
@@ -91,8 +96,8 @@ const staged = computed(() => repo.value?.files.filter((f) => f.staged) || [])
 const conflicts = computed(() => repo.value?.files.filter((f) => f.kind === 'U') || [])
 const unstaged = computed(() => repo.value?.files.filter((f) => !f.staged && f.kind !== 'U') || [])
 const stageable = computed(() => unstaged.value.filter((f) => !f.blocked))
-const confirmFiles = computed(() =>
-  discard.value?.files ?? (confirming.value === 'stageAll' ? stageable.value : staged.value),
+const confirmFiles = computed(
+  () => discard.value?.files ?? (confirming.value === 'stageAll' ? stageable.value : staged.value),
 )
 const hiddenCount = computed(() => confirmFiles.value.filter((f) => !matches(f)).length)
 const confirmLabel = computed(() => (confirming.value === 'stageAll' ? '全部暂存' : '全部取消暂存'))
@@ -100,6 +105,14 @@ const merging = computed(() => repo.value?.operation === 'MERGE_HEAD')
 const busy = computed(() => loading.value || writing.value || generating.value)
 const hint = computed(() => {
   if (restoring.value) return '正在核对本地变更…'
+  if (repo.value?.svn) {
+    if (conflicts.value.length) return '请先处理 ' + conflicts.value.length + ' 项冲突'
+    if (generatedNote.value) return generatedNote.value
+    if (!repo.value.files.length) return '工作副本没有本地更改'
+    return svnFiles.value.length
+      ? '已勾选 ' + svnFiles.value.length + ' 项，提交到 SVN 服务器'
+      : '勾选要提交的变更'
+  }
   if (conflicts.value.length) return '选择冲突文件，处理后逐个暂存'
   if (merging.value) return '冲突已解决，可完成合并'
   if (repo.value?.operation) return '请在外部 Git 中完成当前操作'
@@ -108,7 +121,7 @@ const hint = computed(() => {
   if (!repo.value?.files.length && repo.value?.upstream) return '跟踪 ' + repo.value.upstream
   return repo.value?.files.length ? '点文件旁的 + 暂存更改' : '没有可暂存的更改'
 })
-const scope = computed(() => (staged.value.length ? '已暂存' : '全部'))
+const scope = computed(() => (repo.value?.svn ? '勾选的' : staged.value.length ? '已暂存' : '全部'))
 function matches(file: GitFile) {
   return file.path.toLowerCase().includes(search.value.trim().toLowerCase())
 }
@@ -118,8 +131,46 @@ const groups = computed(() => [
   unstaged.value.filter(matches),
 ])
 const draftKey = computed(() =>
-  repo.value ? normalize(repo.value.root) + '\n' + repo.value.branch + (merging.value ? '\nmerge' : '') : '',
+  repo.value
+    ? normalize(repo.value.root) +
+      '\n' +
+      (repo.value.svn ? 'svn:working' : repo.value.branch) +
+      (merging.value ? '\nmerge' : '')
+    : '',
 )
+function checkFiles(files: GitFile[], value: boolean) {
+  if (busy.value || !repo.value?.svn) return
+  const dirs = new Set(
+    repo.value.files.filter((f) => f.svn?.dir && f.kind === 'A' && !f.blocked).map((f) => f.path),
+  )
+  for (const f of files) {
+    if (value) {
+      checked.value.add(f.path)
+      for (let i = f.path.indexOf('/'); i !== -1; i = f.path.indexOf('/', i + 1)) {
+        const parent = f.path.slice(0, i)
+        if (dirs.has(parent)) checked.value.add(parent)
+      }
+    } else {
+      checked.value.delete(f.path)
+      if (dirs.has(f.path))
+        for (const p of checked.value) if (p.startsWith(f.path + '/')) checked.value.delete(p)
+    }
+  }
+  if (generatedNote.value) generatedNote.value = '勾选范围已变化，请核对提交说明'
+}
+function startSvn() {
+  writing.value = true
+  problem.value = ''
+}
+function finishSvn(error: string, committed: boolean) {
+  writing.value = false
+  problem.value = error
+  if (committed) {
+    draft.value = replacedDraft.value = generatedNote.value = ''
+    checked.value.clear()
+  }
+  void refresh()
+}
 watch(
   draft,
   (v) => {
@@ -148,6 +199,12 @@ async function refresh(prefer?: string) {
     const changed = repo.value?.version !== next.version
     const newConflict = !conflicts.value.length && next.files.some((f) => f.kind === 'U')
     repo.value = next
+    if (next.svn) {
+      const retained = next.files.filter(
+        (f) => checked.value.has(f.path) && !f.blocked && f.kind !== 'U' && !(f.svn?.dir && f.kind === '?'),
+      )
+      checked.value = new Set(retained.map((f) => f.path))
+    } else checked.value.clear()
     if (old !== draftKey.value) {
       edits.clear()
       problem.value = ''
@@ -183,6 +240,7 @@ function reset() {
   running.value = undefined
   problem.value = ''
   edits.clear()
+  checked.value.clear()
   loading.value = restoring.value = writing.value = generating.value = false
 }
 watch(
@@ -300,13 +358,21 @@ async function write(action: GitFile | BatchAction | GitAction | Resolution | Di
         toast('已撤销 ' + paths.length + ' 个文件的未暂存更改')
       }
     } else if ('choice' in action) {
-      await call('Board.GitResolve', s.root, s.version, action.path, action.stamp, action.choice, action.text)
+      await call(
+        s.svn ? 'Board.SvnResolve' : 'Board.GitResolve',
+        s.root,
+        s.version,
+        action.path,
+        action.stamp,
+        action.choice,
+        action.text,
+      )
       if (token === epoch) {
         edits.delete(action.path + '\n' + action.stamp)
         const next = conflicts.value.find((f) => f.path !== action.path)
-        prefer = next ? fileKey(next) : 'index:' + action.path
+        prefer = next ? fileKey(next) : (s.svn ? 'work:' : 'index:') + action.path
         search.value = ''
-        toast('已解决并暂存 · ' + action.path)
+        toast((s.svn ? '已标记为已解决 · ' : '已解决并暂存 · ') + action.path)
       }
     } else {
       await call('Board.GitStage', s.root, action.path, !action.staged, s.version)
@@ -360,8 +426,10 @@ async function generate() {
   generating.value = true
   try {
     const data = await callWith<{ message: string; omitted: number }>(
-      'Board.GitMessage',
-      [s.root, s.version, sessionDefaults.value.model],
+      s.svn ? 'Board.SvnMessage' : 'Board.GitMessage',
+      s.svn
+        ? [s.root, s.version, svnFiles.value.map((f) => f.path), sessionDefaults.value.model]
+        : [s.root, s.version, sessionDefaults.value.model],
       { signal: job.signal },
     )
     if (job.signal.aborted) return
@@ -390,18 +458,23 @@ async function copy() {
 </script>
 
 <template>
-  <section class="git-view" aria-label="Git 变更">
+  <section class="git-view" :aria-label="repo?.svn ? 'SVN 变更' : 'Git 变更'">
     <div class="repo-bar row">
       <ChoiceMenu
         kind="project"
-        label="选择 Git 项目"
+        label="选择版本控制项目"
         :options="projectOptions"
         :value="cwd"
         :caption="cwd ? nameOf(cwd) : '选择项目'"
         @change="selectProject"
       />
-      <span v-if="repo" class="branch-name row" :title="repo.branch"
-        ><GitBranch :size="15" /><span class="truncate">{{ repo.branch }}</span></span
+      <span
+        v-if="repo"
+        class="branch-name row"
+        :title="repo.svn ? '工作副本根目录版本 · ' + repo.branch : repo.branch"
+        ><Database v-if="repo.svn" :size="15" /><GitBranch v-else :size="15" /><span class="truncate">{{
+          repo.branch
+        }}</span></span
       >
       <span class="repo-path truncate" :title="repo?.root || cwd">{{ repo?.root || cwd }}</span>
       <button class="icon ml" title="选择本地文件夹" @click="selectProject()">
@@ -414,7 +487,7 @@ async function copy() {
     <div v-if="!repo" class="empty">
       <LoaderCircle v-if="loading" class="spin" :size="28" />
       <GitBranch v-else :size="32" />
-      <h3>{{ loading ? '正在读取仓库…' : failure || '选择项目查看 Git 变更' }}</h3>
+      <h3>{{ loading ? '正在读取仓库…' : failure || '选择项目查看 Git 或 SVN 变更' }}</h3>
       <button v-if="!loading" class="secondary" @click="selectProject()">
         <FolderPlus :size="16" />选择本地文件夹
       </button>
@@ -453,7 +526,13 @@ async function copy() {
               v-else
               class="plain generate"
               :class="{ ml: !draft }"
-              :disabled="busy || !repo.files.length || !!conflicts.length || (merging && !staged.length)"
+              :disabled="
+                busy ||
+                !repo.files.length ||
+                !!conflicts.length ||
+                (merging && !staged.length) ||
+                (repo.svn && !svnFiles.length)
+              "
               :title="
                 '将' +
                 scope +
@@ -472,10 +551,24 @@ async function copy() {
             rows="3"
             aria-label="提交说明"
             @input="generatedNote = replacedDraft = ''"
-            @keydown.ctrl.enter.prevent="!$event.isComposing && actions?.activate()"
+            @keydown.ctrl.enter.prevent="!$event.isComposing && (repo.svn ? svnActions : actions)?.activate()"
           />
           <small class="hint truncate" :title="hint">{{ hint }}</small>
+          <SvnActions
+            v-if="repo.svn"
+            :key="repo.root"
+            ref="svnActions"
+            :repo="repo"
+            :busy="busy"
+            :draft="draft"
+            :checked="svnFiles"
+            :hidden-count="svnFiles.filter((f) => !matches(f)).length"
+            @start="startSvn"
+            @finish="finishSvn"
+            @conflicts="showConflicts"
+          />
           <GitActions
+            v-else
             ref="actions"
             :key="draftKey + '|' + repo.upstream + '|' + repo.operation"
             :repo="repo"
@@ -514,13 +607,18 @@ async function copy() {
             :allow-discard="i === 2 && !repo.operation"
             :filtered="!!search.trim()"
             :staged="i === 1"
+            :checked="repo.svn ? checked : undefined"
             :batch-count="i === 1 ? staged.length : stageable.length"
             :selected="selected"
             :disabled="busy"
             @select="selected = fileKey($event)"
             @stage="write"
-            @discard="askDiscard"
-            @context="(event, path) => ignoreMenu?.open(event, path)"
+            @check="checkFiles"
+            @add-directory="svnActions?.ask('add', [$event])"
+            @discard="repo.svn ? svnActions?.ask('revert', $event) : askDiscard($event)"
+            @context="
+              (event, path) => (repo?.svn ? svnActions?.context(event, path) : ignoreMenu?.open(event, path))
+            "
             @batch="askBatch(i === 1 ? 'unstageAll' : 'stageAll')"
           />
           <div v-if="!repo.files.length" class="no-rows">没有更改</div>
@@ -528,7 +626,7 @@ async function copy() {
         </div>
       </section>
       <GitConflict
-        v-if="selectedFile?.kind === 'U'"
+        v-if="selectedFile?.kind === 'U' && !(repo.svn && selectedFile.blocked)"
         :key="repo.root + selected"
         :repo="repo"
         :path="selectedFile.path"
@@ -536,15 +634,31 @@ async function copy() {
         :edits="edits"
         @resolve="write"
       />
-      <GitDiff v-else-if="selectedFile" :key="repo.root + selected" :root="repo.root" :file="selectedFile" />
+      <GitDiff
+        v-else-if="selectedFile"
+        :key="repo.root + selected"
+        :root="repo.root"
+        :file="selectedFile"
+        :svn-version="repo.svn ? repo.version : undefined"
+      />
       <div v-else class="empty clean">
         <CheckCheck v-if="!repo.files.length" :size="32" /><GitPullRequest v-else :size="32" />
         <h3>{{ repo.files.length ? '选择文件查看差异' : merging ? '冲突已解决' : '工作区干净' }}</h3>
         <span v-if="!repo.files.length">{{
-          merging ? '点击「完成合并」记录合并结果' : '当前分支没有未提交的更改'
+          repo.svn
+            ? '工作副本没有未提交的更改'
+            : merging
+              ? '点击「完成合并」记录合并结果'
+              : '当前分支没有未提交的更改'
         }}</span>
       </div>
-      <GitIgnore v-if="!repo.operation" ref="ignoreMenu" :repo="repo" :disabled="busy" @save="write" />
+      <GitIgnore
+        v-if="!repo.svn && !repo.operation"
+        ref="ignoreMenu"
+        :repo="repo"
+        :disabled="busy"
+        @save="write"
+      />
       <dialog ref="confirm" @click.self="confirm?.close()" @close="discardJob?.abort()">
         <div class="modal">
           <div class="row modal-title">

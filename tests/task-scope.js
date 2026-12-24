@@ -51,6 +51,10 @@
     await dialog.getByRole('button', { name: '添加会话记录' }).click()
     await selected.waitFor()
     check(!(await selected.isChecked()), 'project preselected')
+    check(
+      !(await panel.innerText()).includes('时间范围') && (await panel.innerText()).includes('按需查阅'),
+      'time filter still present',
+    )
     await options.first().getByText('codex-board', { exact: true }).click()
     await options.nth(1).hover()
     await search.focus()

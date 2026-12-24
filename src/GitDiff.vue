@@ -5,17 +5,21 @@ import { message } from './board'
 import type { GitFile, GitPatch } from './git'
 import PatchView from './PatchView.vue'
 
-const props = defineProps<{ root: string; file: GitFile }>()
+const props = defineProps<{ root: string; file: GitFile; svnVersion?: string }>()
 const patch = ref<GitPatch>()
 const error = ref('')
 const source = computed(() =>
-  props.file.staged
-    ? 'HEAD'
-    : props.file.kind === '?'
+  props.svnVersion
+    ? props.file.kind === '?' || props.file.kind === 'A'
       ? '空文件'
-      : props.file.kind === 'U'
-        ? '合并冲突'
-        : '暂存区',
+      : 'SVN 基准版本'
+    : props.file.staged
+      ? 'HEAD'
+      : props.file.kind === '?'
+        ? '空文件'
+        : props.file.kind === 'U'
+          ? '合并冲突'
+          : '暂存区',
 )
 const dest = computed(() => (props.file.staged ? '暂存区' : '工作区'))
 let pending: AbortController | undefined
@@ -26,8 +30,15 @@ watch(
     const job = (pending = new AbortController())
     error.value = ''
     try {
-      const next = await callWith<GitPatch>('Board.GitDiff', [root, f.path, f.staged], { signal: job.signal })
-      if (!job.signal.aborted && (patch.value?.text !== next.text || patch.value?.note !== next.note))
+      const next = props.svnVersion
+        ? await callWith<GitPatch>('Board.SvnDiff', [root, props.svnVersion, f.path], { signal: job.signal })
+        : await callWith<GitPatch>('Board.GitDiff', [root, f.path, f.staged], { signal: job.signal })
+      if (
+        !job.signal.aborted &&
+        (patch.value?.text !== next.text ||
+          patch.value?.note !== next.note ||
+          patch.value?.properties !== next.properties)
+      )
         patch.value = next
     } catch (e) {
       if (!job.signal.aborted) error.value = message(e)

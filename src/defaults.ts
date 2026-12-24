@@ -20,6 +20,7 @@ export type Preferences = SessionConfig & {
   notifications: boolean
   closeToTray: boolean
   autoUpdate: boolean
+  checkCodex: boolean
 }
 
 export class ProxyAddressError extends Error {}
@@ -64,6 +65,7 @@ export function factoryDefaults(): Preferences {
     notifications: true,
     closeToTray: true,
     autoUpdate: true,
+    checkCodex: true,
   }
 }
 
@@ -88,6 +90,7 @@ function read(): Preferences {
         notifications: data.notifications !== false,
         closeToTray: data.closeToTray !== false,
         autoUpdate: data.autoUpdate !== false,
+        checkCodex: (data.checkCodex ?? data.autoUpdate) !== false,
         accent,
       }
       if (typeof data.markdownTheme === 'string' && Object.hasOwn(markdownThemes, data.markdownTheme))

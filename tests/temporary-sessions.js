@@ -139,7 +139,7 @@
   check(await page.evaluate(() => window.opened[0].endsWith('session-1')), 'cannot open workspace')
   await panes.getByTitle('会话操作').click()
   await page.locator('#project-menu:popover-open').getByText('在文件夹中打开').waitFor()
-  check(!(await page.locator('#project-menu').getByText('打开 Git').count()), 'project commands exposed')
+  check(!(await page.locator('#project-menu').getByText('打开版本控制').count()), 'project commands exposed')
   await page.keyboard.press('Escape')
   await panes.locator('textarea').press('Enter')
   await page.waitForFunction(() => window.requests.length === 2)

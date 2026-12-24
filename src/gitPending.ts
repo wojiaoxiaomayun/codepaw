@@ -3,7 +3,14 @@ import { callWith } from 'mygo-runtime'
 import { isTemporary, normalize, type Session } from './board'
 import { branchRevision } from './git'
 
-type Pending = { branch: string; total: number; staged: number; unstaged: number; conflicts: number }
+type Pending = {
+  svn?: boolean
+  branch: string
+  total: number
+  staged: number
+  unstaged: number
+  conflicts: number
+}
 
 // Only mounted session panes subscribe. A project has one timer and one
 // in-flight status check even when it is open in several tiles.
@@ -91,13 +98,13 @@ export function useGitPending(session: () => Session) {
   return computed(() => {
     const counts = project.value?.counts.value
     if (!counts) return
-    const { branch, total, unstaged, staged, conflicts } = counts
+    const { branch, total, unstaged, staged, conflicts, svn } = counts
     const summary = `${branch} · ${total ? `${total} 个文件未提交` : '工作区干净'}`
     const lines = [summary]
-    if (total) lines.push(`待暂存 ${unstaged} · 已暂存待提交 ${staged}`)
+    if (total && !svn) lines.push(`待暂存 ${unstaged} · 已暂存待提交 ${staged}`)
     if (conflicts) lines.push(`待解决冲突 ${conflicts}`)
     if (total < unstaged + staged + conflicts) lines.push('部分暂存的文件在总数中只计一次')
-    lines.push('点击打开项目 Git')
-    return { branch, total, conflicts, summary, title: lines.join('\n') }
+    lines.push(svn ? '点击打开项目 SVN' : '点击打开项目 Git')
+    return { svn, branch, total, conflicts, summary, title: lines.join('\n') }
   })
 }

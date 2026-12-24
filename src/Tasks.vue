@@ -209,7 +209,7 @@ async function manage(t: Task, action: string) {
     toast(message(e))
   }
 }
-async function submit(id: string, retry = '') {
+async function submit(id: string, retry = '', again?: Run) {
   try {
     const task = taskList.value.find((t) => t.id === id)
     if (task && start(task)) {
@@ -219,7 +219,7 @@ async function submit(id: string, retry = '') {
       return
     }
     reset()
-    await runNow(id, retry)
+    await runNow(id, retry, again)
   } catch (e) {
     toast(message(e))
   }
@@ -247,7 +247,18 @@ async function viewFile(r: Run, path: string) {
     let data = await call<string>('Board.TaskPreview', r.id, path)
     fileName.value = path || '本次输入快照'
     isMarkdown.value = /\.md$/i.test(path)
-    if (!path || path === 'result.json') data = JSON.stringify(JSON.parse(data), null, 2)
+    if (!path) {
+      const snapshot = JSON.parse(data)
+      data = snapshot.text
+        ? [
+            '任务说明',
+            snapshot.text,
+            ...Object.entries(snapshot.labels || {}).map(([key, value]) => key + ' · ' + (value || '未填写')),
+            '完整快照',
+            JSON.stringify(snapshot, null, 2),
+          ].join('\n\n')
+        : JSON.stringify(snapshot, null, 2)
+    } else if (path === 'result.json') data = JSON.stringify(JSON.parse(data), null, 2)
     content.value = data
     preview.value?.showModal()
   } catch (e) {
@@ -549,6 +560,10 @@ function ask(t: Task) {
                         <dt>会话范围</dt>
                         <dd>{{ formatTime(r.from) }} 至 {{ formatTime(r.until) }}</dd>
                       </div>
+                      <div v-for="(value, name) in r.labels" :key="name">
+                        <dt>{{ name }}</dt>
+                        <dd>{{ value || '未填写' }}</dd>
+                      </div>
                     </dl>
                     <div v-if="r.result && Object.keys(fields(r)).length" class="row wrap">
                       <span v-for="(v, k) in fields(r)" :key="k" class="lib-chip"
@@ -566,13 +581,16 @@ function ask(t: Task) {
                         ><small class="ml">{{ f.size.toLocaleString() }} B</small>
                       </button>
                     </div>
-                    <div v-if="r.output || r.start" class="row wrap run-links">
+                    <div v-if="r.output || r.start || !live(r)" class="row wrap run-links">
                       <button
                         v-if="r.output"
                         class="plain"
                         @click="openProjectFolder(r.workspace + '\\' + r.output)"
                       >
                         <FolderOpen :size="17" />产出目录
+                      </button>
+                      <button v-if="!live(r)" class="plain" @click="submit(active.id, '', r)">
+                        <RotateCcw :size="16" />重新执行
                       </button>
                       <button v-if="r.start" class="plain" @click="viewFile(r, '')">
                         <ClipboardList :size="16" />输入快照
@@ -960,14 +978,18 @@ function ask(t: Task) {
 }
 .stats div {
   display: flex;
+  flex-wrap: wrap;
+  min-width: 0;
+  overflow-wrap: anywhere;
   gap: 10px;
 }
 .stats dt {
-  flex: none;
+  max-width: 100%;
   color: var(--muted);
 }
 .stats dd {
   margin: 0;
+  white-space: pre-wrap;
 }
 .run-info .lib-chip {
   font-size: 14px;

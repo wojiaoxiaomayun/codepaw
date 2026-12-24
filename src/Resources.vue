@@ -39,6 +39,7 @@ import {
   type Resource,
 } from './resources'
 import ResourceLinks from './ResourceLinks.vue'
+import { completeParameters, resolveParameters, renderParams, kinds, presets } from './parameters'
 import ResourceTags from './ResourceTags.vue'
 import SkillFiles from './SkillFiles.vue'
 import SkillActions from './SkillActions.vue'
@@ -171,6 +172,17 @@ const preview = computed(() => {
   const r = editorActive.value ? draft.value : item.value
   if (!r) return { text: '', entries: [] }
   try {
+    if (!r.skill && !r.mcp && r.kind !== '分组') {
+      const resolved = resolveParameters({ refs: [r.id], text: '' }, {}, false, r)
+      return {
+        entries: resolved.entries,
+        text: resolved.context,
+        parameters: resolved.fields.map((p) => ({
+          ...p,
+          display: p.preset ? presets.find(([key]) => key === p.preset)?.[1] : resolved.labels[p.name],
+        })),
+      }
+    }
     return expandResources([r.id], r)
   } catch (e) {
     return { text: message(e), entries: [] }
@@ -298,6 +310,7 @@ const suspicious = computed(() =>
       draft.value.mcp?.command,
       ...(draft.value.mcp?.args || []),
       ...draft.value.fields.map((f) => f.name + ':' + f.value),
+      ...(draft.value.params || []).map((p) => p.name + ':' + p.value),
     ].join('\n'),
   ),
 )
@@ -306,6 +319,10 @@ async function save() {
   if (saving.value || !r.name.trim() || suspicious.value) return
   saving.value = true
   try {
+    if (!r.skill && !r.mcp && r.kind !== '分组') {
+      const text = [r.text, ...r.fields.map((f) => f.value)].join('\n')
+      r.params = completeParameters({ text, refs: r.refs, params: r.params }, false, r)
+    }
     expandResources([r.id], r)
     await writeStore('SaveResource', r)
     editor.value?.close()
@@ -540,6 +557,18 @@ if (pickedText.value) edit()
           <McpService v-if="item.mcp" :item="item" />
           <div v-else-if="item.text" class="markdown resource-text" v-html="markdown.render(item.text)"></div>
           <SkillFiles v-if="item.skill" :item="item" @reload="loadSkill(item.id)" />
+          <section v-if="'parameters' in preview && preview.parameters?.length">
+            <h2>输入参数</h2>
+            <dl class="resource-fields">
+              <div v-for="p in preview.parameters" :key="p.name">
+                <dt>{{ p.name }}</dt>
+                <dd>
+                  {{ kinds[p.kind] }} · {{ p.required ? '必填' : '可选'
+                  }}{{ p.display ? ' · ' + p.display : '' }}
+                </dd>
+              </div>
+            </dl>
+          </section>
           <section v-if="item.fields.length">
             <h2>自定义字段</h2>
             <dl class="resource-fields">
@@ -715,10 +744,16 @@ if (pickedText.value) edit()
                 <ResourceLinks
                   v-else
                   v-model="draft.refs"
+                  v-model:params="draft.params"
+                  :field-values="draft.fields.map((f) => f.value)"
+                  @rename="
+                    (name, to) =>
+                      draft.fields.forEach((f) => (f.value = renderParams(f.value, { [name]: to })))
+                  "
                   v-model:text="draft.text"
                   :exclude="draft.id"
                   input-id="resource-body"
-                  placeholder="写下可复用的内容，输入 @ 引用资源，输入 $ 选择技能。"
+                  placeholder="写下可复用的内容，输入 {{ 插入参数、@ 引用资源、$ 选择技能。"
                 >
                   <button type="button" class="plain lib-add" @click="addField">
                     <Plus :size="16" />添加字段
@@ -941,6 +976,7 @@ if (pickedText.value) edit()
   line-height: 1.85;
 }
 .resource-fields {
+  overflow-wrap: anywhere;
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 12px;

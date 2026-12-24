@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 )
@@ -59,6 +60,7 @@ type resource struct {
 	Environment string              `json:"environment,omitempty"` // Kept for records created with the old templates.
 	Fields      []resourceField     `json:"fields"`
 	Refs        []string            `json:"refs"`
+	Params      []parameter         `json:"params,omitempty"`
 	Tags        string              `json:"tags"`
 	Favorite    bool                `json:"favorite"`
 	Skill       *skillInfo          `json:"skill,omitempty"`
@@ -84,6 +86,12 @@ func (b *Board) SaveResource(item resource) error {
 	}
 	if item.Fields == nil {
 		item.Fields = []resourceField{}
+	}
+	if len(item.Params) > 0 && (item.Kind == "分组" || item.Kind == "Skill" || item.Kind == "MCP") {
+		return errors.New("仅普通资源支持变量")
+	}
+	if err := checkParameters(item.Params); err != nil {
+		return err
 	}
 	if item.Name == "" || item.ID == "" || len(item.Text) > 500000 {
 		return errors.New("请填写资源名称，正文不能超过 500 KB")
@@ -146,7 +154,7 @@ func (b *Board) SaveResource(item resource) error {
 		if _, err = tx.Exec("DELETE FROM resource_relations WHERE source=?", item.ID); err != nil {
 			return err
 		}
-		for _, id := range item.Refs {
+		for _, id := range withDefaults(item.Refs, item.Params) {
 			var kind string
 			if tx.QueryRow("SELECT body->>'kind' FROM resources WHERE id=?", id).Scan(&kind) != nil || kind == "分组" || (item.Kind == "Skill" && kind != "MCP") {
 				return errors.New("关联资源已失效，请移除或替换")
@@ -159,6 +167,11 @@ func (b *Board) SaveResource(item resource) error {
 				return errors.New("资源存在循环引用")
 			}
 			if _, err = tx.Exec("INSERT INTO resource_relations VALUES(?,?)", item.ID, id); err != nil {
+				return err
+			}
+		}
+		if item.Kind != "分组" && item.Skill == nil && item.MCP == nil {
+			if _, err := bindParameters(tx, taskDefinition{Refs: []string{item.ID}}, nil, time.Now(), false); err != nil {
 				return err
 			}
 		}

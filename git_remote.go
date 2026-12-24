@@ -54,7 +54,7 @@ func (b *Board) fetchUpstream(ctx context.Context, s gitStatus) (gitStatus, gitT
 	if err != nil {
 		return s, t, err
 	}
-	next, err := b.GitStatus(ctx, s.Root)
+	next, err := b.gitStatus(ctx, s.Root)
 	if err == nil && (next.Branch != s.Branch || next.Upstream != s.Upstream) {
 		err = errGitChanged
 	}
@@ -64,7 +64,7 @@ func (b *Board) fetchUpstream(ctx context.Context, s gitStatus) (gitStatus, gitT
 func (b *Board) GitCheckRemote(ctx context.Context, cwd, branch, upstream string) (gitCounts, error) {
 	ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
 	defer cancel()
-	s, err := b.GitStatus(ctx, cwd)
+	s, err := b.gitStatus(ctx, cwd)
 	if err != nil {
 		return gitCounts{}, err
 	}
@@ -146,7 +146,7 @@ func (b *Board) GitSync(ctx context.Context, cwd, version, mode, message string)
 		if err != nil {
 			return result, err
 		}
-		next, err = b.GitStatus(ctx, s.Root)
+		next, err = b.gitStatus(ctx, s.Root)
 		if err != nil {
 			return result.failed(err)
 		}
@@ -168,7 +168,7 @@ func (b *Board) GitSync(ctx context.Context, cwd, version, mode, message string)
 		}
 		_, err = runGit(ctx, s.Root, "", 1<<20, "merge", "--quiet", "--no-edit", "--ff", "--no-autostash", "--no-overwrite-ignore", "-m", "Merge "+s.Upstream+" into "+s.Branch, "--", target)
 		if err != nil {
-			if now, e := b.GitStatus(ctx, s.Root); e == nil {
+			if now, e := b.gitStatus(ctx, s.Root); e == nil {
 				for _, f := range now.Files {
 					if f.Kind == "U" {
 						result.Conflict = true
@@ -180,7 +180,7 @@ func (b *Board) GitSync(ctx context.Context, cwd, version, mode, message string)
 		}
 		result.Merged = true
 		before := next.head
-		next, err = b.GitStatus(ctx, s.Root)
+		next, err = b.gitStatus(ctx, s.Root)
 		if err != nil {
 			return result.failed(err)
 		}

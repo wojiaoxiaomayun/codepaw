@@ -1,4 +1,5 @@
 import { call } from 'mygo-runtime'
+import { completeParameters, resolveParameters, type Values } from './parameters'
 import { listThreads, message, projects, sections, sessionDefaults } from './board'
 import { appConfirmation, appGrant, appModules, approveApp, type AppNotice, type AppGrant } from './codepaw'
 import { moveProject, normalize, saveGroup, swatches } from './groups'
@@ -51,6 +52,7 @@ type Params = {
   tags: string[]
   refs: string[]
   history: string
+  values: Values
   paths: string[]
   kind: string
   time: string
@@ -80,9 +82,10 @@ const description: Record<keyof Params, string> = {
   parent: '资源分组 ID，空字符串表示根目录',
   tags: '标签数组',
   refs: '资源 ID 数组，可引用普通资源、技能或 MCP，不能引用内置项',
-  history:
-    '授权会话时间范围，today / yesterday / week / month / 1d 至 365d。须指定 paths 或 groupId。none 取消授权',
+  history: 'projects 授权查阅所选项目的历史会话，不限时间。指定 paths 或 groupId 即可。none 取消授权',
   paths: '已知项目完整路径数组',
+  values:
+    '按名称提供本次执行参数，值均为字符串，多选为 JSON 数组字符串，范围为 YYYY-MM-DD 至 YYYY-MM-DD，资源为普通资源 ID',
   kind: '计划类型，manual / once / daily / weekdays / weekly / interval。提供时替换原计划',
   time: 'HH:mm，使用应用全局时区',
   date: '一次性计划日期 YYYY-MM-DD',
@@ -124,6 +127,8 @@ function fail(reason: string): never {
 }
 function schema(k: Field) {
   const descriptionText = description[k]
+  if (k === 'values')
+    return { type: 'object', additionalProperties: { type: 'string' }, description: descriptionText }
   if (k === 'confirm' || k === 'parallel' || k === 'another')
     return { type: 'boolean', description: descriptionText }
   if (k === 'icon') return { type: 'string', enum: Object.keys(icons), description: descriptionText }
@@ -143,7 +148,15 @@ function parse(a: Action, raw: unknown): Params {
     const k = name as Field
     if (!allowed.includes(k)) fail('不支持的参数 ' + name)
     const type = schema(k).type
-    if (type === 'array') {
+    if (type === 'object') {
+      if (
+        !value ||
+        typeof value !== 'object' ||
+        Array.isArray(value) ||
+        Object.values(value).some((v) => typeof v !== 'string')
+      )
+        fail('参数值必须是字符串映射')
+    } else if (type === 'array') {
       if (
         !Array.isArray(value) ||
         value.length > 100 ||
@@ -528,6 +541,7 @@ for (const [action, title] of [
       checkText(r.name, r.text, r.tags)
       if (update) await c.confirm({ 原资源: ordinary(p).name, '资源 ID': r.id, ...changed })
       else await c.check()
+      r.params = completeParameters(r)
       await writeStore('SaveResource', r)
       return meta(byId(r.id) ?? fail('保存后未找到资源'))
     },
@@ -545,9 +559,6 @@ function taskMeta(t: Task) {
   }
 }
 function taskScope(t: Task) {
-  const range = { today: '今天', yesterday: '昨天', week: '本周', month: '本月' }
-  const period =
-    t.history in range ? range[t.history as keyof typeof range] : '最近 ' + t.history.slice(0, -1) + ' 天'
   return {
     任务: t.name,
     执行计划: t.plan.kind
@@ -555,12 +566,7 @@ function taskScope(t: Task) {
       : '仅手动执行',
     工作目录: t.workspace || '自动创建独立目录',
     文件权限: { workspace: '项目编辑', 'read-only': '只读', full: '完全访问' }[t.access],
-    会话记录: t.history
-      ? period +
-        ' · ' +
-        (t.paths.join('、') || '全部可读会话') +
-        '\n每次运行会将范围内的提问和正式回复提供给 Codex。'
-      : '未授权',
+    会话记录: t.history ? (t.paths.join('、') || '全部可读会话') + ' · 按需查阅，不限时间' : '未授权',
     引用资源:
       expandResources(t.refs)
         .entries.map((r) => r.kind + ' · ' + r.name)
@@ -616,9 +622,9 @@ function configureTask(t: Task, p: Params) {
     t.history = ''
     t.paths = []
   } else if (p.history || p.paths || p.groupId) {
-    if (!p.history || !!p.paths === !!p.groupId) fail('授权会话须提供 history 和一个明确的项目范围')
-    if (!/^(today|yesterday|week|month|[1-9]\d{0,2}d)$/.test(p.history)) fail('无效的会话时间范围')
-    t.history = p.history as Task['history']
+    if ((p.history && p.history !== 'projects') || !!p.paths === !!p.groupId)
+      fail('请指定 paths 或 groupId 授权会话，history 仅支持 projects 或 none')
+    t.history = 'projects'
     t.paths = [...new Set((p.groupId ? group(p.groupId).paths : p.paths).map(project))]
     if (!t.paths.length) fail('不能授权空的项目分组或列表')
   }
@@ -670,7 +676,21 @@ register('tasks', 'get', '读取任务说明和授权范围', existing, [], revi
   checkText(text)
   await c.confirm({ ...taskScope(t), 发送给当前会话: text })
   find(taskList.value, p)
-  return { ...taskMeta(t), text, history: t.history, paths: t.paths, refs: t.refs }
+  return {
+    ...taskMeta(t),
+    text,
+    params: resolveParameters({ ...t, text }).fields.map(({ name, kind, required, min, max, options }) => ({
+      name,
+      kind,
+      required,
+      min,
+      max,
+      options,
+    })),
+    history: !t.history ? 'none' : t.paths.length ? 'projects' : 'all',
+    paths: t.paths,
+    refs: t.refs,
+  }
 })
 for (const action of ['create', 'update'] as const) {
   const update = action === 'update'
@@ -691,6 +711,7 @@ for (const action of ['create', 'update'] as const) {
       configureTask(t, p)
       const text = p.text || original
       checkText(t.name, text)
+      t.params = completeParameters({ ...t, text }, !!t.plan.kind)
       const dependencies = expandResources(t.refs).entries.map((r) => [r.id, r.revision])
       if (update || t.plan.kind || t.history || t.refs.length) {
         const zone = timeZone.value
@@ -715,16 +736,27 @@ for (const [action, title] of [
   ['run', '立即执行任务'],
   ['delete', '删除任务'],
 ] as const) {
-  register('tasks', action, title, existing, [], review, async (p, c) => {
+  register('tasks', action, title, existing, action === 'run' ? ['values'] : [], review, async (p, c) => {
     const t = find(taskList.value, p)
     if ((action === 'pause' || action === 'resume') && !t.plan.kind) fail('该任务未设置计划')
     const start = action === 'run' || action === 'resume'
+    const text = start ? await taskText(t) : ''
+    if (p.values) checkText(...Object.values(p.values))
+    const resolved = start ? resolveParameters({ ...t, text }, p.values, true) : undefined
+    if (p.values && Object.keys(p.values).some((name) => !Object.hasOwn(resolved!.values, name)))
+      fail('存在未知参数，请先核对任务')
     await c.confirm({
       '任务 ID': t.id,
-      ...(start ? { ...taskScope(t), 任务说明: await taskText(t) } : { 任务: t.name }),
+      ...(resolved
+        ? { ...taskScope(t), 任务说明: resolved.text, 执行参数: resolved.labels }
+        : { 任务: t.name }),
     })
-    if (action === 'run')
-      return { runId: await writeStore('QueueReviewedTask', t.id, t.revision), status: 'queued' }
+    if (action === 'run') {
+      const runId = resolved?.fields.length
+        ? await writeStore('QueueTaskWithParams', t.id, t.revision, resolved.values)
+        : await writeStore('QueueReviewedTask', t.id, t.revision)
+      return { runId, status: 'queued' }
+    }
     await writeStore('ManageTask', t.id, t.revision, action)
     return { id: t.id, action }
   })

@@ -42,7 +42,8 @@ func projectRelativePath(cwd, name string) string {
 		return ""
 	}
 	for _, part := range strings.Split(filepath.ToSlash(name), "/") {
-		if part == "" || part == ".." || strings.EqualFold(strings.TrimRight(part, " ."), ".git") {
+		name := strings.TrimRight(part, " .")
+		if part == "" || part == ".." || strings.EqualFold(name, ".git") || strings.EqualFold(name, ".svn") {
 			return ""
 		}
 	}

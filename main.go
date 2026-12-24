@@ -55,6 +55,7 @@ type Board struct {
 	store         *workspaceStore
 	mu            sync.Mutex
 	gitWrite      sync.Mutex
+	projectWrite  sync.Mutex
 	rpc           *client
 	proxy         networkProxy
 	images        imageFiles
@@ -192,7 +193,7 @@ func projectEntries(cwd string) (string, error) {
 	files := []object{}
 	for _, entry := range entries {
 		name := entry.Name()
-		if name == ".git" || name == "node_modules" || entry.Type()&os.ModeSymlink != 0 {
+		if name == ".git" || name == ".svn" || name == "node_modules" || entry.Type()&os.ModeSymlink != 0 {
 			continue
 		}
 		kind := "file"
@@ -382,6 +383,14 @@ func (b *Board) Request(ctx context.Context, method, body string) (string, error
 		var result json.RawMessage
 		var err error
 		if method == "turn/start" {
+			if run, ok := params["codePawTaskRun"]; ok {
+				id, _ := run.(string)
+				scope, err := b.taskHistoryFor(id)
+				if err != nil {
+					return "", err
+				}
+				params["codePawTaskRun"] = scope
+			}
 			result, err = c.referenceRequest(ctx, method, params)
 		} else {
 			result, err = b.mcpThread(ctx, c, method, params, mcpSelection)
@@ -454,31 +463,6 @@ func codexHome() string {
 		home = filepath.Join(base, ".codex")
 	}
 	return home
-}
-
-// An optional read-only hint. History and the native picker work independently.
-func (b *Board) Projects() []string {
-	var state struct {
-		Local map[string]struct {
-			Paths []string `json:"rootPaths"`
-		} `json:"local-projects"`
-		Roots []string `json:"electron-saved-workspace-roots"`
-	}
-	if data, err := os.ReadFile(filepath.Join(codexHome(), ".codex-global-state.json")); err == nil {
-		_ = json.Unmarshal(data, &state)
-	}
-	roots := []string{}
-	for _, project := range state.Local {
-		roots = append(roots, project.Paths...)
-	}
-	roots = append(roots, state.Roots...)
-	if exe, err := os.Executable(); err == nil && filepath.Base(filepath.Dir(exe)) == "build" {
-		root := filepath.Dir(filepath.Dir(exe))
-		if _, e := os.Stat(filepath.Join(root, "go.mod")); e == nil {
-			roots = append(roots, root)
-		}
-	}
-	return roots
 }
 
 func main() {

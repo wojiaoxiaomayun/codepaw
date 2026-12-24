@@ -179,7 +179,7 @@ async (page) => {
   await page.setViewportSize({ width: 1512, height: 1060 })
   await page.locator('#board-sidebar:not(.narrow)').waitFor()
   const navigation = page.locator('nav button')
-  assert((await navigation.count()) === 6 && (await navigation.nth(4).innerText()) === 'Git' && !(await page.locator('nav').innerText()).includes('正在运行'), 'unexpected navigation')
+  assert((await navigation.count()) === 6 && (await navigation.nth(4).innerText()) === '版本控制' && !(await page.locator('nav').innerText()).includes('正在运行'), 'unexpected navigation')
   assert(await navigation.evaluateAll(items => items.every((item, i) =>
     !i || item.getBoundingClientRect().top - items[i - 1].getBoundingClientRect().bottom >= 4
   )), 'sidebar buttons touch')

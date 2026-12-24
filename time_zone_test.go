@@ -86,7 +86,7 @@ func TestWorkspaceTimeZone(t *testing.T) {
 	mustOK(t, err)
 	stamp := time.UnixMilli(c.Run.Start).In(loc)
 	if c.Zone != target || !strings.HasPrefix(c.Run.Output, filepath.Join("outputs", stamp.Format("2006-01-02"), stamp.Format("150405"))) ||
-		time.UnixMilli(c.Run.Until).In(loc).Format("15:04") != "00:00" {
+		c.Run.Until != 0 || c.Run.From != 0 {
 		t.Fatal(c)
 	}
 	mustOK(t, b.SetTimeZone("UTC", target))
@@ -152,20 +152,23 @@ func TestLegacyTaskZones(t *testing.T) {
 	mustOK(t, err)
 	run, err := getRun(b.store.db, retry)
 	mustOK(t, err)
-	if run.From != 0 || run.Until != 86400000 {
+	if run.From != 0 || run.Until != 0 {
 		t.Fatal(run)
 	}
 }
 
-func TestHistoryAcrossClockChanges(t *testing.T) {
+func TestParameterAcrossClockChanges(t *testing.T) {
 	loc, err := time.LoadLocation("America/New_York")
 	mustOK(t, err)
 	for date, hours := range map[string]int64{"2026-03-09": 23, "2026-11-02": 25} {
 		day, err := time.ParseInLocation("2006-01-02", date, loc)
 		mustOK(t, err)
-		from, until := historyWindow(taskDefinition{History: "yesterday"}, day.Add(5*time.Hour).UnixMilli(), loc)
-		if until != day.UnixMilli() || until-from != hours*time.Hour.Milliseconds() {
-			t.Fatalf("invalid local day before %s: %d .. %d", date, from, until)
+		v, err := (parameter{Kind: "date", Preset: "yesterday"}).initial(day.Add(5 * time.Hour))
+		mustOK(t, err)
+		from, err := time.ParseInLocation(time.DateOnly, v, loc)
+		mustOK(t, err)
+		if day.Sub(from) != time.Duration(hours)*time.Hour {
+			t.Fatalf("invalid local day before %s: %s", date, v)
 		}
 	}
 }

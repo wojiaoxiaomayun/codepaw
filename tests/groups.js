@@ -172,6 +172,8 @@ async (page) => {
   )
   await row('studio-tools').getByTitle('项目操作').click()
   await page.keyboard.press('ArrowUp')
+  assert(await menu.getByText('删除项目').evaluate(el => el === document.activeElement), 'delete focus')
+  await page.keyboard.press('ArrowUp')
   await page.keyboard.press('ArrowRight')
   await groups.waitFor({ timeout: 1500 })
   assert(await groups.locator('button').first().evaluate(el => el === document.activeElement), 'group focus')

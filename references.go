@@ -22,8 +22,9 @@ type referenceCursor struct {
 }
 type referencePage struct {
 	Data []struct {
-		ID    string
-		Items []struct {
+		ID        string
+		StartedAt int64
+		Items     []struct {
 			Type, Phase, Text string
 			Content           json.RawMessage
 		}
@@ -75,7 +76,11 @@ func (p referencePage) text(query string) string {
 		}
 		content := strings.Join(lines, "\n")
 		if content != "" && (query == "" || strings.Contains(strings.ToLower(content), query)) {
-			turns = append(turns, "[turn "+turn.ID+"]\n"+content)
+			stamp := ""
+			if turn.StartedAt > 0 {
+				stamp = " startedAt=" + strconv.FormatInt(turn.StartedAt, 10)
+			}
+			turns = append(turns, "[turn "+turn.ID+stamp+"]\n"+content)
 		}
 	}
 	return strings.Join(turns, "\n\n")

@@ -49,6 +49,7 @@ import {
   toast,
   groupFilter,
   projectFilter,
+  projectByPath,
   selectedGroup,
   scopedSessions,
   view,
@@ -75,6 +76,8 @@ import { commandDialog } from './projectCommands'
 import WindowButtons from './WindowButtons.vue'
 import DraftInput from './DraftInput.vue'
 import AppApproval from './AppApproval.vue'
+import CodexCloseDialog from './CodexCloseDialog.vue'
+import ParameterDialog from './ParameterDialog.vue'
 import FilePreview from './FilePreview.vue'
 import { emptyDraft, hasDraft, preview, reading } from './draft'
 import SessionOptions from './SessionOptions.vue'
@@ -94,7 +97,7 @@ const terminalPanel = ref<InstanceType<typeof TerminalPanel>>()
 const titles = {
   all: '会话面板',
   todos: 'Todos',
-  git: 'Git',
+  git: '版本控制',
   history: '历史会话',
   resources: '资源库',
   tasks: '任务',
@@ -149,6 +152,10 @@ watch(sessionDefaults, (next) => {
 const initial = ref(emptyDraft()),
   draftProject = ref('')
 const introCwd = computed(() => draftProject.value || projectFilter.value)
+watch(projectByPath, (projects, previous) => {
+  const key = normalize(draftProject.value)
+  if (previous.has(key) && !projects.has(key)) draftProject.value = ''
+})
 watch([projectFilter, groupFilter], () => {
   draftProject.value = ''
 })
@@ -346,10 +353,11 @@ onUnmounted(() => window.removeEventListener('keydown', key))
         </button>
         <button
           class="git-nav"
+          title="版本控制 · Git / SVN"
           :class="{ picked: view === 'git' }"
           @click="navigate('git', { project: projectFilter })"
         >
-          <GitBranch />Git
+          <GitBranch />版本控制
         </button>
         <button :class="{ picked: view === 'history' }" @click="navigate('history')">
           <History />历史会话<kbd class="ml">Ctrl K</kbd>
@@ -598,6 +606,8 @@ onUnmounted(() => window.removeEventListener('keydown', key))
     />
     <FilePreview :light="light" />
     <AppApproval />
+    <CodexCloseDialog />
+    <ParameterDialog />
     <CommandManager v-if="commandDialog" :request="commandDialog" />
     <dialog ref="lightbox" class="lightbox" @click="lightbox?.close()" @close="preview = ''">
       <img v-if="preview" :src="preview" alt="图片预览" />

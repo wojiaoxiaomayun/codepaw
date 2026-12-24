@@ -12,7 +12,7 @@ export const swatches = [
 export type ProjectGroup = { id: string; name: string; color: string; paths: string[] }
 export const ungrouped = 'unsorted'
 const storageKey = 'codepaw.projectGroups.v1'
-type Library = { groups: ProjectGroup[]; collapsed: string[]; loose: string[] }
+type Library = { groups: ProjectGroup[]; collapsed: string[] }
 
 export function normalize(s: string) {
   return s
@@ -48,21 +48,16 @@ function read(): Library {
       return {
         groups: data.groups,
         collapsed: Array.isArray(data.collapsed) ? data.collapsed : [],
-        loose: distinct(data.loose || []),
       }
     }
   } catch {
     /* Keep the project list usable if the preference was damaged. */
   }
-  return { groups: [], collapsed: [], loose: [] }
+  return { groups: [], collapsed: [] }
 }
 const library = ref<Library>(read())
 export const projectGroups = computed(() => library.value.groups)
 export const collapsedGroups = computed(() => library.value.collapsed)
-export const libraryPaths = computed(() => [
-  ...projectGroups.value.flatMap((g) => g.paths),
-  ...library.value.loose,
-])
 export const owners = computed(
   () => new Map(projectGroups.value.flatMap((g) => g.paths.map((p) => [normalize(p), g] as const))),
 )
@@ -75,9 +70,18 @@ function save(next: Library) {
   try {
     localStorage.setItem(storageKey, JSON.stringify(next))
   } catch {
-    throw new Error('分组保存失败，请检查本地存储。')
+    throw new Error('项目列表保存失败，请检查本地存储。')
   }
   library.value = next
+}
+// Groups only decorate the Codex catalog. No local additions or exclusions.
+export function forgetMembership(path: string) {
+  const key = normalize(path)
+  if (!owners.value.has(key)) return
+  save({
+    ...library.value,
+    groups: projectGroups.value.map((g) => ({ ...g, paths: g.paths.filter((p) => normalize(p) !== key) })),
+  })
 }
 export function foldGroup(id: string, folded: boolean) {
   const collapsed = collapsedGroups.value.filter((x) => x !== id)
@@ -89,22 +93,18 @@ export function foldGroup(id: string, folded: boolean) {
 export function saveGroup(group: ProjectGroup) {
   const paths = distinct(group.paths)
   const keys = new Set(paths.map(normalize))
-  const previous = projectGroups.value.find((g) => g.id === group.id)
-  const loose = distinct([...library.value.loose, ...(previous?.paths || [])]).filter(
-    (p) => !keys.has(normalize(p)),
-  )
   const groups = projectGroups.value.map((g) =>
     g.id === group.id ? { ...group, paths } : { ...g, paths: g.paths.filter((p) => !keys.has(normalize(p))) },
   )
-  if (!previous) groups.push({ ...group, paths })
-  save({ groups, loose, collapsed: collapsedGroups.value.filter((id) => id !== group.id) })
+  if (!groups.some((g) => g.id === group.id)) groups.push({ ...group, paths })
+  save({ groups, collapsed: collapsedGroups.value.filter((id) => id !== group.id) })
 }
 export function removeGroup(id: string) {
   const group = projectGroups.value.find((g) => g.id === id)
   if (!group) return
   save({
+    ...library.value,
     groups: projectGroups.value.filter((g) => g.id !== id),
-    loose: distinct([...library.value.loose, ...group.paths]),
     collapsed: collapsedGroups.value.filter((x) => x !== id && x !== ungrouped),
   })
 }
@@ -118,9 +118,9 @@ export function moveProject(path: string, id: string) {
       g.id === owner.id ? { ...g, paths: g.paths.filter((p) => normalize(p) !== normalize(path)) } : g,
     )
     save({
+      ...library.value,
       groups,
       collapsed: collapsedGroups.value.filter((x) => x !== ungrouped),
-      loose: distinct([...library.value.loose, path]),
     })
   }
 }
