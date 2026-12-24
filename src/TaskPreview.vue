@@ -90,13 +90,13 @@ const answer = computed(() => {
   background: var(--bubble);
   color: var(--normal);
   padding: 4px 7px;
-  border-radius: 8px 8px 2px 8px;
+  border-radius: var(--radius-option) var(--radius-option) var(--radius-detail) var(--radius-option);
 }
 .mini-question img {
   width: 38px;
   height: 30px;
   object-fit: cover;
-  border-radius: 4px;
+  border-radius: var(--radius-inline);
 }
 .mini-answer {
   max-width: 96%;

@@ -9,7 +9,6 @@ import {
   CodeXml,
   Cpu,
   Download,
-  ExternalLink,
   FolderOpen,
   GitBranch,
   Globe,
@@ -17,19 +16,20 @@ import {
   LoaderCircle,
   Monitor,
   Palette,
-  RefreshCw,
   RotateCcw,
   ShieldAlert,
   SlidersHorizontal,
   Sparkles,
   X,
 } from 'lucide-vue-next'
-import { appName, defaultsWarning, message, proxyBusy, toast } from './board'
+import { appName, defaultsWarning, message, predictionDefaults, proxyBusy, toast } from './board'
 import {
   accents,
   factoryDefaults,
   markdownThemes,
   maxGitFetchMinutes,
+  predictionCounts,
+  radiusStyles,
   proxyAddress,
   ProxyAddressError,
   savedDefaults,
@@ -40,6 +40,10 @@ import {
 } from './defaults'
 import { desktop, syncDesktop } from './icons'
 import SessionOptions from './SessionOptions.vue'
+import InfoHint from './InfoHint.vue'
+import SettingSwitch from './SettingSwitch.vue'
+import UpdateSection from './UpdateSection.vue'
+import ChoiceMenu from './ChoiceMenu.vue'
 import ProxySettings from './ProxySettings.vue'
 import EditorSettings from './EditorSettings.vue'
 import TimeZoneSettings from './TimeZoneSettings.vue'
@@ -90,6 +94,7 @@ const dirty = computed(
 )
 const tabs = [
   { id: 'session', label: '模型与权限', icon: Cpu },
+  { id: 'prediction', label: '预测设置', icon: Sparkles },
   { id: 'appearance', label: '外观', icon: Palette },
   { id: 'time', label: '时间与时区', icon: Clock3 },
   { id: 'editors', label: '外部编辑器', icon: CodeXml },
@@ -98,6 +103,11 @@ const tabs = [
   { id: 'window', label: '窗口与通知', icon: Bell },
   { id: 'updates', label: '关于与更新', icon: Info },
 ] as const
+const countOptions = predictionCounts.map((count) => ({ value: String(count), label: count + ' 条' }))
+const gitMessageModes = [
+  { value: 'standard', label: '普通接口', hint: '使用会话默认模型生成提交说明。' },
+  { value: 'sample', label: '预测接口', hint: '使用独立预测模型和推理强度，失败时不自动切换。' },
+]
 const windowOptions = [
   {
     key: 'closeToTray',
@@ -117,6 +127,12 @@ const windowOptions = [
 ] as const
 const active = ref<(typeof tabs)[number]['id']>(props.initialTab)
 const proxy = ref<InstanceType<typeof ProxySettings>>()
+const appStatus = computed(() => {
+  if (!canUpdate) return '请在 Windows 桌面版中检查更新。'
+  if (update.busy === 'checking') return '正在检查更新…'
+  if (update.busy === 'downloading') return '正在下载并校验 v' + update.latest + '…'
+  return appUpdateHint.value || (update.checked ? '已是最新版本' : '从 GitHub 获取最新正式版')
+})
 const error = ref('')
 onMounted(() => dialog.value?.showModal())
 watch(
@@ -283,8 +299,10 @@ async function save() {
         role="tabpanel"
         aria-labelledby="tab-session"
       >
-        <h4>会话默认设置</h4>
-        <p class="scope">用于新建和从历史打开的会话。已打开的会话保持原设置。</p>
+        <h4 class="hint-title">
+          会话默认设置
+          <InfoHint label="会话默认设置" text="用于新建和从历史打开的会话。已打开的会话保持原设置。" />
+        </h4>
         <SessionOptions
           form
           preferences
@@ -306,6 +324,62 @@ async function save() {
             >默认启用完全访问后，Codex
             可读写项目外的文件、联网和执行命令，无需逐次审批。请仅在可信项目中使用。</span
           >
+        </p>
+      </div>
+
+      <div
+        v-show="active === 'prediction'"
+        id="settings-prediction"
+        class="panel scroll"
+        role="tabpanel"
+        aria-labelledby="tab-prediction"
+      >
+        <h4>输入框推荐</h4>
+        <SettingSwitch
+          v-model="draft.autoPredict"
+          label="自动预测下一条消息"
+          hint="回复结束且输入框为空时显示建议。按 Tab 填入，按 Esc 忽略。"
+        />
+        <div class="form-row row prediction-count">
+          <span class="hint-title">
+            手动预测条数
+            <InfoHint
+              label="手动预测条数"
+              text="点击输入框下方的「预测」，选择一条插入草稿。关闭自动预测后仍可使用。"
+            />
+          </span>
+          <ChoiceMenu
+            form
+            kind="field"
+            label="手动预测条数"
+            :options="countOptions"
+            :value="String(draft.predictionCount)"
+            @change="draft.predictionCount = Number($event)"
+          />
+        </div>
+        <h4 class="hint-title prediction-heading">
+          预测接口
+          <InfoHint label="预测接口" text="自动推荐、手动预测、提示词优化和 Git 预测共用以下设置。" />
+        </h4>
+        <SessionOptions
+          v-if="active === 'prediction'"
+          form
+          preferences
+          prediction
+          v-model:model="draft.predictionModel"
+          v-model:effort="draft.predictionEffort"
+        />
+        <p
+          v-if="
+            active === 'prediction' &&
+            draft.predictionModel === savedSettings.predictionModel &&
+            draft.predictionEffort === savedSettings.predictionEffort &&
+            ((draft.predictionModel && draft.predictionModel !== predictionDefaults.model) ||
+              (draft.predictionEffort && draft.predictionEffort !== predictionDefaults.effort))
+          "
+          class="warning"
+        >
+          当前模型或推理强度不可用，预测时将使用可用的默认设置。
         </p>
       </div>
 
@@ -340,22 +414,13 @@ async function save() {
             </button>
             <p v-if="desktop.error" class="red" role="alert">{{ desktop.error }}</p>
           </div>
-          <label class="preference row">
-            <Sparkles :size="16" />输入框炫光
-            <span id="glow-hint" class="ml">聚焦时沿边框显示流光</span>
-            <input
-              type="checkbox"
-              class="ui-switch"
-              role="switch"
-              v-model="draft.composerGlow"
-              aria-label="输入框炫光"
-              aria-describedby="glow-hint"
-            />
-          </label>
+          <SettingSwitch v-model="draft.composerGlow" label="输入框炫光" hint="聚焦输入框时沿边框显示流光。">
+            <Sparkles :size="16" />
+          </SettingSwitch>
         </div>
-        <div class="row accent-heading">
+        <div class="row appearance-heading">
           <h4 id="settings-accent">主题色</h4>
-          <p class="scope">选择颜色即可预览界面和图标配色</p>
+          <InfoHint label="主题色" text="选择颜色即可预览界面和图标配色。" />
         </div>
         <div class="swatches" role="radiogroup" aria-labelledby="settings-accent">
           <label
@@ -368,9 +433,23 @@ async function save() {
             {{ color.label }}
           </label>
         </div>
+        <div class="row appearance-heading">
+          <h4 id="settings-radius">圆角风格</h4>
+          <InfoHint label="圆角风格" text="经典保留原有圆角。切换时可实时预览，开关、状态圆点和发送按钮保持原形。" />
+        </div>
+        <div class="radius-options" role="radiogroup" aria-labelledby="settings-radius">
+          <label v-for="(label, id) in radiusStyles" :key="id" :data-radius="id">
+            <input type="radio" name="radius" :value="id" v-model="draft.radius" />
+            <span aria-hidden="true"><Check v-if="draft.radius === id" :size="13" /></span>
+            {{ label }}
+          </label>
+        </div>
         <section class="md-settings" aria-labelledby="settings-markdown">
           <div class="row">
-            <h4 id="settings-markdown">Markdown 渲染主题</h4>
+            <div class="hint-title">
+              <h4 id="settings-markdown">Markdown 渲染主题</h4>
+              <InfoHint label="Markdown 渲染主题" text="用于 AI 回复和 Markdown 文件预览。" />
+            </div>
             <div class="segments" role="group" aria-labelledby="settings-markdown">
               <button
                 v-for="(label, id) in markdownThemes"
@@ -383,7 +462,6 @@ async function save() {
               </button>
             </div>
           </div>
-          <p class="scope">用于 AI 回复和 Markdown 文件预览。</p>
           <div class="markdown md-sample">
             <div class="md-table">
               <div class="md-table-scroll scroll">
@@ -421,7 +499,13 @@ async function save() {
         role="tabpanel"
         aria-labelledby="tab-time"
       >
-        <h4>全局时区</h4>
+        <h4 class="hint-title">
+          全局时区
+          <InfoHint
+            label="全局时区"
+            text="所有窗口的时间显示、日期筛选和任务计划共用这个时区。切换后，每天、工作日和每周任务仍按当地的原定钟点执行。单次和间隔任务的执行时刻保持不变。"
+          />
+        </h4>
         <TimeZoneSettings v-if="active === 'time'" v-model="zoneDraft" @update:model-value="error = ''" />
       </div>
 
@@ -432,8 +516,13 @@ async function save() {
         role="tabpanel"
         aria-labelledby="tab-editors"
       >
-        <h4>外部编辑器</h4>
-        <p class="scope">选择编辑器的 .exe 文件或桌面快捷方式（.lnk）。点击名称可修改菜单中的显示名。</p>
+        <h4 class="hint-title">
+          外部编辑器
+          <InfoHint
+            label="外部编辑器"
+            text="选择编辑器的 .exe 文件或桌面快捷方式（.lnk）。点击名称可修改菜单中的显示名。"
+          />
+        </h4>
         <EditorSettings v-model="editorDraft" @update:model-value="error = ''" />
       </div>
 
@@ -445,21 +534,28 @@ async function save() {
         aria-labelledby="tab-git"
       >
         <h4>Git 同步</h4>
-        <p class="scope">所有仓库共用此间隔。自动获取远程更新时不会合并或推送代码。</p>
-        <label class="fetch-interval row">
-          自动获取间隔
+        <div class="fetch-interval row">
+          <div class="hint-title">
+            <label for="git-interval">自动获取间隔</label>
+            <InfoHint
+              label="自动获取间隔"
+              description-id="git-interval-hint"
+              :text="`所有仓库共用，范围为 1 至 ${maxGitFetchMinutes} 分钟。自动获取不会合并或推送代码。离开 Git 页后暂停，返回时若已到期会补查一次。手动刷新和推送前的检查不受间隔限制。`"
+            />
+          </div>
           <span class="minute-field row" :class="{ invalid: !intervalValid }">
             <input
+              id="git-interval"
               ref="intervalInput"
               v-model.trim="intervalText"
               inputmode="numeric"
               autocomplete="off"
               :aria-invalid="!intervalValid"
-              aria-describedby="git-interval-hint"
+              :aria-describedby="intervalValid ? 'git-interval-hint' : 'git-interval-error'"
             />
             <span aria-hidden="true">分钟</span>
           </span>
-        </label>
+        </div>
         <div class="fetch-presets row" role="group" aria-label="常用间隔">
           <button
             v-for="minutes in [2, 5, 10, 30, 60]"
@@ -471,12 +567,25 @@ async function save() {
             {{ minutes }} 分钟
           </button>
         </div>
-        <p id="git-interval-hint" class="scope" :class="{ red: !intervalValid }" aria-live="polite">
-          {{ intervalValid ? '可输入' : '请输入' }} 1 至 {{ maxGitFetchMinutes }} 之间的整数。
+        <p v-if="!intervalValid" id="git-interval-error" class="red" role="alert">
+          请输入 1 至 {{ maxGitFetchMinutes }} 之间的整数。
         </p>
-        <div class="fetch-notes">
-          <p class="row"><Clock3 :size="16" />离开 Git 页后暂停自动获取。返回时若已到期，会补查一次。</p>
-          <p class="row"><RefreshCw :size="16" />手动刷新和推送前的检查不受间隔限制。</p>
+        <div class="form-row row git-message-mode">
+          <span class="hint-title">
+            提交说明生成方式
+            <InfoHint
+              label="提交说明生成方式"
+              text="普通接口使用会话默认模型。预测接口使用「预测设置」中的模型和推理强度，需要支持采样的 Codex 版本，额度以服务端为准。"
+            />
+          </span>
+          <ChoiceMenu
+            form
+            kind="field"
+            label="提交说明生成方式"
+            :options="gitMessageModes"
+            :value="draft.gitMessageMode"
+            @change="draft.gitMessageMode = $event === 'sample' ? 'sample' : 'standard'"
+          />
         </div>
       </div>
 
@@ -488,7 +597,6 @@ async function save() {
         aria-labelledby="tab-proxy"
       >
         <h4>网络代理</h4>
-        <p class="scope">保存后用于 Codex 和应用更新。测试连接会使用当前填写的配置。</p>
         <ProxySettings ref="proxy" v-model:mode="draft.proxyMode" v-model:address="draft.proxyAddress" />
       </div>
 
@@ -500,18 +608,16 @@ async function save() {
         aria-labelledby="tab-window"
       >
         <h4>窗口与通知</h4>
-        <label v-for="option in windowOptions" :key="option.key" class="preference">
-          {{ option.label }}
-          <input
-            type="checkbox"
-            class="ui-switch"
-            role="switch"
-            v-model="draft[option.key]"
-            :aria-label="option.label"
-            :aria-describedby="option.key + '-hint'"
-          />
-          <span :id="option.key + '-hint'">{{ option.hint }}</span>
-        </label>
+        <SettingSwitch
+          v-for="option in windowOptions"
+          :key="option.key"
+          v-model="draft[option.key]"
+          :label="option.label"
+          :hint="option.hint"
+        />
+        <p v-if="savedSettings.restoreSessions && !draft.restoreSessions" class="warning" role="alert">
+          保存后将清除会话、布局和草稿的恢复记录。
+        </p>
       </div>
 
       <div
@@ -522,132 +628,118 @@ async function save() {
         aria-labelledby="tab-updates"
       >
         <h4>关于与更新</h4>
-        <div class="row version-info">
-          <img src="/codepaw.png" width="44" height="44" alt="" />
-          <div>
-            <strong>{{ appName }}</strong>
-            <p class="subtle">v{{ appVersion }} · Windows x64</p>
-          </div>
-          <button v-if="canUpdate" class="plain ml" :title="releasesUrl" @click="openReleases">
-            GitHub 发布页 <ExternalLink :size="13" />
-          </button>
-        </div>
-        <label class="preference">
-          自动更新
-          <input
-            type="checkbox"
-            class="ui-switch"
-            role="switch"
-            v-model="draft.autoUpdate"
-            aria-label="自动更新"
-            aria-describedby="update-hint"
-          />
-          <span id="update-hint">启动时和每隔 6 小时检查 GitHub，自动下载并校验 CodePaw 新版。</span>
-        </label>
-        <div v-if="canUpdate" class="row update-actions">
-          <span role="status">
-            {{
-              update.busy === 'checking'
-                ? '正在检查更新…'
-                : update.busy === 'downloading'
-                  ? '正在下载并校验 v' + update.latest + '…'
-                  : appUpdateHint || (update.checked ? '已是最新版本' : '从 GitHub 获取最新正式版')
-            }}
-          </span>
-          <button v-if="update.busy" class="secondary ml" disabled>
-            <LoaderCircle class="spin" :size="14" />请稍候
-          </button>
-          <button
-            v-else-if="update.ready"
-            class="primary ml"
-            :disabled="update.restartBlocked || codexUpdate.busy === 'downloading' || codexUpdate.busy === 'installing'"
-            @click="restartForUpdate"
-          >
-            立即重启
-          </button>
-          <template v-else>
-            <button class="secondary ml" @click="checkUpdate()">检查更新</button>
-            <button v-if="update.latest" class="primary" @click="installUpdate">
-              <Download :size="14" />下载更新
+        <UpdateSection
+          class="app-updates"
+          v-model="draft.autoUpdate"
+          :name="appName"
+          icon="/codepaw.png"
+          :version="appVersion"
+          :link="canUpdate ? 'GitHub 发布页' : undefined"
+          :link-title="releasesUrl"
+          switch-label="自动更新"
+          hint="启动时和每隔 6 小时检查 GitHub，自动下载并校验 CodePaw 新版。"
+          :status="appStatus"
+          @open="openReleases"
+        >
+          <template v-if="canUpdate" #actions>
+            <button v-if="update.busy" class="secondary" disabled>
+              <LoaderCircle class="spin" :size="14" />请稍候
             </button>
+            <button
+              v-else-if="update.ready"
+              class="primary"
+              :disabled="
+                update.restartBlocked ||
+                codexUpdate.busy === 'downloading' ||
+                codexUpdate.busy === 'installing'
+              "
+              @click="restartForUpdate"
+            >
+              立即重启
+            </button>
+            <template v-else>
+              <button class="secondary" @click="checkUpdate()">检查更新</button>
+              <button v-if="update.latest" class="primary" @click="installUpdate">
+                <Download :size="14" />下载更新
+              </button>
+            </template>
           </template>
-        </div>
-        <p v-else class="scope">请在 Windows 桌面版中检查更新。</p>
-        <p v-if="update.error" class="red" role="alert">{{ update.error }}</p>
-        <section v-if="canUpdate" class="codex-updates" aria-label="Codex 桌面版">
-          <div class="row codex-heading">
-            <strong>Codex 桌面版</strong>
-            <span v-if="codexUpdate.release?.current">{{ codexUpdate.release.current }}</span>
-            <label class="row ml">
-              自动检查
-              <input
-                v-model="draft.checkCodex"
-                type="checkbox"
-                class="ui-switch"
-                role="switch"
-                aria-label="自动检查 Codex 更新"
-                aria-describedby="codex-hint"
-              />
-            </label>
-          </div>
-          <p id="codex-hint">启动时和每隔 6 小时检查一次，仅提醒。手动更新成功后自动重启 CodePaw，不启动 ChatGPT。</p>
-          <div class="row codex-actions">
-            <span role="status">{{ codexStatus }}</span>
-            <div class="row ml">
-              <button v-if="codexUpdate.busy === 'downloading'" class="secondary" @click="cancelCodexDownload">
-                取消下载
-              </button>
-              <button v-else-if="codexUpdate.busy" class="secondary" disabled>
-                <LoaderCircle class="spin" :size="14" />请稍候
-              </button>
+          <p v-if="update.error" class="red" role="alert">{{ update.error }}</p>
+        </UpdateSection>
+        <UpdateSection
+          v-if="canUpdate"
+          class="codex-updates"
+          v-model="draft.checkCodex"
+          name="Codex 桌面版"
+          :icon="light ? '/codex-desktop-light.png' : '/codex-desktop.png'"
+          :version="codexUpdate.release?.current"
+          link="Microsoft Store"
+          link-name="打开 Microsoft Store"
+          switch-label="自动检查"
+          switch-name="自动检查 Codex 更新"
+          hint="启动时和每隔 6 小时检查一次，仅提醒。手动更新成功后自动重启 CodePaw，不启动 ChatGPT。"
+          :status="codexStatus"
+          @open="openCodexStore"
+        >
+          <template #actions>
+            <button v-if="codexUpdate.busy === 'downloading'" class="secondary" @click="cancelCodexDownload">
+              取消下载
+            </button>
+            <button v-else-if="codexUpdate.busy" class="secondary" disabled>
+              <LoaderCircle class="spin" :size="14" />请稍候
+            </button>
+            <button
+              v-else-if="codexUpdate.ready && !update.ready"
+              class="primary"
+              :disabled="update.restartBlocked || update.busy === 'downloading'"
+              @click="restartForUpdate"
+            >
+              重启 CodePaw
+            </button>
+            <template v-else-if="!codexUpdate.ready">
+              <button class="secondary" @click="checkCodexUpdate">检查 Codex</button>
               <button
-                v-else-if="codexUpdate.ready && !update.ready"
+                v-if="codexUpdate.release?.latest"
                 class="primary"
-                :disabled="update.restartBlocked || update.busy === 'downloading'"
-                @click="restartForUpdate"
+                :disabled="proxyBusy"
+                @click="installCodexUpdate"
               >
-                重启 CodePaw
+                <Download :size="14" />更新 Codex
               </button>
-              <template v-else-if="!codexUpdate.ready">
-                <button class="secondary" @click="checkCodexUpdate">检查 Codex</button>
-                <button
-                  v-if="codexUpdate.release?.latest"
-                  class="primary"
-                  :disabled="proxyBusy"
-                  @click="installCodexUpdate"
-                >
-                  <Download :size="14" />更新 Codex
-                </button>
-              </template>
-            </div>
-          </div>
+            </template>
+          </template>
+          <p v-if="codexUpdate.release?.latest && !codexUpdate.ready">
+            更新成功后自动重启 CodePaw，不启动 ChatGPT。
+          </p>
           <p v-if="!codexUpdate.busy && codexUpdate.release?.latest && proxyBusy">
             请等待任务和审批结束后再更新。
           </p>
           <p v-if="codexUpdate.error" class="red" role="alert">{{ codexUpdate.error }}</p>
-          <button
-            v-if="codexUpdate.error || codexUpdate.release?.current === ''"
-            class="plain"
-            @click="openCodexStore"
-          >
-            打开 Microsoft Store <ExternalLink :size="13" />
-          </button>
-        </section>
-        <p v-if="(update.ready || codexUpdate.ready) && dirty" class="scope">重启前请先保存或取消设置修改。</p>
+        </UpdateSection>
+        <p v-if="(update.ready || codexUpdate.ready) && dirty" class="scope">
+          重启前请先保存或取消设置修改。
+        </p>
         <div v-if="canUpdate" class="row data-folders">
-          <div>
+          <div class="hint-title">
             用户数据
-            <p>按 Windows 用户保存，卸载后保留。</p>
+            <InfoHint label="用户数据" text="按 Windows 用户保存，卸载后保留。" />
           </div>
-          <button class="plain ml" title="只备份 SQLite 记录，附件和任务目录需单独保存" :disabled="backingUp" @click="backupWorkspace">
-            {{ backingUp ? '正在备份' : '备份数据库' }}
-          </button>
-          <button class="plain" title="项目、设置、工作区和待办" @click="openDataFolder('workspace')">
-            <FolderOpen :size="14" />工作区目录
-          </button>
-          <button class="plain" title="外部编辑器配置和窗口状态" @click="openDataFolder('config')">
-            <FolderOpen :size="14" />配置目录
-          </button>
+          <div class="row ml data-actions">
+            <button
+              class="plain"
+              title="只备份 SQLite 记录，附件和任务目录需单独保存"
+              :disabled="backingUp"
+              @click="backupWorkspace"
+            >
+              {{ backingUp ? '正在备份' : '备份数据库' }}
+            </button>
+            <button class="plain" title="项目、设置、工作区和待办" @click="openDataFolder('workspace')">
+              <FolderOpen :size="14" />工作区目录
+            </button>
+            <button class="plain" title="外部编辑器配置和窗口状态" @click="openDataFolder('config')">
+              <FolderOpen :size="14" />配置目录
+            </button>
+          </div>
         </div>
         <p v-if="backupStatus" role="status" style="overflow-wrap: anywhere">{{ backupStatus }}</p>
       </div>
@@ -719,21 +811,19 @@ button[role='tab'][aria-selected='true'] {
   padding: 22px 26px;
 }
 h4 {
-  margin: 0 24px 6px 0;
+  margin: 0 24px 12px 0;
   font-size: 16px;
   font-weight: 600;
 }
 .scope,
 .warning,
 .red,
-.preference span,
 .shortcut span {
   font-size: 12.5px;
   line-height: 1.65;
   overflow-wrap: anywhere;
 }
 .scope,
-.preference span,
 .shortcut span {
   color: var(--muted);
 }
@@ -741,6 +831,7 @@ h4 {
   margin-bottom: 19px;
 }
 .fetch-interval {
+  padding-top: 8px;
   flex-wrap: wrap;
   justify-content: space-between;
   font-size: 14px;
@@ -749,7 +840,7 @@ h4 {
 .minute-field {
   padding: 8px 12px;
   border: 1px solid var(--edge);
-  border-radius: 9px;
+  border-radius: var(--radius-field);
   background: var(--side);
   color: var(--muted);
   font-size: 13px;
@@ -761,9 +852,6 @@ h4 {
 }
 .minute-field.invalid {
   border-color: var(--red);
-}
-.scope.red {
-  color: var(--red);
 }
 .minute-field input {
   width: 54px;
@@ -791,82 +879,22 @@ h4 {
   border-color: var(--accent);
   background: var(--selected);
 }
-.fetch-notes {
-  display: grid;
-  gap: 12px;
-  padding-top: 18px;
-  border-top: 1px solid var(--border);
-  color: var(--muted);
-  font-size: 13px;
-  line-height: 1.65;
-}
-.fetch-notes p {
-  align-items: flex-start;
-}
-.fetch-notes svg {
-  margin-top: 3px;
-}
-.data-folders,
-.version-info,
-.update-actions {
+.data-folders {
   flex-wrap: wrap;
   font-size: 13px;
-  padding: 16px 0;
-}
-.version-info {
-  gap: 14px;
-  border-bottom: 1px solid var(--border);
-}
-.version-info strong {
-  font-size: 15px;
-}
-.data-folders p,
-.version-info p {
-  color: var(--muted);
-  font-size: 12px;
-  margin-top: 3px;
-}
-.data-folders,
-.update-actions {
   border-top: 1px solid var(--border);
   color: var(--normal);
-}
-.data-folders {
   padding-block: 12px 0;
 }
-#settings-updates .preference,
-.version-info,
-.update-actions {
-  padding-block: 10px;
-}
-.codex-updates {
-  display: grid;
-  gap: 8px;
-  border-top: 1px solid var(--border);
-  padding: 14px 0;
-  color: var(--normal);
-  font-size: 13px;
-  overflow-wrap: anywhere;
-}
-.codex-heading,
-.codex-actions,
-.codex-actions .row {
+.data-actions {
   flex-wrap: wrap;
 }
-.codex-heading strong {
-  color: var(--text);
-  font-size: 15px;
-}
-.codex-heading label {
-  cursor: pointer;
-}
-.codex-heading span,
-.codex-updates p:not(.red) {
+.update-section p {
+  margin-top: 8px;
   font-size: 12.5px;
-  color: var(--muted);
 }
-.codex-updates > .plain {
-  justify-self: start;
+.update-section p:not(.red) {
+  color: var(--muted);
 }
 [role='tab'] .dot {
   background: var(--accent);
@@ -874,46 +902,74 @@ h4 {
 :deep(.form-row) {
   padding: 10px 0;
 }
+.prediction-heading,
+.git-message-mode {
+  margin-top: 16px;
+}
+#settings-prediction :deep(.form-row),
+.git-message-mode {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+#settings-prediction :deep(button.choice-trigger.form),
+.git-message-mode :deep(button.choice-trigger.form) {
+  max-width: 100%;
+}
+.prediction-count :deep(button.choice-trigger.field),
+.git-message-mode :deep(button.choice-trigger.field) {
+  width: auto;
+}
 .warning {
   margin-top: 8px;
   padding: 10px 12px;
   align-items: flex-start;
   color: var(--amber);
   background: color-mix(in srgb, var(--amber) 8%, transparent);
-  border-radius: 9px;
+  border-radius: var(--radius-button);
 }
 .warning svg {
   margin-top: 2px;
 }
-.swatches {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 8px;
-  margin: 8px 0 16px;
+#settings-appearance {
+  padding-block: 20px 14px;
 }
-.swatches label {
+#settings-interface {
+  margin-bottom: 8px;
+}
+.swatches,
+.radius-options {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin: 8px 0 12px;
+}
+.swatches label,
+.radius-options label {
   position: relative;
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 10px;
-  padding: 7px 0;
-  border-radius: 9px;
+  padding: 5px 0;
+  border-radius: var(--radius-button);
   border: 1px solid var(--border);
   color: var(--normal);
   font-size: 13px;
   cursor: pointer;
 }
-.swatches label:hover {
+.swatches label:hover,
+.radius-options label:hover {
   background: var(--hover);
 }
-.swatches label:has(:checked) {
+.swatches label:has(:checked),
+.radius-options label:has(:checked) {
   border-color: var(--tint);
   background: var(--highlight);
   color: var(--text);
   font-weight: 600;
 }
-.swatches input {
+.swatches input,
+.radius-options input {
   position: absolute;
   inset: 0;
   margin: 0;
@@ -922,7 +978,8 @@ h4 {
   cursor: pointer;
   opacity: 0;
 }
-.swatches label:has(:focus-visible) {
+.swatches label:has(:focus-visible),
+.radius-options label:has(:focus-visible) {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
@@ -938,18 +995,41 @@ h4 {
 .sample svg {
   stroke-width: 3;
 }
+.radius-options {
+  --tint: var(--accent);
+}
+.radius-options label {
+  min-height: 36px;
+  border-radius: var(--radius-menu);
+}
+.radius-options span {
+  display: grid;
+  place-items: center;
+  width: 23px;
+  height: 17px;
+  border: 1.5px solid currentColor;
+  border-radius: var(--radius-small);
+}
+.radius-options label:has(:checked) span {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--ink);
+}
+.radius-options svg {
+  stroke-width: 3;
+}
 .appearance-options {
-  margin: 10px 0 16px;
+  margin-bottom: 12px;
   padding-inline: 14px;
   background: color-mix(in srgb, var(--raised) 55%, var(--surface));
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: var(--radius-panel);
 }
 .appearance-options > .row {
   display: flex;
-  min-height: 48px;
+  min-height: 40px;
   gap: 4px 10px;
-  padding-block: 8px;
+  padding-block: 6px;
   flex-wrap: wrap;
   font-size: 13px;
 }
@@ -959,44 +1039,36 @@ h4 {
 .shortcut .red {
   flex-basis: 100%;
 }
-.accent-heading,
+.appearance-heading {
+  gap: 6px;
+}
 .md-settings > .row {
   justify-content: space-between;
   flex-wrap: wrap;
 }
-.accent-heading h4,
-.accent-heading .scope,
+.appearance-heading h4,
 .md-settings h4 {
   margin: 0;
-}
-.md-settings .scope {
-  margin: 2px 0 10px;
 }
 .md-settings .segments button {
   font-size: 12.5px;
   padding: 4px 11px;
 }
 .md-sample {
+  margin-top: 8px;
   font-size: 13px;
 }
 .md-sample :is(th, td) {
-  padding: 6px 12px;
+  padding: 4px 12px;
 }
-.preference {
-  display: grid;
-  grid-template-columns: 1fr auto;
-  gap: 4px 16px;
+.panel > .preference {
+  gap: 12px;
   font-size: 13px;
-  padding: 16px 0;
-  cursor: pointer;
+  padding: 12px 0;
 }
 .preference + .preference {
   margin-top: var(--item-gap);
   border-top: 1px solid var(--border);
-}
-.preference input {
-  grid-area: 1 / 2 / 3;
-  align-self: center;
 }
 .save-error,
 .dialog-actions {
@@ -1029,12 +1101,24 @@ h4 {
   .panel {
     padding-inline: 15px;
   }
-  .swatches {
-    grid-template-columns: repeat(2, 1fr);
+  .swatches label,
+  .radius-options label {
     gap: 6px;
+    min-height: 36px;
   }
-  .swatches label {
-    padding-block: 8px;
+  .sample {
+    width: 20px;
+    height: 20px;
+  }
+  .radius-options span {
+    width: 20px;
+  }
+  .md-settings .segments button {
+    font-size: 12px;
+    padding-inline: 4px;
+  }
+  .md-settings h4 {
+    font-size: 13px;
   }
   .dialog-actions {
     padding: 10px;
@@ -1044,13 +1128,17 @@ h4 {
   }
 }
 @media (max-width: 500px) {
-  .appearance-options .preference input {
-    margin-left: auto;
+  .md-settings > .row {
+    gap: 6px;
   }
-  #glow-hint {
-    order: 1;
-    flex-basis: 100%;
-    padding-left: 26px;
+  .md-settings h4 {
+    font-size: 12px;
+  }
+}
+@media (max-width: 460px) {
+  .swatches,
+  .radius-options {
+    grid-template-columns: repeat(2, 1fr);
   }
 }
 </style>

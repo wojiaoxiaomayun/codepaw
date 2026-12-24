@@ -94,7 +94,7 @@ async (page) => {
   const shot = async (name) =>
     dialog.screenshot({ animations: 'disabled', path: 'build/accents-' + name + '.png' })
   const verifyAll = async () => {
-    const choices = dialog.getByRole('radio')
+    const choices = dialog.getByRole('radiogroup', { name: '主题色' }).getByRole('radio')
     const n = await choices.count()
     const values = new Set()
     for (let i = 0; i < n; i++) {
@@ -116,6 +116,7 @@ async (page) => {
     }
     check(n === 8 && values.size === n, 'not enough distinct choices')
   }
+  await page.locator('.entry .session-settings').click()
   await page.locator('.entry button.effort').waitFor()
   const green = await color()
   check(green === '#c0f18a', 'legacy accent')
@@ -168,7 +169,7 @@ async (page) => {
     'save must preserve session preferences',
   )
   check(
-    (await page.locator('.entry button.access').innerText()).includes('项目编辑'),
+    (await page.locator('.entry button.access').getAttribute('title')).includes('项目编辑'),
     'temporary access override lost',
   )
   await page.reload()

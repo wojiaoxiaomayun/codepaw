@@ -181,7 +181,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', shortcuts))
   max-height: min(60%, 510px);
   margin: 6px 13px 0;
   padding: 16px 16px 14px;
-  border-radius: 20px;
+  border-radius: var(--radius-composer);
   background: var(--card);
   border: 1px solid var(--line);
   color: var(--title);
@@ -232,7 +232,7 @@ h3 {
   padding: 7px;
   min-height: 36px;
   gap: 8px;
-  border-radius: 9px;
+  border-radius: var(--radius-button);
   line-height: 20px;
   font-weight: 550;
   white-space: normal;
@@ -254,7 +254,7 @@ kbd {
   background: var(--soft);
   color: var(--subtle);
   border: 1px solid light-dark(#0001, #ffffff14);
-  border-radius: 4px;
+  border-radius: var(--radius-inline);
   font-size: 12px;
   font-weight: 500;
   flex-shrink: 0;
@@ -282,7 +282,7 @@ kbd {
   padding: 4px 4px;
   margin-left: -1px;
   gap: 10px;
-  border-radius: 7px;
+  border-radius: var(--radius-trigger);
   color: var(--subtle);
 }
 .custom-reply:focus-within {
@@ -310,7 +310,7 @@ kbd {
   min-height: 28px;
   padding: 4px 9px;
   border: 1px solid var(--line);
-  border-radius: 99px;
+  border-radius: var(--radius-pill);
   background: color-mix(in srgb, var(--title) 3%, transparent);
 }
 .pill:not(.confirm):hover:not(:disabled) {
@@ -331,7 +331,7 @@ kbd {
 }
 .question-card.folded {
   padding: 5px 7px;
-  border-radius: 13px;
+  border-radius: var(--radius-toolbar);
 }
 .unfold {
   color: var(--normal);
@@ -349,7 +349,7 @@ kbd {
   .question-card {
     margin: 4px 8px 0;
     padding: 10px 11px;
-    border-radius: 15px;
+    border-radius: var(--radius-preview);
   }
   .question-body {
     margin-block: 8px 5px;

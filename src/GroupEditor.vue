@@ -184,7 +184,7 @@ defineExpose({ open })
 .marker {
   width: 10px;
   height: 10px;
-  border-radius: 3px;
+  border-radius: var(--radius-mark);
 }
 .group-name {
   padding: 11px 13px;
@@ -247,7 +247,7 @@ defineExpose({ open })
   display: grid;
   place-items: center;
   border: 1px solid var(--dim);
-  border-radius: 5px;
+  border-radius: var(--radius-chip);
 }
 .member[aria-pressed='true'] .checked {
   background: var(--accent);

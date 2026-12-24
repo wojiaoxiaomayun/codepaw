@@ -82,6 +82,6 @@ const visible = computed(() => {
   padding: 2px 9px;
   font-size: 12px;
   line-height: 1.65;
-  border-radius: 7px;
+  border-radius: var(--radius-trigger);
 }
 </style>

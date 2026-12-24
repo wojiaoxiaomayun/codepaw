@@ -204,7 +204,7 @@ onBeforeUnmount(cleanup)
   max-height: calc(100vh - 20px);
   padding: 10px;
   border: 1px solid var(--edge);
-  border-radius: 14px;
+  border-radius: var(--radius-popover);
   box-shadow: var(--shadow);
   background: var(--surface);
   color: var(--normal);

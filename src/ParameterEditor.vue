@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import InfoHint from './InfoHint.vue'
 import { computed, nextTick, ref } from 'vue'
 import { X, Braces } from 'lucide-vue-next'
 import ChoiceMenu from './ChoiceMenu.vue'
@@ -95,10 +96,14 @@ defineExpose({ open })
         <header class="editor-head row">
           <Braces :size="20" class="accent" />
           <h2 id="param-heading">{{ inherited ? '引用参数' : previous ? '编辑参数' : '添加参数' }}</h2>
+          <InfoHint
+            v-if="inherited"
+            label="引用参数"
+            text="来自引用的资源。可以在这里设置默认值，不会修改原资源。"
+          />
           <button type="button" class="icon ml" title="关闭" @click="modal?.close()"><X /></button>
         </header>
         <div class="lib-form editor-body scroll">
-          <small v-if="inherited">来自引用的资源。可以在这里设置默认值，不会修改原资源。</small>
           <div class="pair">
             <label
               >参数名称<input

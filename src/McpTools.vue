@@ -117,6 +117,6 @@ function toggle(t: string) {
   width: 16px;
   height: 16px;
   flex: none;
-  border-radius: 5px;
+  border-radius: var(--radius-chip);
 }
 </style>

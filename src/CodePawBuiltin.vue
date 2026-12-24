@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import InfoHint from './InfoHint.vue'
 import { ref } from 'vue'
 import {
   CheckSquare,
@@ -58,14 +59,21 @@ async function changeConfirmation(event: Event) {
       </button>
     </div>
     <header>
-      <h1>{{ item.skill ? '$codepaw' : 'CodePaw' }}</h1>
+      <div class="hint-title">
+        <h1>{{ item.skill ? '$codepaw' : 'CodePaw' }}</h1>
+        <InfoHint
+          v-if="appEnabled"
+          label="CodePaw"
+          :text="
+            item.skill
+              ? '在聊天框输入 $ 并选中 codepaw，发送后在当前会话持续启用。可在输入框的 MCP 菜单关闭，任务需单独授权。'
+              : '随内置技能在当前会话启用，可在输入框的 MCP 菜单关闭。仅在本机监听，不写入全局 MCP 配置。'
+          "
+        />
+      </div>
       <p v-if="!appEnabled">
         已停用。依赖此技能的任务将无法执行。恢复默认会重新启用技能、本机服务和二次确认。
       </p>
-      <p v-else-if="item.skill">
-        在聊天框输入 $ 并选中 codepaw，发送后在当前会话持续启用。可在输入框的 MCP 菜单关闭，任务需单独授权。
-      </p>
-      <p v-else>随内置技能在当前会话启用，可在输入框的 MCP 菜单关闭。仅在本机监听，不写入全局 MCP 配置。</p>
       <SkillActions v-if="item.skill && appEnabled" :item="item" />
     </header>
     <label v-if="item.skill" class="confirmation">
@@ -155,7 +163,7 @@ footer {
   align-items: center;
   gap: 8px 16px;
   padding: 16px;
-  border-radius: 14px;
+  border-radius: var(--radius-popover);
   background: var(--surface);
   border: 1px solid var(--edge);
   cursor: pointer;
@@ -198,7 +206,7 @@ p {
 .capabilities {
   margin-top: 12px;
   padding: 4px 16px;
-  border-radius: 14px;
+  border-radius: var(--radius-popover);
   background: var(--surface);
   border: 1px solid var(--edge);
 }

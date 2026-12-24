@@ -192,7 +192,7 @@ async function save() {
 .history:not(.compact) .history-item {
   grid-template-columns: 30px minmax(0, 1fr) minmax(80px, 20%) 75px;
   border: none;
-  border-radius: 12px;
+  border-radius: var(--radius-menu);
   padding-block: 12px;
 }
 .history:not(.compact) .history-item > svg:first-child {
@@ -201,7 +201,7 @@ async function save() {
   padding: 7px;
   color: color-mix(in srgb, var(--project) 76%, var(--text));
   background: color-mix(in srgb, var(--project) 13%, transparent);
-  border-radius: 10px;
+  border-radius: var(--radius-item);
 }
 .history:not(.compact) .history-row {
   padding-block: 3px;
@@ -225,7 +225,7 @@ async function save() {
   margin-block: 18px 10px;
 }
 .shelves .plain {
-  border-radius: 99px;
+  border-radius: var(--radius-pill);
   padding: 6px 12px;
 }
 .history-top .searchbar {
@@ -239,7 +239,7 @@ async function save() {
 .manage-dialog input {
   background: var(--raised);
   padding: 10px;
-  border-radius: 6px;
+  border-radius: var(--radius-small);
   width: 100%;
   margin: 18px 0;
 }

@@ -151,6 +151,8 @@ export type Session = SessionConfig & {
   loading: boolean
   active: boolean
   turnId: string
+  completedTurnId?: string
+  manualPredictions?: { threadId: string; turnId: string; messages: string[] }
   visibility: 'open' | 'background' | 'closed'
   status: 'idle' | 'done' | 'failed' | 'interrupted'
   problem: string
@@ -254,6 +256,18 @@ export const current = computed(() =>
 )
 export const visible = computed(() => current.value.filter((s) => !focus.value || s.key === focus.value))
 export const defaultModel = computed(() => models.value.find((m) => m.isDefault)?.model || '')
+// Resolve independently from session overrides, including the source thread of a prediction.
+export const predictionDefaults = computed(() => {
+  const { predictionModel, predictionEffort } = savedSettings
+  if (!models.value.length) return { model: predictionModel, effort: predictionEffort }
+  const selected = models.value.find((m) => m.model === (predictionModel || defaultModel.value))
+  const target = selected || models.value.find((m) => m.isDefault)
+  const supported = selected?.supportedReasoningEfforts?.some((e) => e.reasoningEffort === predictionEffort)
+  return {
+    model: target?.model || '',
+    effort: supported ? predictionEffort : target?.defaultReasoningEffort || '',
+  }
+})
 // Keep the saved choice intact if the user temporarily switches providers.
 export const sessionDefaults = computed<SessionConfig>(() => {
   const saved = savedDefaults.value
@@ -849,6 +863,11 @@ export async function loadTurns(s: Session) {
     // Only offer a manual reply to the last unanswered question of an
     // interrupted conversation. Paging backward must never revive prompts.
     const latest = page.data[0]
+    // Paging through older turns must not change the target of a manual prediction.
+    if (!position && !s.active && !s.turnTime) {
+      const hasMessage = latest?.items?.some((item) => item.type === 'userMessage' || item.type === 'agentMessage')
+      s.completedTurnId = latest?.status === 'completed' && hasMessage ? latest.id : undefined
+    }
     if (!s.cursor && !s.items.length && !s.active && latest?.status === 'interrupted') {
       const last = latest.items?.findLast((i) => i.type === 'userMessage' || i.type === 'agentMessage')
       if (last) s.interruptedQuestion = asyncPrompt(last, latest.id)
@@ -985,6 +1004,8 @@ function finish(s: Session, status: Session['status'], err = '', keepQuestions =
   for (const item of s.items) if (item.live) settleStep(item, status)
   if (status !== 'done' && s.queue.length) s.queuePaused = true
   const turnId = turn?.id || s.turnId
+  s.completedTurnId = status === 'done' && !err ? turnId : undefined
+  if (s.manualPredictions?.turnId !== s.completedTurnId) s.manualPredictions = undefined
   s.turnTime = turnId
     ? makeTurnTime(turnId, status === 'done' ? 'completed' : status, turn ?? {}, s.started)
     : undefined
@@ -1008,6 +1029,59 @@ function resourceParams(draft: Draft) {
   const source = { refs, text: '' }
   if (refs.length && resolveParameters(source).fields.length) return source
 }
+
+async function openSessionSource(s: Session, mcp: ReturnType<typeof resolveMcp>, app: boolean) {
+  const res = await request<Start>(s.threadId ? 'thread/resume' : 'thread/start', {
+    threadId: s.threadId || undefined,
+    excludeTurns: s.threadId ? true : undefined,
+    codePawMcp: mcp.config,
+    codePawApp: app || undefined,
+    cwd: s.cwd,
+    access: s.access,
+    model: s.model || undefined,
+  })
+  if (s.threadId && (res.thread.id !== s.threadId || (res.thread.cwd && !same(res.thread.cwd, s.cwd))))
+    throw new Error('恢复的会话或项目与选择不一致，消息未发送')
+  s.threadId = res.thread.id
+  s.loaded = true
+  s.mcpKey = mcp.key
+  s.model = res.model || s.model
+  if (!s.effort) s.effort = res.reasoningEffort || ''
+  const modes: Record<string, Access> = {
+    readOnly: 'read-only',
+    workspaceWrite: 'workspace',
+    dangerFullAccess: 'full',
+  }
+  const effective = modes[res.sandbox?.type]
+  const approval = s.access === 'full' ? 'never' : 'on-request'
+  if (effective !== s.access || res.approvalPolicy !== approval) {
+    if (effective === 'read-only' || (s.access === 'full' && effective === 'workspace'))
+      s.access = effective
+    return effective === 'read-only'
+      ? 'Codex 仅允许只读，已切换到只读模式。'
+      : 'Codex 返回的权限与选择不一致。'
+  }
+}
+
+// Reading history doesn't load the server thread. Resume on demand only,
+// without including draft attachments or starting a conversation turn.
+export async function resumeForPrediction(s: Session, signal: AbortSignal) {
+  if (s.loaded) return
+  if (!s.threadId || s.active || s.starting) throw Error('请等待当前会话就绪')
+  s.starting = true
+  try {
+    if (s.mcpClosing) await s.mcpClosing
+    if (signal.aborted) return
+    const app = appInChat(s.threadId)
+    const mcp = resolveMcp(s.mcp, undefined, app)
+    if (mcp.error) throw Error(mcp.error)
+    const reason = await openSessionSource(s, mcp, app)
+    if (reason) throw Error(reason)
+  } finally {
+    s.starting = false
+  }
+}
+
 export async function send(s: Session, source?: string | Draft, job?: Job) {
   if (!s.cwd) return
   const answer = typeof source === 'string'
@@ -1063,37 +1137,9 @@ export async function send(s: Session, source?: string | Draft, job?: Job) {
     if (Object.keys(skillHashes).length) await call('Board.ValidateSkills', skillHashes)
     if (s.mcpClosing) await s.mcpClosing
     if (!s.loaded || (s.mcpKey ?? '') !== mcp.key) {
-      const res = await request<Start>(s.threadId ? 'thread/resume' : 'thread/start', {
-        threadId: s.threadId || undefined,
-        excludeTurns: s.threadId ? true : undefined,
-        codePawMcp: mcp.config,
-        codePawApp: app ? true : undefined,
-        cwd: s.cwd,
-        access: s.access,
-        model: s.model || undefined,
-      })
-      if (s.threadId && (res.thread.id !== s.threadId || (res.thread.cwd && !same(res.thread.cwd, s.cwd))))
-        throw new Error('恢复的会话或项目与选择不一致，消息未发送')
-      s.threadId = res.thread.id
-      s.loaded = true
-      s.mcpKey = mcp.key
-      s.model = res.model || s.model
-      if (!s.effort) s.effort = res.reasoningEffort || ''
-      const modes: Record<string, Access> = {
-        readOnly: 'read-only',
-        workspaceWrite: 'workspace',
-        dangerFullAccess: 'full',
-      }
-      const effective = modes[res.sandbox?.type]
-      const approval = s.access === 'full' ? 'never' : 'on-request'
-      if (effective !== s.access || res.approvalPolicy !== approval) {
-        if (effective === 'read-only' || (s.access === 'full' && effective === 'workspace'))
-          s.access = effective
+      const reason = await openSessionSource(s, mcp, !!app)
+      if (reason) {
         restore()
-        const reason =
-          effective === 'read-only'
-            ? 'Codex 仅允许只读，已切换到只读模式。'
-            : 'Codex 返回的权限与选择不一致。'
         finish(s, 'failed', reason + '消息未发送，请确认权限后重试。', answer)
         return
       }

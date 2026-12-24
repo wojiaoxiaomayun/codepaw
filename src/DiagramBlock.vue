@@ -58,7 +58,7 @@ watch(
 .diagram-block {
   margin: 8px 0;
   border: 1px solid var(--border);
-  border-radius: 9px;
+  border-radius: var(--radius-button);
   color: var(--muted);
   font-size: 12px;
   overflow: hidden;

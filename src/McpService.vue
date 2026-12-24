@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import InfoHint from './InfoHint.vue'
 import { computed, ref } from 'vue'
 import { call } from 'mygo-runtime'
 import { Cable, Globe, Terminal, Unplug } from 'lucide-vue-next'
@@ -48,10 +49,24 @@ async function probe() {
     <label>服务说明<input v-model="item.text" placeholder="可选，简述服务用途" /></label>
     <div class="pair service-options">
       <div v-if="m.locked" class="lib-label">
-        连接方式<span class="source">JSON 导入 · {{ m.transport.toUpperCase() }}</span>
+        <span class="hint-title">
+          连接方式
+          <InfoHint
+            label="连接方式"
+            text="连接配置已通过 Windows 加密保存。要更换连接参数，请以新名称导入，再切换相关技能或任务的引用。"
+          />
+        </span>
+        <span class="source">JSON 导入 · {{ m.transport.toUpperCase() }}</span>
       </div>
       <div v-else-if="m.source" class="lib-label">
-        关联的 Codex 配置<span class="source truncate" :title="m.source"
+        <span class="hint-title">
+          关联的 Codex 配置
+          <InfoHint
+            label="关联的 Codex 配置"
+            text="连接参数和凭据沿用 Codex 配置。启用方式和工具范围只影响 CodePaw。"
+          />
+        </span>
+        <span class="source truncate" :title="m.source"
           >{{ m.source }} · {{ m.transport.toUpperCase() }}</span
         >
       </div>
@@ -66,7 +81,14 @@ async function probe() {
         />
       </div>
       <div class="lib-label">
-        启用方式
+        <span class="hint-title">
+          启用方式
+          <InfoHint
+            v-if="!m.tools?.length"
+            label="启用方式"
+            text="保存后可在详情测试连接，再选择允许使用的工具。"
+          />
+        </span>
         <ChoiceMenu
           kind="field"
           label="启用方式"
@@ -76,13 +98,7 @@ async function probe() {
         />
       </div>
     </div>
-    <p v-if="m.locked" class="lib-muted">
-      连接配置已通过 Windows 加密保存。要更换连接参数，请以新名称导入，再切换相关技能或任务的引用。
-    </p>
-    <p v-else-if="m.source" class="lib-muted">
-      连接参数和凭据沿用 Codex 配置。启用方式和工具范围只影响 CodePaw。
-    </p>
-    <template v-else>
+    <template v-if="!m.locked && !m.source">
       <template v-if="m.transport === 'stdio'">
         <label
           >启动命令<input
@@ -134,7 +150,6 @@ async function probe() {
       允许使用的工具
       <McpTools :tools="m.tools" label="服务工具范围" :value="m.allowed" @change="m.allowed = $event" />
     </div>
-    <p v-else class="lib-muted">保存后可在详情测试连接，再选择允许使用的工具。</p>
   </template>
   <section v-else class="mcp-info">
     <p v-if="item.text" class="description">{{ item.text }}</p>
@@ -153,7 +168,13 @@ async function probe() {
       </div>
     </dl>
     <div class="row tool-title">
-      <strong>可用工具</strong><span v-if="m.tools?.length">{{ countTools(m) }}</span>
+      <strong>可用工具</strong>
+      <InfoHint
+        v-if="m.tools?.length"
+        label="可用工具"
+        text="编辑服务可限制工具范围。会话和技能可在此范围内进一步选择。"
+      />
+      <span v-if="m.tools?.length">{{ countTools(m) }}</span>
       <button class="secondary ml" type="button" :disabled="checking" @click="probe">
         <Cable :size="16" />{{ checking ? '正在连接…' : '测试连接' }}
       </button>
@@ -170,7 +191,6 @@ async function probe() {
           >{{ name }}</span
         >
       </div>
-      <p>编辑服务可限制工具范围。会话和技能可在此范围内进一步选择。</p>
     </template>
   </section>
 </template>
@@ -194,7 +214,7 @@ async function probe() {
 .mcp-info dl {
   margin: 0;
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: var(--radius-menu);
   padding: 0 16px;
   background: var(--surface);
 }
@@ -247,7 +267,7 @@ async function probe() {
   padding: 6px 10px;
   color: var(--accent);
   background: var(--selected);
-  border-radius: 8px;
+  border-radius: var(--radius-option);
   font-size: 14px;
 }
 .catalog .excluded {

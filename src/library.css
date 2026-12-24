@@ -42,7 +42,7 @@
   padding: 9px 11px;
   border: 1px solid var(--edge);
   background: var(--side);
-  border-radius: 9px;
+  border-radius: var(--radius-field);
   color: var(--text);
   font: inherit;
   min-width: 0;
@@ -79,7 +79,7 @@
   width: 16px;
   height: 16px;
   margin: 0;
-  border-radius: 5px;
+  border-radius: var(--radius-chip);
   border: 1px solid var(--dim);
   background: var(--side);
 }
@@ -138,7 +138,7 @@
 }
 .lib-form button.lib-add {
   padding: 6px 9px;
-  border-radius: 8px;
+  border-radius: var(--radius-option);
   border: 1px solid var(--edge);
   color: var(--normal);
   font-size: 12px;
@@ -158,7 +158,7 @@
   gap: 5px;
   color: var(--accent);
   background: var(--selected);
-  border-radius: 7px;
+  border-radius: var(--radius-trigger);
   font-size: 12px;
   padding: 4px 8px;
   max-width: 100%;
@@ -179,7 +179,7 @@
   background: var(--surface);
   color: var(--text);
   border: 1px solid var(--edge);
-  border-radius: 18px;
+  border-radius: var(--radius-editor);
   padding: 0 24px;
   max-height: min(88vh, 900px);
   width: min(650px, 95vw);
@@ -219,7 +219,7 @@
 }
 .lib-preview {
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: var(--radius-menu);
   background: var(--side);
   white-space: pre-wrap;
   font:
@@ -282,7 +282,7 @@
   position: absolute;
   inset: auto 10px -13px;
   height: 3px;
-  border-radius: 3px;
+  border-radius: var(--radius-mark);
   background: var(--accent);
 }
 
@@ -345,7 +345,7 @@
   font-size: 14px;
 }
 .lib-editor .instructions {
-  border-radius: 12px;
+  border-radius: var(--radius-menu);
   border: 1px solid var(--edge);
   background: var(--side);
 }
@@ -378,7 +378,7 @@
   gap: 8px;
   max-width: 100%;
   padding: 4px 5px 4px 10px;
-  border-radius: 10px;
+  border-radius: var(--radius-item);
   border: 1px solid var(--edge);
   background: var(--highlight);
   color: var(--text);
@@ -394,7 +394,7 @@
   min-height: 26px;
   min-width: 26px;
   color: var(--muted);
-  border-radius: 6px;
+  border-radius: var(--radius-small);
 }
 .reference-block .history-toggle {
   flex: 1;
@@ -444,7 +444,7 @@
 .lib-editor .timer,
 .lib-editor .advanced summary {
   cursor: pointer;
-  border-radius: 9px;
+  border-radius: var(--radius-button);
   padding: 0 10px;
   margin-inline: -10px;
 }

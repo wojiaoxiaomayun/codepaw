@@ -291,7 +291,7 @@ defineExpose({ open })
   height: min(38vh, 320px);
   background: var(--code);
   border: 1px solid var(--edge);
-  border-radius: 8px;
+  border-radius: var(--radius-option);
   font:
     13px/1.55 Consolas,
     'Microsoft YaHei UI',

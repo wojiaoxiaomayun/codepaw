@@ -135,7 +135,7 @@ async function restore() {
 .turn-edits {
   margin: 10px 0 14px;
   border: 1px solid var(--edge);
-  border-radius: 11px;
+  border-radius: var(--radius-inset);
   overflow: hidden;
   font-size: 13px;
   font-variant-numeric: tabular-nums;
@@ -155,7 +155,7 @@ async function restore() {
   flex: none;
   background: var(--bg);
   color: var(--muted);
-  border-radius: 9px;
+  border-radius: var(--radius-button);
 }
 .edit-heading strong {
   font-size: 14px;
@@ -171,7 +171,7 @@ async function restore() {
   padding: 5px 9px;
   font-weight: 550;
   color: var(--text);
-  border-radius: 9px;
+  border-radius: var(--radius-button);
 }
 .edit-list {
   background: var(--surface);
@@ -191,7 +191,7 @@ async function restore() {
   gap: var(--item-gap);
 }
 .edit-line .edit-file {
-  border-radius: 7px;
+  border-radius: var(--radius-trigger);
   padding-inline: 6px;
   min-width: 0;
   flex: 1;

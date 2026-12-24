@@ -259,7 +259,7 @@ async function jump(direction: number) {
 mark {
   background: color-mix(in srgb, var(--line) 26%, transparent);
   color: inherit;
-  border-radius: 2px;
+  border-radius: var(--radius-detail);
 }
 @container (max-width:520px) {
   .diff-tools {

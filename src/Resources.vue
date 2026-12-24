@@ -600,10 +600,10 @@ if (pickedText.value) edit()
               usedBy.length
                 ? '被引用 · ' + usedBy.join('、')
                 : item.mcp
-                  ? '在输入框的 MCP 菜单启用，也可添加到技能或任务。'
+                  ? '可在 MCP 菜单、技能或任务中启用'
                   : item.skill
-                    ? '在会话、待办或任务中输入 $ 选择这个技能'
-                    : '在会话、待办或任务中输入 @ 引用这份资源'
+                    ? '输入 $ 选择技能'
+                    : '输入 @ 引用资源'
             }}</span>
           </div>
         </div>
@@ -611,7 +611,7 @@ if (pickedText.value) edit()
       <div v-else-if="mcpOnly" class="lib-empty">
         <Cable :size="40" />
         <h3>{{ query ? '没有匹配的服务' : '按需使用 MCP 工具' }}</h3>
-        <p>从 Codex 或 JSON 导入，也可新建本地、远程服务。<br />在会话中选择，或随技能和任务自动启用。</p>
+        <p v-if="!query">从 Codex 或 JSON 导入，也可新建本地或远程服务。</p>
         <button v-if="query" class="secondary" @click="query = ''">清空搜索</button>
         <button v-else class="secondary" @click="importing = 'global'">
           <FolderInput :size="16" />从 Codex 导入
@@ -620,7 +620,7 @@ if (pickedText.value) edit()
       <div v-else-if="skillsOnly" class="lib-empty">
         <Sparkles :size="40" />
         <h3>{{ query ? '没有匹配的技能' : '把常用技能存到资源库' }}</h3>
-        <p>按名称搜索技能，或从 ZIP、文件夹导入。<br />在会话、待办和任务中输入 $ 按需引用。</p>
+        <p v-if="!query">搜索技能或从 ZIP、文件夹导入，输入 $ 即可引用。</p>
         <button v-if="query" class="secondary" @click="query = ''">清空搜索</button>
         <button v-else class="secondary" :disabled="saving" @click="skillImport = true">
           <FolderInput :size="16" />选择技能来源
@@ -629,7 +629,7 @@ if (pickedText.value) edit()
       <div v-else class="lib-empty">
         <Library :size="42" />
         <h3>{{ resourceDocs.length ? '当前范围没有资源' : '保存第一份可复用的资料' }}</h3>
-        <p>把常用内容保存一次，之后在会话、待办或任务里输入 @ 就能引用。</p>
+        <p v-if="!resourceDocs.length">在会话、待办或任务中输入 @ 引用资源。</p>
         <button class="secondary" @click="edit()"><Plus :size="15" />新建资源</button>
       </div>
     </div>
@@ -814,7 +814,7 @@ if (pickedText.value) edit()
   font-size: 14px;
 }
 .type-options button {
-  border-radius: 9px;
+  border-radius: var(--radius-button);
   padding: 9px 14px;
   font-size: 14px;
   border: 1px solid var(--border);
@@ -910,7 +910,7 @@ if (pickedText.value) edit()
 }
 .doc-row {
   padding: 14px 12px;
-  border-radius: 12px;
+  border-radius: var(--radius-menu);
 }
 .doc-row strong,
 .doc-row small {
@@ -981,7 +981,7 @@ if (pickedText.value) edit()
   overflow-wrap: anywhere;
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: var(--radius-menu);
   margin: 0;
   padding: 0 16px;
 }

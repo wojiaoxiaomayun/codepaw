@@ -214,7 +214,7 @@ onBeforeUnmount(cleanup)
   min-width: 14px;
   padding: 0 3px;
   line-height: 14px;
-  border-radius: 8px;
+  border-radius: var(--radius-option);
   background: var(--accent);
   font-size: 10px;
   color: var(--ink);
@@ -229,7 +229,7 @@ onBeforeUnmount(cleanup)
   background: var(--surface);
   color: var(--text);
   box-shadow: var(--shadow);
-  border-radius: 16px;
+  border-radius: var(--radius-card);
   padding: 14px;
   overflow: hidden;
   white-space: normal;
@@ -293,7 +293,7 @@ onBeforeUnmount(cleanup)
   border: 1px solid var(--edge);
   width: 17px;
   height: 17px;
-  border-radius: 5px;
+  border-radius: var(--radius-chip);
   flex: none;
   display: grid;
   place-items: center;
@@ -314,7 +314,7 @@ onBeforeUnmount(cleanup)
 .service :deep(.mcp-tools) {
   background: var(--side);
   padding: 10px;
-  border-radius: 10px;
+  border-radius: var(--radius-item);
   margin-top: 6px;
 }
 .note {

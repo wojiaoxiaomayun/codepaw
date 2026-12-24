@@ -220,7 +220,7 @@ onBeforeUnmount(() => {
   flex-wrap: wrap;
 }
 .todo-targets :deep(.control) {
-  border-radius: 99px;
+  border-radius: var(--radius-pill);
   padding-inline: 10px;
   background: var(--raised);
   color: var(--normal);
@@ -235,7 +235,7 @@ onBeforeUnmount(() => {
 .todo-editor :deep(.entry) {
   box-shadow: none;
   padding: 13px 13px 10px;
-  border-radius: 18px;
+  border-radius: var(--radius-editor);
 }
 .todo-editor :deep(textarea) {
   font-size: 14px;

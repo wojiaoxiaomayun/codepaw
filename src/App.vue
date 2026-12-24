@@ -80,7 +80,8 @@ import CodexCloseDialog from './CodexCloseDialog.vue'
 import ParameterDialog from './ParameterDialog.vue'
 import FilePreview from './FilePreview.vue'
 import { emptyDraft, hasDraft, preview, reading } from './draft'
-import SessionOptions from './SessionOptions.vue'
+import ComposerOptions from './ComposerOptions.vue'
+import AccessMenu from './AccessMenu.vue'
 import Settings from './Settings.vue'
 import Quota from './Quota.vue'
 import PortServices from './PortServices.vue'
@@ -296,6 +297,7 @@ onUnmounted(() => window.removeEventListener('keydown', key))
     class="app"
     :class="{ light, collapsed, 'glow-enabled': settings?.composerGlow ?? savedSettings.composerGlow }"
     :data-markdown-theme="settings?.markdownTheme ?? savedSettings.markdownTheme"
+    :data-radius="settings?.radius ?? savedSettings.radius"
     :style="{ '--accent': light ? accent.light : accent.dark }"
   >
     <ResizableSidebar :collapsed="collapsed">
@@ -569,19 +571,21 @@ onUnmounted(() => window.removeEventListener('keydown', key))
             />
             <DraftInput
               ref="composer"
+              intro
               :cwd="introCwd"
               :draft="initial"
               @project="draftProject = $event"
               @new="newSession(introCwd)"
               @submit="submitIntro"
             >
-              <SessionOptions
-                v-model:model="intro.model"
-                v-model:effort="intro.effort"
-                v-model:access="intro.access"
-              />
+              <template #access>
+                <AccessMenu v-model="intro.access" toolbar />
+              </template>
+              <template #settings>
+                <ComposerOptions v-model:model="intro.model" v-model:effort="intro.effort" />
+              </template>
               <button
-                class="send ml"
+                class="send"
                 title="开始会话"
                 :disabled="!connected || reading(initial)"
                 @click="submitIntro"

@@ -8,11 +8,18 @@ export type SessionConfig = { model: string; effort: string; access: Access }
 export { accents }
 
 export const markdownThemes = { codepaw: 'CodePaw', github: 'GitHub', notion: 'Notion' } as const
+export const radiusStyles = { square: '直角', compact: '微圆角', classic: '经典', round: '圆润' } as const
 
 export type ProxyMode = 'auto' | 'direct' | 'manual'
 export type Preferences = SessionConfig & {
   accent: keyof typeof accents
+  radius: keyof typeof radiusStyles
   composerGlow: boolean
+  autoPredict: boolean
+  predictionCount: number
+  predictionModel: string
+  predictionEffort: string
+  gitMessageMode: 'standard' | 'sample'
   markdownTheme: keyof typeof markdownThemes
   gitFetchMinutes: number
   proxyMode: ProxyMode
@@ -26,6 +33,7 @@ export type Preferences = SessionConfig & {
 
 export class ProxyAddressError extends Error {}
 
+export const predictionCounts = [1, 2, 3, 4, 5]
 export const maxGitFetchMinutes = 24 * 60
 export function validGitFetchMinutes(value: unknown): value is number {
   return typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= maxGitFetchMinutes
@@ -57,7 +65,13 @@ export function factoryDefaults(): Preferences {
     effort: '',
     access: 'workspace',
     accent: 'violet',
+    radius: 'classic',
     composerGlow: true,
+    autoPredict: false,
+    predictionCount: 3,
+    predictionModel: '',
+    predictionEffort: 'low',
+    gitMessageMode: 'standard',
     markdownTheme: 'codepaw',
     gitFetchMinutes: 2,
     proxyMode: 'auto',
@@ -87,6 +101,8 @@ function read(): Preferences {
         effort: data.effort,
         access: data.access,
         composerGlow: data.composerGlow !== false,
+        autoPredict: data.autoPredict === true,
+        predictionModel: typeof data.predictionModel === 'string' ? data.predictionModel : '',
         restoreSessions: data.restoreSessions !== false,
         notifications: data.notifications !== false,
         closeToTray: data.closeToTray !== false,
@@ -94,9 +110,14 @@ function read(): Preferences {
         checkCodex: (data.checkCodex ?? data.autoUpdate) !== false,
         accent,
       }
+      if (typeof data.radius === 'string' && Object.hasOwn(radiusStyles, data.radius))
+        settings.radius = data.radius
       if (typeof data.markdownTheme === 'string' && Object.hasOwn(markdownThemes, data.markdownTheme))
         settings.markdownTheme = data.markdownTheme
       if (validGitFetchMinutes(data.gitFetchMinutes)) settings.gitFetchMinutes = data.gitFetchMinutes
+      if (predictionCounts.includes(data.predictionCount)) settings.predictionCount = data.predictionCount
+      if (typeof data.predictionEffort === 'string') settings.predictionEffort = data.predictionEffort
+      if (data.gitMessageMode === 'sample') settings.gitMessageMode = 'sample'
       if (data.proxyMode === 'direct') settings.proxyMode = 'direct'
       if (data.proxyMode === 'manual' && typeof data.proxyAddress === 'string') {
         try {

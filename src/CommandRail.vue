@@ -290,7 +290,7 @@ function action(
   background: color-mix(in srgb, var(--side) 92%, transparent);
   border: 1px solid var(--edge);
   box-shadow: 0 3px 10px #0905190a;
-  border-radius: 13px;
+  border-radius: var(--radius-toolbar);
 }
 .rail-items {
   min-height: 0;
@@ -379,7 +379,7 @@ function action(
   border: 1px solid var(--edge);
   background: var(--surface);
   color: var(--text);
-  border-radius: 16px;
+  border-radius: var(--radius-card);
   box-shadow: 0 15px 44px #07041138;
   padding: 0;
   font-size: 13px;

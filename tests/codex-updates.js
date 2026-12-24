@@ -81,7 +81,7 @@ async (page) => {
   await page.goto('http://127.0.0.1:51389/')
   const dialog = page.locator('dialog.settings')
   const codex = dialog.locator('.codex-updates')
-  const check = codex.getByRole('button', { name: '检查 Codex' })
+  const check = codex.getByRole('button', { name: '检查 Codex', exact: true })
   const install = codex.getByRole('button', { name: '更新 Codex' })
   const auto = codex.getByRole('switch')
   const version = page.locator('button.version')

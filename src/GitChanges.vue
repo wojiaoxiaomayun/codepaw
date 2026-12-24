@@ -219,7 +219,7 @@ function title(f: GitFile) {
   flex: none;
   width: 21px;
   height: 24px;
-  border-radius: 5px;
+  border-radius: var(--radius-chip);
 }
 .svn-check span {
   display: grid;
@@ -227,7 +227,7 @@ function title(f: GitFile) {
   width: 15px;
   height: 15px;
   border: 1px solid var(--muted);
-  border-radius: 4px;
+  border-radius: var(--radius-inline);
   background: var(--surface);
 }
 .svn-check:hover span {
@@ -257,7 +257,7 @@ function title(f: GitFile) {
 .tree-heading,
 .tree-row {
   width: 100%;
-  border-radius: 6px;
+  border-radius: var(--radius-small);
   min-height: 30px;
   font-size: 13px;
 }

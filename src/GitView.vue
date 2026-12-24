@@ -31,6 +31,7 @@ import {
   nameOf,
   navigate,
   normalize,
+  predictionDefaults,
   projectFilter,
   projects,
   same,
@@ -38,6 +39,7 @@ import {
   sessionDefaults,
   toast,
 } from './board'
+import { savedSettings } from './defaults'
 import ChoiceMenu from './ChoiceMenu.vue'
 import { projectOptions } from './projectOptions'
 import GitDiff from './GitDiff.vue'
@@ -425,11 +427,14 @@ async function generate() {
   const job = (draftJob = new AbortController())
   generating.value = true
   try {
+    const sample = !s.svn && savedSettings.gitMessageMode === 'sample'
     const data = await callWith<{ message: string; omitted: number }>(
-      s.svn ? 'Board.SvnMessage' : 'Board.GitMessage',
+      s.svn ? 'Board.SvnMessage' : sample ? 'Board.GitSampleMessage' : 'Board.GitMessage',
       s.svn
         ? [s.root, s.version, svnFiles.value.map((f) => f.path), sessionDefaults.value.model]
-        : [s.root, s.version, sessionDefaults.value.model],
+        : sample
+          ? [s.root, s.version, predictionDefaults.value.model, predictionDefaults.value.effort]
+          : [s.root, s.version, sessionDefaults.value.model],
       { signal: job.signal },
     )
     if (job.signal.aborted) return
@@ -720,7 +725,7 @@ async function copy() {
   max-width: 40%;
   color: var(--text);
   background: var(--surface);
-  border-radius: 99px;
+  border-radius: var(--radius-pill);
   padding-inline: 11px;
   font-weight: 550;
 }
@@ -776,7 +781,7 @@ async function copy() {
   padding: 8px 10px;
   line-height: 1.55;
   font-size: 13px;
-  border-radius: 12px;
+  border-radius: var(--radius-menu);
   background: var(--surface);
   field-sizing: content;
   min-height: 76px;
@@ -871,7 +876,7 @@ async function copy() {
   width: 61px;
   height: 61px;
   background: color-mix(in srgb, var(--green) 10%, transparent);
-  border-radius: 20px;
+  border-radius: var(--radius-composer);
 }
 .modal {
   color: var(--normal);

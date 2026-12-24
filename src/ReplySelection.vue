@@ -108,7 +108,7 @@ onBeforeUnmount(() => {
   font-size: 12px;
   font-weight: 500;
   border: 1px solid var(--edge);
-  border-radius: 9px;
+  border-radius: var(--radius-button);
   background: var(--raised);
   color: var(--text);
   box-shadow: var(--shadow);

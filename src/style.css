@@ -130,7 +130,7 @@ button,
 button {
   cursor: pointer;
   white-space: nowrap;
-  border-radius: 9px;
+  border-radius: var(--radius-button);
   justify-content: center;
   transition:
     background 0.13s,
@@ -147,7 +147,7 @@ input.ui-switch {
   margin: 0;
   padding: 3px;
   background: var(--dim);
-  border-radius: 12px;
+  border-radius: var(--radius-switch);
   cursor: pointer;
 }
 input.ui-switch::before {
@@ -190,7 +190,7 @@ button:is(.primary, .send):focus-visible {
   width: 218px;
   max-height: min(350px, 80vh);
   padding: 5px;
-  border-radius: 12px;
+  border-radius: var(--radius-menu);
   border: 1px solid var(--edge);
   background: var(--surface);
   color: var(--normal);
@@ -243,7 +243,7 @@ button.primary:not(:disabled):hover,
 }
 .primary,
 .secondary {
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   padding: 8px 14px;
   font-size: 13px;
 }
@@ -285,6 +285,29 @@ button.lit {
 .ml {
   margin-left: auto;
 }
+.hint-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.app-tooltip {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  max-width: min(320px, 100vw - 16px);
+  max-height: calc(100vh - 16px);
+  padding: 7px 11px;
+  border: 1px solid var(--edge);
+  border-radius: var(--radius-button);
+  background: var(--raised);
+  color: var(--text);
+  font-size: 12.5px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  box-shadow: var(--shadow);
+  pointer-events: none;
+}
 .centered {
   margin: 12px auto;
 }
@@ -313,7 +336,7 @@ kbd,
 .count,
 .tag {
   padding: 1px 7px;
-  border-radius: 99px;
+  border-radius: var(--radius-pill);
   background: var(--raised);
   color: var(--muted);
   font-variant-numeric: tabular-nums;
@@ -353,7 +376,7 @@ aside {
   overflow: hidden;
   padding: 3px 4px;
   background: var(--raised);
-  border-radius: 6px;
+  border-radius: var(--radius-small);
   max-width: 52px;
   font-size: 11px;
   font-weight: 500;
@@ -429,7 +452,7 @@ aside.narrow .new-actions svg {
 }
 aside kbd {
   padding: 2px 5px;
-  border-radius: 5px;
+  border-radius: var(--radius-chip);
   font-size: 11px;
   background: color-mix(in srgb, currentColor 8%, transparent);
 }
@@ -467,7 +490,7 @@ nav button svg {
 }
 nav .picked {
   font-weight: 590;
-  border-radius: 12px;
+  border-radius: var(--radius-menu);
 }
 nav .picked > svg {
   fill: color-mix(in srgb, currentColor 14%, transparent);
@@ -488,7 +511,7 @@ nav .picked > svg {
 }
 .project-row {
   gap: var(--item-gap);
-  border-radius: 10px;
+  border-radius: var(--radius-project);
   padding-right: 4px;
 }
 .project-row:hover {
@@ -665,7 +688,7 @@ main > :is(.workspace, .history-view, .todo-view, .git-view, .start, .blank) {
   gap: 13px;
 }
 .segments {
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   padding: 3px;
   gap: var(--item-gap);
   background: var(--side);
@@ -676,7 +699,7 @@ main > :is(.workspace, .history-view, .todo-view, .git-view, .start, .blank) {
   font-size: 12px;
   gap: 6px;
   padding: 5px 10px;
-  border-radius: 999px;
+  border-radius: var(--radius-full);
 }
 .segments svg {
   width: 14px;
@@ -820,7 +843,7 @@ main > :is(.workspace, .history-view, .todo-view, .git-view, .start, .blank) {
 .composer {
   border: 1px solid var(--edge);
   background: var(--surface);
-  border-radius: 20px;
+  border-radius: var(--radius-composer);
   transition:
     border-color 160ms,
     box-shadow 160ms;
@@ -836,7 +859,7 @@ main > :is(.workspace, .history-view, .todo-view, .git-view, .start, .blank) {
     var(--surface) 70%
   );
   border-color: color-mix(in srgb, var(--accent) 27%, var(--border));
-  border-radius: 24px;
+  border-radius: var(--radius-launch);
   box-shadow:
     var(--shadow),
     0 0 46px color-mix(in srgb, var(--accent) 6%, transparent);
@@ -886,7 +909,7 @@ input::placeholder {
   color: var(--normal);
 }
 .entry-tools .control {
-  border-radius: 9px;
+  border-radius: var(--radius-button);
 }
 .intro-targets {
   margin: 17px 19px 0;
@@ -894,7 +917,7 @@ input::placeholder {
 .intro-targets :is(.branch, .folder-control) {
   min-height: 31px;
   padding: 5px 11px;
-  border-radius: 99px;
+  border-radius: var(--radius-pill);
   border: 1px solid var(--border);
 }
 .intro-targets .folder-control {
@@ -916,7 +939,7 @@ input::placeholder {
   padding: 5px 6px;
   position: relative;
   min-width: 0;
-  border-radius: 5px;
+  border-radius: var(--radius-chip);
 }
 .send {
   height: 36px;
@@ -974,7 +997,7 @@ input::placeholder {
   font-size: 13.5px;
 }
 .history-item:hover {
-  border-radius: 8px;
+  border-radius: var(--radius-option);
 }
 .history-item > svg:last-child {
   color: var(--dim);
@@ -989,7 +1012,7 @@ input::placeholder {
     'icon project time time';
   gap: 5px 10px;
   padding: 13px 15px;
-  border-radius: 15px;
+  border-radius: var(--radius-preview);
   border: 1px solid var(--border);
   background: color-mix(in srgb, var(--surface) 74%, transparent);
   transition:
@@ -1005,7 +1028,7 @@ input::placeholder {
   width: 34px;
   height: 34px;
   padding: 8px;
-  border-radius: 11px;
+  border-radius: var(--radius-inset);
   background: color-mix(in srgb, var(--project) 15%, transparent);
   color: color-mix(in srgb, var(--project) 85%, var(--text));
 }
@@ -1099,7 +1122,7 @@ input::placeholder {
   border: 1px solid var(--edge);
   background: var(--raised);
   color: var(--muted);
-  border-radius: 12px;
+  border-radius: var(--radius-menu);
   font-size: 13px;
 }
 .searchbar input {
@@ -1119,7 +1142,7 @@ dialog {
   color: var(--text);
   border: 1px solid var(--edge);
   padding: 0;
-  border-radius: 21px;
+  border-radius: var(--radius-dialog);
   box-shadow: 0 24px 80px #09051959;
   width: min(485px, 90vw);
 }
@@ -1153,7 +1176,7 @@ dialog::backdrop {
   color: var(--text);
   font-size: 13px;
   padding: 11px 18px;
-  border-radius: 10px;
+  border-radius: var(--radius-item);
   border: 1px solid var(--edge);
   max-width: 75vw;
   z-index: 9;
@@ -1180,7 +1203,7 @@ dialog::backdrop {
   min-width: 0;
   max-width: 100%;
   overflow: hidden;
-  border-radius: 8px;
+  border-radius: var(--radius-option);
   background: var(--surface);
   cursor: zoom-in;
 }
@@ -1199,7 +1222,7 @@ dialog::backdrop {
   color: var(--muted);
   background: var(--surface);
   padding: 7px 10px;
-  border-radius: 8px;
+  border-radius: var(--radius-option);
   white-space: nowrap;
   max-width: min(320px, 100%);
   min-width: 0;
@@ -1222,7 +1245,7 @@ dialog::backdrop {
   margin-top: 6px;
   max-height: min(220px, 24vh);
   background: var(--code);
-  border-radius: 7px;
+  border-radius: var(--radius-trigger);
   padding: 8px 10px;
 }
 .sent-paste pre {

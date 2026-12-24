@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, useId, watch, type Component } from 'vue'
-import { Check, ChevronDown, Layers3, Search } from 'lucide-vue-next'
+import { Check, ChevronDown, Layers3, RefreshCw, Search } from 'lucide-vue-next'
 
 export type Choice = {
   value: string
@@ -15,7 +15,7 @@ export type Choice = {
 }
 const props = defineProps<{
   label: string
-  kind: 'model' | 'effort' | 'access' | 'thread' | 'branch' | 'project' | 'concurrency' | 'field'
+  kind: 'model' | 'effort' | 'access' | 'thread' | 'branch' | 'project' | 'concurrency' | 'field' | 'suggestions'
   searchPlaceholder?: string
   matchWidth?: boolean
   triggerClass?: string
@@ -26,17 +26,27 @@ const props = defineProps<{
   form?: boolean
   compact?: boolean
   status?: string
+  busy?: boolean
   more?: boolean
 }>()
-const emit = defineEmits<{ open: []; change: [value: string]; search: [query: string]; more: []; dismiss: [] }>()
+const emit = defineEmits<{
+  open: []
+  change: [value: string]
+  search: [query: string]
+  more: []
+  dismiss: []
+  refresh: []
+}>()
 const id = useId()
 const trigger = ref<HTMLButtonElement>(),
+  refreshButton = ref<HTMLButtonElement>(),
   menu = ref<HTMLDivElement>(),
   search = ref<HTMLInputElement>()
 const shown = ref(false),
   query = ref(''),
   cursor = ref(0)
 const selected = computed(() => props.options.find((o) => o.value === props.value))
+const dynamic = computed(() => ['thread', 'branch', 'project', 'field', 'suggestions'].includes(props.kind))
 const searchable = computed(
   () =>
     !!props.searchPlaceholder ||
@@ -72,13 +82,19 @@ function place() {
   placedAt = box
   if (props.kind === 'field')
     panel.style.width = Math.min(innerWidth - 20, Math.max(box.width, props.matchWidth ? 112 : 216)) + 'px'
-  const above = box.top - 18,
-    below = innerHeight - box.bottom - 18
+  // Keep the draft visible while choosing text to insert.
+  const composer = props.kind === 'suggestions' ? trigger.value.closest('.composer')?.getBoundingClientRect() : null
+  const anchor = composer || box
+  if (composer) panel.style.width = Math.min(innerWidth - 20, 414, Math.max(250, composer.width)) + 'px'
+  const above = anchor.top - 18,
+    below = innerHeight - anchor.bottom - 18
   const upward = above > below && (props.form || props.compact || below < panel.offsetHeight)
   panel.style.maxHeight = Math.max(0, upward ? above : below) + 'px'
-  const left = props.form ? box.right - panel.offsetWidth : box.left
+  const left = composer
+    ? Math.max(composer.left, Math.min(box.left, composer.right - panel.offsetWidth))
+    : props.form ? box.right - panel.offsetWidth : box.left
   panel.style.left = Math.max(10, Math.min(left, innerWidth - panel.offsetWidth - 10)) + 'px'
-  panel.style.top = (upward ? box.top - panel.offsetHeight - 7 : box.bottom + 7) + 'px'
+  panel.style.top = (upward ? anchor.top - panel.offsetHeight - 7 : anchor.bottom + 7) + 'px'
 }
 function setCursor(i: number) {
   cursor.value = i
@@ -144,10 +160,24 @@ function pick(option?: Choice) {
   if (props.kind === 'project' || props.value !== option.value) emit('change', option.value)
   close()
 }
+function refresh() {
+  menu.value?.focus({ preventScroll: true })
+  emit('refresh')
+}
 function keys(e: KeyboardEvent) {
   if (e.isComposing) return
   const count = choices.value.length
+  const onRefresh = e.target === refreshButton.value
+  if (onRefresh && (e.key === 'Enter' || e.key === ' ')) {
+    e.stopPropagation()
+    return
+  }
   if (e.key === 'Tab') {
+    if (refreshButton.value && onRefresh === e.shiftKey) {
+      e.preventDefault()
+      ;(onRefresh ? menu.value : refreshButton.value)?.focus({ preventScroll: true })
+      return
+    }
     close()
     return
   }
@@ -158,6 +188,7 @@ function keys(e: KeyboardEvent) {
   if (e.key === 'Escape') close()
   else if (e.key === 'Enter' || e.key === ' ') pick(choices.value[cursor.value])
   else if (count) {
+    if (onRefresh) menu.value?.focus({ preventScroll: true })
     setCursor(
       e.key === 'Home'
         ? 0
@@ -179,9 +210,9 @@ watch([shown, query], ([visible, value]) => {
   if (visible && props.kind === 'thread') emit('search', value.trim())
 })
 watch(
-  [() => props.options, () => props.status, () => props.more],
+  [() => props.options, () => props.status, () => props.more, () => props.busy],
   () => {
-    if (!shown.value || !['thread', 'branch', 'project', 'field'].includes(props.kind)) return
+    if (!shown.value || !dynamic.value) return
     if (cursor.value >= choices.value.length) setCursor(0)
     place()
   },
@@ -236,7 +267,7 @@ defineExpose({ open })
     @beforetoggle="beforeToggle"
     @keydown="keys"
   >
-    <template v-if="shown || !['thread', 'branch', 'project', 'field'].includes(kind)">
+    <template v-if="shown || !dynamic">
       <div v-if="searchable" class="choice-search">
         <Search :size="15" />
         <input
@@ -250,12 +281,29 @@ defineExpose({ open })
           :aria-activedescendant="choices.length ? id + '-' + cursor : undefined"
         />
       </div>
-      <div v-else class="choice-heading">{{ label }}</div>
+      <div v-else class="choice-heading">
+        {{ label }}
+        <template v-if="kind === 'suggestions'">
+          <button
+            v-if="!busy"
+            ref="refreshButton"
+            type="button"
+            class="plain refresh-predictions ml"
+            aria-label="刷新预测"
+            @mousedown.prevent
+            @click="refresh"
+          >
+            <RefreshCw :size="13" />刷新
+          </button>
+          <span v-else-if="choices.length" class="ml" role="status"><slot name="loading" /></span>
+        </template>
+      </div>
       <div
         :id="id"
         role="listbox"
         :aria-label="label"
         class="choices menu-list scroll"
+        :aria-busy="busy"
         :aria-activedescendant="choices.length ? id + '-' + cursor : undefined"
       >
         <template v-for="(opt, i) in choices" :key="opt.value">
@@ -302,13 +350,16 @@ defineExpose({ open })
         <div class="no-rows" v-else-if="kind === 'field' && !choices.length && !status">
           {{ query ? '没有匹配项' : '暂无可选项' }}
         </div>
-        <div class="no-rows" v-else-if="!choices.length && !status">
+        <div class="no-rows" v-else-if="!choices.length && !status && !busy">
           没有匹配的{{
             kind === 'project' ? '项目' : kind === 'thread' ? '会话' : kind === 'branch' ? '分支' : '模型'
           }}
         </div>
       </div>
-      <div v-if="status" class="choice-status" role="status">{{ status }}</div>
+      <div v-if="busy && !choices.length" class="choice-status loading" role="status">
+        <slot name="loading" />
+      </div>
+      <div v-else-if="status" class="choice-status" role="status">{{ status }}</div>
       <button v-else-if="more" type="button" class="plain more" @click="emit('more')">加载更多会话</button>
     </template>
   </div>
@@ -320,11 +371,19 @@ button.choice-trigger {
   min-height: 26px;
   flex-shrink: 0;
   padding: 5px 8px;
-  border-radius: 7px;
+  border-radius: var(--radius-trigger);
   font-variant-numeric: tabular-nums;
 }
 button.choice-trigger.model {
   flex-shrink: 1;
+}
+button.choice-trigger.session-access {
+  min-height: 0;
+  padding: 0;
+}
+button.session-access[aria-expanded='true']:not(.caution) {
+  color: var(--accent);
+  background: var(--selected);
 }
 button.choice-trigger.field {
   width: 100%;
@@ -334,7 +393,7 @@ button.choice-trigger.field {
   color: var(--text);
   background: var(--side);
   padding: 9px 11px;
-  border-radius: 9px;
+  border-radius: var(--radius-field);
   line-height: 1.55;
   font-size: 13px;
   gap: 8px;
@@ -368,7 +427,7 @@ button.choice-trigger.branch {
   font-size: 13px;
   color: var(--amber);
   background: color-mix(in srgb, var(--amber) 8%, transparent);
-  border-radius: 8px;
+  border-radius: var(--radius-option);
 }
 button.choice-trigger.form {
   margin-left: auto;
@@ -406,7 +465,7 @@ button.choice-trigger:disabled {
   outline: none;
   width: min(288px, calc(100vw - 20px));
   border: 1px solid var(--edge);
-  border-radius: 14px;
+  border-radius: var(--radius-popover);
   color: var(--normal);
   background: var(--surface);
   font-size: 13px;
@@ -446,6 +505,31 @@ button.choice-trigger:disabled {
 }
 .thread-panel {
   width: min(350px, calc(100vw - 20px));
+}
+.suggestions-panel .choice-copy .truncate {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.6;
+}
+.suggestions-panel .choice-heading {
+  min-height: 36px;
+  padding: 4px 5px 4px 9px;
+  margin-bottom: 5px;
+  flex-wrap: wrap;
+}
+.suggestions-panel .loading {
+  padding: 10px 8px 22px;
+  font-size: 13px;
+}
+button.refresh-predictions {
+  gap: 6px;
+  padding: 5px 8px;
+  min-height: 28px;
+  font-size: 12px;
+  color: var(--accent);
+}
+.suggestions-panel .choice-symbol {
+  color: var(--accent);
 }
 .thread-panel .choice-row {
   padding-block: 9px;
@@ -497,7 +581,7 @@ button.choice-row {
   white-space: normal;
   width: 100%;
   min-height: 36px;
-  border-radius: 8px;
+  border-radius: var(--radius-option);
   padding: 8px 10px;
   color: var(--normal);
 }
@@ -543,7 +627,7 @@ button.choice-row[aria-selected='true'].pointed {
   color: var(--muted);
   background: var(--raised);
   border: 1px solid var(--edge);
-  border-radius: 5px;
+  border-radius: var(--radius-chip);
   white-space: nowrap;
 }
 .choice-note {

@@ -182,7 +182,7 @@ function key(event: KeyboardEvent) {
   padding: 1px 6px;
   background: var(--highlight);
   color: var(--accent);
-  border-radius: 99px;
+  border-radius: var(--radius-pill);
 }
 .quote-popover {
   position: fixed;
@@ -191,7 +191,7 @@ function key(event: KeyboardEvent) {
   margin: 0;
   padding: 0;
   border: 1px solid var(--edge);
-  border-radius: 13px;
+  border-radius: var(--radius-toolbar);
   box-shadow: var(--shadow);
   background: var(--surface);
   color: var(--text);
@@ -262,7 +262,7 @@ function key(event: KeyboardEvent) {
   padding: 7px 9px;
   background: var(--raised);
   border: 1px solid var(--accent);
-  border-radius: 8px;
+  border-radius: var(--radius-option);
   resize: none;
 }
 .quote-popover .plain {

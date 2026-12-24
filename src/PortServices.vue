@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import InfoHint from './InfoHint.vue'
 import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, useId, watch } from 'vue'
 import { call } from 'mygo-runtime'
 import { ArrowUpRight, Cable, CircleAlert, Copy, LoaderCircle, RefreshCw, Square } from 'lucide-vue-next'
@@ -137,11 +138,11 @@ onUnmounted(() => {
   >
     <div class="row heading">
       <h3>运行中的端口</h3>
+      <InfoHint label="端口范围" text="仅显示当前实例中由 Codex 和内置终端启动的服务。" />
       <button class="icon ml" title="刷新端口" :disabled="busy || !!stopping" @click="refresh">
         <RefreshCw :class="{ spin: busy }" />
       </button>
     </div>
-    <p class="scope">仅显示当前实例中由 Codex 和内置终端启动的服务</p>
     <p v-if="error" class="red" role="alert">刷新失败 · {{ error }}</p>
     <p v-else-if="!total" class="ports-empty" role="status">暂未检测到正在监听的端口</p>
     <section v-for="service in services" :key="service.id" class="service">
@@ -224,7 +225,7 @@ onUnmounted(() => {
 .ports-trigger b {
   padding: 0 5px;
   min-width: 18px;
-  border-radius: 99px;
+  border-radius: var(--radius-pill);
   background: color-mix(in srgb, var(--green) 12%, transparent);
   color: var(--green);
   font-size: 12px;
@@ -238,7 +239,7 @@ onUnmounted(() => {
   max-height: min(560px, 100dvh - 76px);
   padding: 14px 17px 6px;
   border: 1px solid var(--edge);
-  border-radius: 16px;
+  border-radius: var(--radius-card);
   background: var(--surface);
   color: var(--normal);
   box-shadow: 0 12px 40px #0003;
@@ -250,7 +251,9 @@ onUnmounted(() => {
   font-size: 15px;
   color: var(--text);
 }
-.scope,
+.heading {
+  margin-bottom: 12px;
+}
 .pid {
   font-size: 12px;
   color: var(--muted);
@@ -278,7 +281,7 @@ onUnmounted(() => {
 .source {
   flex-shrink: 0;
   padding: 2px 7px;
-  border-radius: 6px;
+  border-radius: var(--radius-small);
   color: var(--accent);
   background: var(--highlight);
   font-size: 12px;
@@ -297,7 +300,7 @@ onUnmounted(() => {
 }
 .endpoint {
   margin-top: 5px;
-  border-radius: 9px;
+  border-radius: var(--radius-button);
   background: var(--side);
   padding: 2px 4px;
 }
@@ -324,7 +327,7 @@ onUnmounted(() => {
   margin: 6px 0;
   padding: 10px;
   border: 1px solid color-mix(in srgb, var(--red) 24%, transparent);
-  border-radius: 9px;
+  border-radius: var(--radius-button);
   overflow-wrap: anywhere;
 }
 .confirm strong {

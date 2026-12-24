@@ -94,7 +94,7 @@
     pointer-events: none;
     inset: 0;
     z-index: -1;
-    border-radius: 12px;
+    border-radius: var(--radius-menu);
     background: var(--selected);
     opacity: 0;
     transform: translateY(calc(var(--nav-index, 0) * var(--step)));

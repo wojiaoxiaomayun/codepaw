@@ -128,7 +128,7 @@ watch(
     var(--surface) 72%
   );
   border: 1px solid var(--border);
-  border-radius: 14px;
+  border-radius: var(--radius-popover);
   padding: 10px 11px 9px;
   text-align: left;
   transition: border-color 0.15s;

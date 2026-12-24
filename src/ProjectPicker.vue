@@ -51,14 +51,14 @@ defineExpose({ open: () => menu.value?.open() })
 .temporary-target {
   color: var(--normal);
   border: 1px solid var(--border);
-  border-radius: 9px;
+  border-radius: var(--radius-button);
   min-height: 31px;
   padding: 5px 10px;
   gap: 7px;
   font-size: 13px;
 }
 .intro-targets .temporary-target {
-  border-radius: 99px;
+  border-radius: var(--radius-pill);
 }
 .temporary-target:hover,
 .temporary-target:focus-visible {

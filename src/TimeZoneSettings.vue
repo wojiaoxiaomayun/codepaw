@@ -103,7 +103,6 @@ const clock = computed(
 
 <template>
   <div class="zone-settings">
-    <p>所有窗口的时间显示、日期筛选和任务计划共用这个时区。</p>
     <div class="zone-field">
       <div class="zone-heading">
         <span>城市或时区</span>
@@ -125,12 +124,12 @@ const clock = computed(
       <strong>{{ clock.format(now) }}</strong>
       <span>{{ date.format(now) }}</span>
     </div>
-    <p>切换时区后，每天、工作日和每周任务仍按当地的原定钟点执行。单次和间隔任务的执行时刻保持不变。</p>
   </div>
 </template>
 
 <style scoped>
 .zone-settings {
+  margin-top: 12px;
   display: grid;
   gap: 22px;
   grid-template-columns: minmax(0, 1fr);

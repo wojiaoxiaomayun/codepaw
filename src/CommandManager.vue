@@ -396,7 +396,7 @@ form {
   background: var(--highlight);
   display: grid;
   place-items: center;
-  border-radius: 10px;
+  border-radius: var(--radius-item);
   width: 30px;
   height: 30px;
 }
@@ -448,7 +448,7 @@ p {
   inset-inline: 0;
   height: 2px;
   background: var(--accent);
-  border-radius: 2px;
+  border-radius: var(--radius-detail);
   pointer-events: none;
   z-index: 1;
   top: -1px;
@@ -480,7 +480,7 @@ p {
   text-align: center;
   border: 1px dashed var(--edge);
   padding: 28px 5px;
-  border-radius: 13px;
+  border-radius: var(--radius-toolbar);
   display: grid;
   gap: 6px;
   justify-items: center;
@@ -499,7 +499,7 @@ pre {
   margin: 6px 0 0;
   padding: 9px 11px;
   border: 1px solid var(--edge);
-  border-radius: 10px;
+  border-radius: var(--radius-item);
   background: var(--side);
   width: 100%;
   min-width: 0;

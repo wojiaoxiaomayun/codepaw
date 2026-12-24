@@ -302,9 +302,8 @@
   const footerY = await checkEditor()
   await button('添加会话记录').click()
   check(!(await modal.innerText()).includes('时区'), 'manual task has a private time zone')
-  await button(/时间范围/).click()
-  await page.getByRole('option', { name: '自定义最近天数' }).click()
-  await modal.getByRole('spinbutton', { name: '最近天数' }).fill('12')
+  await button('会话记录授权说明').hover()
+  await page.getByRole('tooltip').filter({ hasText: '默认不限时间' }).waitFor()
   await modal.getByRole('checkbox', { name: 'D:\\素材' }).click()
   await modal.getByLabel('定时执行').click()
   check(
@@ -347,7 +346,7 @@
   )
   await button(/通知 ·/).click()
   await page.getByRole('option', { name: '静默' }).click()
-  await modal.getByLabel('附加结构化结果').click()
+  await modal.getByRole('checkbox', { name: '附加结构化结果' }).check()
   await modal.getByLabel('任务名称').fill('带上下文的任务')
   await modal.getByLabel('任务说明').fill('按说明处理')
   await button('保存').click()
@@ -367,8 +366,8 @@
     'retired fetch flag in task',
   )
   check(
-    advanced.history === '12d' &&
-      advanced.paths.length === 1 &&
+    advanced.history === 'projects' &&
+      advanced.paths.join() === 'D:\\素材' &&
       advanced.notify === 'silent' &&
       advanced.structured &&
       advanced.plan.time === '17:42' &&

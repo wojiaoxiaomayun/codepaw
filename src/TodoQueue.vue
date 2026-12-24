@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import InfoHint from './InfoHint.vue'
 import { computed, ref } from 'vue'
 import { ListOrdered, Pause, Play, ListStart, ShieldAlert } from 'lucide-vue-next'
 import { connected, nameOf, sessionDefaults } from './board'
@@ -83,11 +84,14 @@ function start() {
     </button>
   </div>
   <dialog class="batch-dialog" ref="dialog">
-    <h3>将 {{ batch.length }} 条待办加入队列？</h3>
-    <p>
-      按创建时间从早到晚执行。同一项目依次执行，不同项目最多并行
-      {{ concurrency }} 条。未关联项目的待办已跳过。
-    </p>
+    <div class="hint-title">
+      <h3>将 {{ batch.length }} 条待办加入队列？</h3>
+      <InfoHint
+        label="队列执行顺序"
+        :text="`按创建时间从早到晚执行。同一项目依次执行，不同项目最多并行 ${concurrency} 条。`"
+      />
+    </div>
+    <p v-if="items.some((item) => !item.cwd && !item.done)">未关联项目的待办已跳过。</p>
     <div class="scroll">
       <div
         class="row batch-item"
@@ -119,7 +123,7 @@ function start() {
   padding: 8px 11px;
   border: 1px solid var(--border);
   background: var(--surface);
-  border-radius: 10px;
+  border-radius: var(--radius-item);
   color: var(--muted);
   font-size: 12px;
 }
@@ -147,7 +151,7 @@ function start() {
   font: inherit;
   background: var(--raised);
   color: var(--text);
-  border-radius: 6px;
+  border-radius: var(--radius-small);
   padding: 3px 5px;
   border: 1px solid var(--edge);
   cursor: pointer;
@@ -171,10 +175,10 @@ function start() {
 }
 .batch-dialog .scroll {
   max-height: 38vh;
-  margin-bottom: 18px;
+  margin: 14px 0 18px;
   padding: 5px 12px;
   background: var(--raised);
-  border-radius: 8px;
+  border-radius: var(--radius-option);
 }
 .batch-item {
   font-size: 12px;

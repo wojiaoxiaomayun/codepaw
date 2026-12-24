@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import InfoHint from './InfoHint.vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch, type Component } from 'vue'
 import {
   AtSign,
@@ -45,6 +46,9 @@ import {
   type Thread,
 } from './board'
 import { attach, attachResource, preview, reading, type Draft, type FileSource } from './draft'
+import { usePrediction } from './prediction'
+import PredictionMenu from './PredictionMenu.vue'
+import PromptOptimizer from './PromptOptimizer.vue'
 import { chooseFiles, droppedFiles, pastedFiles } from './localFiles'
 import { longText } from './textPreview'
 import PasteEditor from './PasteEditor.vue'
@@ -67,6 +71,7 @@ const props = defineProps<{
   draft: Draft
   cwd: string
   session?: Session
+  intro?: boolean
   label?: string
   hint?: string
   editing?: boolean
@@ -83,6 +88,10 @@ const dragging = ref(false),
   busy = ref(false),
   problem = ref('')
 const id = useId()
+const { suggestion, dismiss: dismissPrediction, composing } = usePrediction(
+  () => props.editing ? undefined : props.session,
+  root,
+)
 const textInfo = computed(() => longText(outsidePastes(props.draft.text, props.draft.pastes)))
 function focusInput() {
   if (rich.value) rich.value.focus()
@@ -335,9 +344,30 @@ function insert(token: string) {
   const prefix = match.value ? range.left.slice(0, match.value.start - range.start) : range.left
   replace((prefix && !/\s$/.test(prefix) ? ' ' : '') + token, true)
 }
+function insertPrediction(text: string) {
+  close()
+  replace(text)
+  // ChoiceMenu restores focus to its trigger after emitting the selection.
+  nextTick(focusInput)
+}
+function applyOptimization(parts: string[]) {
+  close()
+  if (rich.value) rich.value.replaceParts(parts)
+  else if (area.value && parts.length === 1) {
+    const el = area.value
+    el.setRangeText(parts[0], 0, el.value.length, 'end')
+    props.draft.text = el.value
+  }
+  nextTick(focusInput)
+}
 function option(kind: string) {
   replace('')
-  root.value?.querySelector<HTMLButtonElement>('.choice-trigger.' + kind)?.click()
+  const button = root.value?.querySelector<HTMLButtonElement>('.choice-trigger.' + kind)
+  const panel = button?.closest<HTMLElement>('.session-popover')
+  if (panel && !panel.matches(':popover-open')) {
+    panel.showPopover()
+    requestAnimationFrame(() => button?.click())
+  } else button?.click()
 }
 function commands() {
   const items: Row[] = []
@@ -655,6 +685,24 @@ function keys(e: KeyboardEvent) {
     const n = rows.value.length
     cursor.value = (cursor.value + (e.key === 'ArrowUp' ? -1 : 1) + n) % n
     nextTick(() => menu.value?.querySelector('.pointed')?.scrollIntoView({ block: 'nearest' }))
+  } else if (
+    suggestion.value &&
+    (e.key === 'Tab' || e.key === 'Escape') &&
+    !e.shiftKey &&
+    !e.altKey &&
+    !e.ctrlKey &&
+    !e.metaKey
+  ) {
+    e.preventDefault()
+    e.stopPropagation()
+    const text = suggestion.value
+    dismissPrediction()
+    if (e.key === 'Escape' || props.draft.text) return
+    if (rich.value) rich.value.replace(0, 0, text)
+    else {
+      props.draft.text = text
+      nextTick(() => area.value?.setSelectionRange(text.length, text.length))
+    }
   } else if (e.key === 'Enter' && !e.shiftKey) {
     e.preventDefault()
     if (reading(props.draft) || e.repeat) return
@@ -667,7 +715,10 @@ function keys(e: KeyboardEvent) {
   <div
     ref="root"
     :data-draft-input="id"
-    :class="[session ? 'composer' : 'entry', { receiving: dragging }]"
+    :class="[session ? 'composer' : 'entry', { receiving: dragging, predicting: !!suggestion }]"
+    @compositionstart.capture="composing = true"
+    @compositionend.capture="composing = false"
+    @beforeinput.capture="dismissPrediction"
     @dragover.prevent="dragging = !!$event.dataTransfer?.types.includes('Files')"
     @dragleave="dragging = false"
     @drop.prevent="drop"
@@ -728,7 +779,10 @@ function keys(e: KeyboardEvent) {
             </div>
             <small class="truncate">{{ file.cwd }}</small>
             <code>会话 ID：{{ file.threadId }}</code>
-            <p>只发送标题和 ID。Codex 可在本轮按需读取、搜索原会话的文字。</p>
+            <p class="hint-title">
+              只发送标题和 ID
+              <InfoHint label="引用会话" text="Codex 可在本轮按需读取、搜索原会话的文字。" />
+            </p>
           </div>
         </template>
         <template v-else-if="file.kind === 'path'">
@@ -751,13 +805,17 @@ function keys(e: KeyboardEvent) {
         {{ enlarged ? '收起' : '展开编辑' }}
       </button>
     </div>
+    <div v-if="suggestion" class="prediction" role="status">
+      <span>{{ suggestion }}</span>
+      <kbd aria-label="按 Tab 填入建议">Tab</kbd>
+    </div>
     <PasteEditor
       v-if="draft.pastes || draft.mentions"
       ref="rich"
       :draft="draft"
       :cwd="cwd"
-      :label="label"
-      :placeholder="placeholder"
+      :label="label || (suggestion ? '继续对话' : undefined)"
+      :placeholder="suggestion ? '' : placeholder"
       :enlarged="enlarged"
       @paste="paste"
       @inspect="inspect"
@@ -770,8 +828,8 @@ function keys(e: KeyboardEvent) {
       v-model="draft.text"
       :class="{ enlarged }"
       :rows="session ? 1 : 2"
-      :aria-label="label"
-      :placeholder="placeholder"
+      :aria-label="label || (suggestion ? '继续对话' : undefined)"
+      :placeholder="suggestion ? '' : placeholder"
       :aria-expanded="!!match"
       aria-autocomplete="list"
       :aria-controls="id"
@@ -787,27 +845,51 @@ function keys(e: KeyboardEvent) {
       @keyup.end="inspect"
     ></textarea>
     <div :class="['row', session ? 'tools' : 'entry-tools']">
-      <button
-        class="icon add-file"
-        title="添加文件或图片，也可以拖放或粘贴。文档等文件将引用本地路径"
-        aria-label="添加附件"
-        @click="pick"
-      >
-        <Paperclip />
-      </button>
-      <button
-        class="icon shortcut"
-        title="引用文件或会话  @"
-        aria-label="引用文件或会话"
-        @click="insert('@')"
-      >
-        <AtSign />
-      </button>
-      <button class="icon shortcut" title="快捷命令  /" aria-label="快捷命令" @click="insert('/')">
-        <Slash />
-      </button>
-      <McpPicker v-if="!editing" :draft="draft" :session="session" />
-      <slot />
+      <div class="draft-actions">
+        <slot name="access" />
+        <span v-if="$slots.access" class="access-divider" aria-hidden="true" />
+        <button
+          class="icon add-file"
+          title="添加文件或图片，也可以拖放或粘贴。文档等文件将引用本地路径"
+          aria-label="添加附件"
+          @click="pick"
+        >
+          <Paperclip />
+        </button>
+        <button
+          class="icon shortcut"
+          title="引用文件或会话  @"
+          aria-label="引用文件或会话"
+          @click="insert('@')"
+        >
+          <AtSign />
+        </button>
+        <button class="icon shortcut" title="快捷命令  /" aria-label="快捷命令" @click="insert('/')">
+          <Slash />
+        </button>
+        <McpPicker v-if="!editing" :draft="draft" :session="session" />
+      </div>
+      <div v-if="intro || (session && !editing)" class="row writing-actions">
+        <PromptOptimizer
+          :draft="draft"
+          :session="session"
+          :cwd="cwd"
+          @open="dismissPrediction"
+          @apply="applyOptimization"
+        />
+        <PredictionMenu
+          :key="session?.threadId + '/' + session?.completedTurnId"
+          :session="session"
+          @open="dismissPrediction"
+          @insert="insertPrediction"
+        />
+      </div>
+      <slot name="actions" />
+      <div v-if="$slots.settings" class="row composer-end ml">
+        <slot name="settings" />
+        <slot />
+      </div>
+      <slot v-else />
     </div>
     <div popover="manual" ref="menu" class="suggest" :data-source-root="cwd" @mousedown.prevent>
       <div class="row menu-heading">
@@ -897,6 +979,89 @@ function keys(e: KeyboardEvent) {
   </div>
 </template>
 <style scoped>
+.tools:has(.predict-message),
+.entry-tools:has(.predict-message) {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.access-divider {
+  height: 16px;
+  width: 1px;
+  flex: none;
+  background: var(--edge);
+}
+.composer-end {
+  max-width: 100%;
+  min-width: 0;
+}
+.composer-end :deep(.send) {
+  flex: none;
+}
+.draft-actions,
+.writing-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+@container (max-width: 291px) {
+  .tools:has(.session-access) :deep(.icon:is(.add-file, .mcp-trigger, .session-access)) {
+    width: 22px;
+  }
+  .tools :deep(.session-settings) {
+    padding-inline: 3px;
+  }
+}
+@container (max-width: 430px) {
+  .tools :deep(.optimize-prompt svg),
+  .tools :deep(.predict-message svg) {
+    display: none;
+  }
+  .tools :deep(.optimize-prompt),
+  .tools :deep(.predict-message) {
+    padding-inline: 3px;
+  }
+}
+:deep(.optimize-prompt),
+:deep(.predict-message) {
+  flex: none;
+  font-size: 12px;
+  padding-inline: 6px;
+}
+:deep(.predict-message[aria-expanded='true']) {
+  color: var(--accent);
+  background: var(--selected);
+}
+.composer.predicting {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.predicting > textarea,
+.predicting > .paste-editor,
+.prediction {
+  grid-area: 1 / 1;
+}
+.prediction {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 0 4px;
+  color: var(--muted);
+  font-size: 13.5px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+  user-select: none;
+}
+.prediction kbd {
+  flex: none;
+  margin-top: 1px;
+  padding: 0 5px;
+  border: 1px solid var(--edge);
+  border-radius: var(--radius-chip);
+  background: var(--field);
+  font-size: 11px;
+}
 .receiving {
   border-color: var(--accent);
   background: var(--highlight);
@@ -929,7 +1094,7 @@ function keys(e: KeyboardEvent) {
   max-width: 180px;
   gap: 6px;
   color: var(--normal);
-  border-radius: 9px;
+  border-radius: var(--radius-button);
   padding: 4px 4px 4px 9px;
   border: 1px solid var(--edge);
   font-size: 12px;
@@ -968,7 +1133,7 @@ function keys(e: KeyboardEvent) {
   background: var(--surface);
   color: var(--text);
   padding: 16px;
-  border-radius: 14px;
+  border-radius: var(--radius-popover);
   box-shadow: 0 16px 64px #0003;
   font-size: 14px;
 }
@@ -984,14 +1149,14 @@ function keys(e: KeyboardEvent) {
   background: var(--raised);
   padding: 10px;
   margin-bottom: 10px;
-  border-radius: 9px;
+  border-radius: var(--radius-button);
   font-size: 12px;
   overflow-wrap: anywhere;
 }
 .thumbnail {
   width: 52px;
   height: 100%;
-  border-radius: 6px;
+  border-radius: var(--radius-small);
   overflow: hidden;
 }
 .thumbnail img {
@@ -1034,7 +1199,7 @@ function keys(e: KeyboardEvent) {
   box-shadow:
     0 14px 45px #0003,
     0 3px 10px #0002;
-  border-radius: 14px;
+  border-radius: var(--radius-popover);
   font-size: 13px;
 }
 .suggest:popover-open {
@@ -1061,7 +1226,7 @@ function keys(e: KeyboardEvent) {
 }
 .mention-filters button {
   padding: 4px 9px;
-  border-radius: 6px;
+  border-radius: var(--radius-small);
 }
 .mention-filters button[aria-pressed='true'] {
   background: var(--highlight);
@@ -1090,7 +1255,7 @@ function keys(e: KeyboardEvent) {
   width: 28px;
   height: 28px;
   color: var(--muted);
-  border-radius: 7px;
+  border-radius: var(--radius-trigger);
 }
 .suggest-eye:not(:disabled):hover {
   color: var(--accent);
@@ -1142,7 +1307,7 @@ function keys(e: KeyboardEvent) {
 .skill-source {
   color: var(--accent);
   background: var(--highlight);
-  border-radius: 5px;
+  border-radius: var(--radius-chip);
   padding: 2px 6px;
   font-size: 12px;
   flex: none;

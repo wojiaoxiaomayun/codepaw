@@ -1,0 +1,45 @@
+/* The app and the four style samples use the same scale. Classic preserves
+   the original component sizes, including asymmetric corners and pills. */
+[data-radius] {
+  --radius-scale: 1;
+  --radius-detail: calc(2px * var(--radius-scale));
+  --radius-mark: calc(3px * var(--radius-scale));
+  --radius-inline: calc(4px * var(--radius-scale));
+  --radius-chip: calc(5px * var(--radius-scale));
+  --radius-small: calc(6px * var(--radius-scale));
+  --radius-trigger: calc(7px * var(--radius-scale));
+  --radius-option: calc(8px * var(--radius-scale));
+  --radius-button: calc(9px * var(--radius-scale));
+  --radius-field: var(--radius-button);
+  --radius-item: calc(10px * var(--radius-scale));
+  --radius-project: var(--radius-item);
+  --radius-inset: calc(11px * var(--radius-scale));
+  --radius-menu: calc(12px * var(--radius-scale));
+  --radius-panel: var(--radius-menu);
+  --radius-toolbar: calc(13px * var(--radius-scale));
+  --radius-popover: calc(14px * var(--radius-scale));
+  --radius-preview: calc(15px * var(--radius-scale));
+  --radius-card: calc(16px * var(--radius-scale));
+  --radius-bubble: var(--radius-card);
+  --radius-pane: calc(17px * var(--radius-scale));
+  --radius-editor: calc(18px * var(--radius-scale));
+  --radius-composer: calc(20px * var(--radius-scale));
+  --radius-dialog: calc(21px * var(--radius-scale));
+  --radius-launch: calc(24px * var(--radius-scale));
+  --radius-pill: 99px;
+  --radius-full: 999px;
+  --radius-switch: 12px;
+}
+[data-radius='square'] {
+  --radius-scale: 0;
+  --radius-pill: 0px;
+  --radius-full: 0px;
+}
+[data-radius='compact'] {
+  --radius-scale: 0.5;
+  --radius-pill: var(--radius-button);
+  --radius-full: var(--radius-menu);
+}
+[data-radius='round'] {
+  --radius-scale: 1.4;
+}

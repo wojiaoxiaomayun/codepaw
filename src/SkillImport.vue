@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import InfoHint from './InfoHint.vue'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { call } from 'mygo-runtime'
 import { Archive, ChevronRight, CloudDownload, FolderInput, Search, X } from 'lucide-vue-next'
@@ -142,8 +143,10 @@ async function open(index?: number) {
           </div>
           <div v-if="zip" class="archive">
             <Archive :size="26" class="accent" />
-            <strong>从本地 ZIP 导入</strong>
-            <small>支持包含多个 SKILL.md 的压缩包，解压上限为 128 MB。</small>
+            <div class="hint-title">
+              <strong>从本地 ZIP 导入</strong>
+              <InfoHint label="ZIP 导入" text="支持包含多个 SKILL.md 的压缩包，解压上限为 128 MB。" />
+            </div>
             <button type="button" class="secondary" :disabled="!!busy" @click="prepare()">
               选择 ZIP 文件
             </button>
@@ -167,12 +170,7 @@ async function open(index?: number) {
             </div>
             <small
               >按名称在 skills.sh 搜索，或直接输入
-              <button
-                class="example"
-                type="button"
-                :disabled="!!busy"
-                @click="useExample"
-              >
+              <button class="example" type="button" :disabled="!!busy" @click="useExample">
                 vercel-labs/skills@find-skills
               </button>
             </small>
@@ -215,7 +213,7 @@ async function open(index?: number) {
         </template>
         <p v-if="busy" role="status" class="accent">{{ busy }}</p>
         <p v-if="error" class="lib-error" role="alert">{{ error }}</p>
-        <small>技能只保存到资源库，可用 $ 按需引用。保存前请核对来源、指令和附属文件。</small>
+        <small>保存前请核对来源、指令和附属文件。</small>
       </div>
       <div class="footbar">
         <div class="row">
@@ -271,7 +269,7 @@ async function open(index?: number) {
   gap: 12px;
   padding: 22px;
   border: 1px dashed var(--edge);
-  border-radius: 12px;
+  border-radius: var(--radius-menu);
 }
 .results {
   gap: 8px;

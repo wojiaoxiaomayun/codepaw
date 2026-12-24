@@ -172,7 +172,7 @@ function resetText(t: number) {
 .track {
   display: block;
   height: 5px;
-  border-radius: 9px;
+  border-radius: var(--radius-button);
   overflow: hidden;
   background: var(--edge);
 }
@@ -192,7 +192,7 @@ function resetText(t: number) {
   color: var(--normal);
   background: var(--surface);
   border: 1px solid var(--edge);
-  border-radius: 15px;
+  border-radius: var(--radius-preview);
   box-shadow: 0 12px 40px #0003;
   font-size: 13px;
   font-variant-numeric: tabular-nums;
@@ -220,7 +220,7 @@ function resetText(t: number) {
   background: var(--highlight);
   color: var(--accent);
   padding: 2px 7px;
-  border-radius: 6px;
+  border-radius: var(--radius-small);
   max-width: 148px;
 }
 .info {

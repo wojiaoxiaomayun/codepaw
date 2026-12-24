@@ -6,7 +6,7 @@
   --md-stripe: transparent;
   --md-hover: color-mix(in srgb, var(--accent) 7%, transparent);
   --md-link: var(--accent);
-  --md-radius: 10px;
+  --md-radius: var(--radius-item);
   --md-space: 0.65em;
   --md-code: color-mix(in srgb, var(--accent) 10%, var(--surface));
   --md-padding: 0.64em 1em;
@@ -83,7 +83,7 @@
   color: var(--md-link);
   cursor: pointer;
   overflow-wrap: anywhere;
-  border-radius: 3px;
+  border-radius: var(--radius-mark);
   text-decoration: underline;
   text-underline-offset: 3px;
   text-decoration-color: color-mix(in srgb, currentColor 42%, transparent);
@@ -98,7 +98,7 @@
     Consolas,
     monospace;
   background: var(--md-code);
-  border-radius: 5px;
+  border-radius: var(--radius-chip);
   padding: 0.12em 0.34em;
   box-decoration-break: clone;
 }
@@ -123,7 +123,7 @@
 }
 .markdown .reply-details {
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: var(--radius-menu);
   margin: 12px 0;
   padding: 5px;
   color: var(--normal);
@@ -132,7 +132,7 @@
 }
 .reply-details > summary {
   cursor: pointer;
-  border-radius: 8px;
+  border-radius: var(--radius-option);
   padding: 6px 10px;
   font-size: 14px;
   font-weight: 550;
@@ -213,7 +213,7 @@
   height: 26px;
   background: var(--surface);
   border: 1px solid var(--md-rule);
-  border-radius: 7px;
+  border-radius: var(--radius-trigger);
   opacity: 0;
   pointer-events: none;
   user-select: none;
@@ -255,7 +255,7 @@
   --md-stripe: color-mix(in srgb, var(--normal) 5%, transparent);
   --md-hover: color-mix(in srgb, var(--blue) 10%, transparent);
   --md-link: var(--blue);
-  --md-radius: 6px;
+  --md-radius: var(--radius-small);
   --md-code: color-mix(in srgb, var(--muted) 16%, transparent);
   --md-padding: 0.46em 0.94em;
   line-height: 1.62;
@@ -284,7 +284,7 @@
   --md-hover: color-mix(in srgb, var(--normal) 5%, transparent);
   --md-link: var(--normal);
   --md-code: color-mix(in srgb, var(--muted) 12%, transparent);
-  --md-radius: 5px;
+  --md-radius: var(--radius-chip);
   --md-padding: 0.8em 0.82em;
   line-height: 1.8;
 }
@@ -303,7 +303,7 @@
 }
 [data-markdown-theme='notion'] .markdown :not(pre) > code {
   color: color-mix(in srgb, var(--red) 86%, var(--text));
-  border-radius: 3px;
+  border-radius: var(--radius-mark);
 }
 [data-markdown-theme='notion'] .markdown pre {
   background: var(--md-code);

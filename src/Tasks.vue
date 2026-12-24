@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import InfoHint from './InfoHint.vue'
 import { computed, ref, watch, nextTick, onMounted } from 'vue'
 import {
   ArrowLeft,
@@ -295,10 +296,11 @@ function ask(t: Task) {
       </div>
       <div class="storage" v-if="showRoot">
         <div class="row">
-          <span>任务根目录</span><code class="truncate lib-grow" :title="folder">{{ folder }}</code
+          <span>任务根目录</span>
+          <InfoHint label="任务根目录" text="仅影响以后自动创建的任务目录，已有文件保留原位置。" />
+          <code class="truncate lib-grow" :title="folder">{{ folder }}</code
           ><button class="secondary" @click="configureRoot">更改目录</button>
         </div>
-        <small>仅影响以后自动创建的任务目录，已有文件保留原位置。</small>
       </div>
       <div class="row schedule-filters">
         <span class="lib-muted">计划</span
@@ -374,7 +376,7 @@ function ask(t: Task) {
           <CalendarClock :size="44" />
           <h3>{{ taskList.length ? '没有匹配的任务' : '创建可重复执行的任务' }}</h3>
           <p v-if="!taskList.length">
-            保存要重复执行的工作，随时运行或设置计划。每次执行都有独立的记录和产出目录。
+            可手动运行或设置计划，每次执行单独保存结果。
           </p>
           <button v-if="taskList.length" class="secondary" @click="clearFilters">清除筛选</button>
           <button v-else class="secondary" @click="edit = { duplicate: false }">
@@ -710,7 +712,7 @@ function ask(t: Task) {
   background: var(--surface);
   border: 1px solid var(--border);
   padding: 16px;
-  border-radius: 12px;
+  border-radius: var(--radius-menu);
   font-size: 13px;
 }
 .schedule-filters .plain {
@@ -726,7 +728,7 @@ function ask(t: Task) {
 .file-group {
   padding: 18px 19px;
   border: 1px solid var(--edge);
-  border-radius: 16px;
+  border-radius: var(--radius-card);
   background: var(--surface);
   min-width: 0;
 }
@@ -770,7 +772,7 @@ function ask(t: Task) {
 .stamp {
   width: 40px;
   height: 40px;
-  border-radius: 12px;
+  border-radius: var(--radius-menu);
   background: var(--highlight);
   color: var(--accent);
   display: grid;
@@ -888,7 +890,7 @@ function ask(t: Task) {
 }
 .history-table {
   border: 1px solid var(--edge);
-  border-radius: 15px;
+  border-radius: var(--radius-preview);
   background: var(--surface);
 }
 .history-table table {
@@ -943,7 +945,7 @@ function ask(t: Task) {
 }
 .level {
   font-size: 13px;
-  border-radius: 6px;
+  border-radius: var(--radius-small);
   padding: 2px 6px;
   background: color-mix(in srgb, currentColor 10%, transparent);
 }

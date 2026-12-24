@@ -30,20 +30,23 @@ type envelope struct {
 
 // One reader owns stdout. Server requests have a separate ID space from client calls.
 type client struct {
-	cmd         *exec.Cmd
-	stdin       io.WriteCloser
-	writes      sync.Mutex
-	mu          sync.Mutex
-	seq         int
-	calls       map[string]chan envelope
-	questions   map[string]string
-	active      map[string]bool
-	refs        referenceService
-	mcpProfiles map[string]string
-	mcpClosing  map[string]chan struct{}
-	done        chan struct{}
-	stopping    atomic.Bool
-	emit        func(string)
+	cmd          *exec.Cmd
+	stdin        io.WriteCloser
+	writes       sync.Mutex
+	mu           sync.Mutex
+	seq          int
+	calls        map[string]chan envelope
+	questions    map[string]string
+	active       map[string]bool
+	refs         referenceService
+	mcpProfiles  map[string]string
+	mcpClosing   map[string]chan struct{}
+	toolSampleMu sync.Mutex
+	toolSource   sampleSource
+	toolInit     *toolSampleInit // guarded by mu, also accessed by the event reader
+	done         chan struct{}
+	stopping     atomic.Bool
+	emit         func(string)
 }
 
 func findCodex() (string, error) {
@@ -131,6 +134,9 @@ func (c *client) write(msg object) error {
 }
 
 func (c *client) call(ctx context.Context, method string, params any) (json.RawMessage, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	ch := make(chan envelope, 1)
 	c.mu.Lock()
 	c.seq++
@@ -151,6 +157,15 @@ func (c *client) call(ctx context.Context, method string, params any) (json.RawM
 	case <-c.done:
 		return nil, errors.New("Codex 服务已断开")
 	case <-ctx.Done():
+		if method == "thread/sample" {
+			// Cancel this RPC only. turn/interrupt would stop the user's next turn.
+			c.mu.Lock()
+			c.seq++
+			cancelID := c.seq
+			c.mu.Unlock()
+			_ = c.write(object{"id": cancelID, "method": "thread/sample/cancel", "params": object{"requestId": id}})
+			return nil, ctx.Err()
+		}
 		return nil, fmt.Errorf("%s 等待超时，请检查 Codex 连接", method)
 	}
 }
@@ -216,6 +231,7 @@ func (c *client) read(stdout io.Reader) {
 			var p struct {
 				ThreadID  string
 				RequestID json.RawMessage
+				Turn      struct{ ID, Status string }
 			}
 			_ = json.Unmarshal(msg.Params, &p)
 			c.mu.Lock()
@@ -225,6 +241,14 @@ func (c *client) read(stdout io.Reader) {
 			case "turn/completed":
 				delete(c.active, p.ThreadID)
 				c.clearReferences(p.ThreadID)
+				if init := c.toolInit; init != nil && init.thread == p.ThreadID {
+					if p.Turn.Status == "completed" {
+						init.done <- p.Turn.ID
+					} else {
+						init.done <- ""
+					}
+					c.toolInit = nil
+				}
 			case "serverRequest/resolved":
 				delete(c.questions, string(p.RequestID))
 			}

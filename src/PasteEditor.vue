@@ -115,7 +115,26 @@ function replace(start: number, end: number, text: string, kind?: 'paste' | 'fil
   if (kind) view.dispatch(closeHistory(view.state.tr))
   view.focus()
 }
-defineExpose({ focus: () => view.focus(), focused: () => view.hasFocus(), selection, replace, filePosition })
+// Keep atomic paste and file nodes intact. One transaction makes the entire
+// confirmed rewrite undoable in a single step.
+function replaceParts(parts: string[]) {
+  const { doc } = view.state
+  const spans: { from: number; to: number }[] = []
+  let from = 0
+  doc.forEach((node, pos) => {
+    if (node.isText) return
+    spans.push({ from, to: pos })
+    from = pos + node.nodeSize
+  })
+  spans.push({ from, to: doc.content.size })
+  if (spans.length !== parts.length) return
+  const tr = closeHistory(view.state.tr)
+  for (let i = spans.length - 1; i >= 0; i--) {
+    tr.insertText(parts[i], spans[i].from, spans[i].to)
+  }
+  view.dispatch(tr.setSelection(TextSelection.atEnd(tr.doc)).scrollIntoView())
+}
+defineExpose({ focus: () => view.focus(), focused: () => view.hasFocus(), selection, replace, replaceParts, filePosition })
 
 function chip(node: DocNode, _view: EditorView, getPos: () => number | undefined) {
   const dom = document.createElement('span')
@@ -339,7 +358,7 @@ onBeforeUnmount(() => view.destroy())
   background: var(--highlight);
   color: var(--normal);
   border: 1px solid color-mix(in srgb, var(--accent) 30%, var(--edge));
-  border-radius: 7px;
+  border-radius: var(--radius-trigger);
   margin: 2px 3px;
   white-space: nowrap;
 }
@@ -376,7 +395,7 @@ onBeforeUnmount(() => view.destroy())
   height: min(52vh, 510px);
   max-height: 52vh;
   padding: 12px;
-  border-radius: 9px;
+  border-radius: var(--radius-field);
   background: var(--code);
   border: 1px solid var(--edge);
 }

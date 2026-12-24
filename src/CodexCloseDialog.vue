@@ -75,7 +75,7 @@ strong {
   margin: 14px 0;
   padding: 11px 14px;
   gap: 12px;
-  border-radius: 12px;
+  border-radius: var(--radius-menu);
   background: var(--raised);
 }
 .running svg {

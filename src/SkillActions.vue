@@ -103,6 +103,6 @@ async function publish(mode: string) {
   margin-top: 12px;
   background: var(--surface);
   border: 1px solid var(--edge);
-  border-radius: 12px;
+  border-radius: var(--radius-menu);
 }
 </style>

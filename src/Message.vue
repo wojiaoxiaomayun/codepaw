@@ -304,7 +304,7 @@ function markdownAction(event: MouseEvent | KeyboardEvent) {
   padding-block: 3px;
   max-height: min(44vh, 410px);
   border: 1px solid var(--edge);
-  border-radius: 11px;
+  border-radius: var(--radius-inset);
   background: var(--surface);
 }
 </style>

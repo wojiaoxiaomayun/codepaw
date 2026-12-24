@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import InfoHint from './InfoHint.vue'
 import { computed, ref } from 'vue'
 import { call } from 'mygo-runtime'
 import { File, FolderOpen, Plus, RefreshCw, Undo2, X } from 'lucide-vue-next'
@@ -51,6 +52,12 @@ async function add() {
   <section v-if="item.skill" class="skill-files">
     <div class="inline file-tools">
       <strong>附属文件</strong>
+      <InfoHint
+        label="附属文件"
+        :text="
+          editable ? '文件保留在技能目录中，使用时按需读取。' : '可在目录中编辑文件，修改后请重新载入并保存。'
+        "
+      />
       <span class="lib-muted">{{ files.filter((f) => !removed(f)).length }} 个</span>
       <template v-if="editable">
         <div class="ml">
@@ -89,10 +96,7 @@ async function add() {
         </button>
       </div>
     </div>
-    <span class="lib-muted" v-if="!editable">可在目录中编辑文件，修改后请重新载入并保存。</span>
-    <span class="lib-muted" v-else-if="files.length"
-      >附属文件会保留在技能目录中，使用时按需读取。请核对脚本及配置来源。</span
-    >
+    <span class="lib-muted" v-if="editable && files.length">请核对脚本及配置来源。</span>
   </section>
 </template>
 <style scoped>
@@ -127,7 +131,7 @@ async function add() {
   flex-direction: column;
   gap: 5px;
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: var(--radius-item);
   padding: 8px 12px;
   background: var(--side);
 }

@@ -73,6 +73,14 @@ func gitDraftInput(ctx context.Context, s gitStatus) (string, int, error) {
 }
 
 func (b *Board) GitMessage(ctx context.Context, cwd, version, model string) (gitDraft, error) {
+	return b.gitMessage(ctx, cwd, version, model, "", false)
+}
+
+func (b *Board) GitSampleMessage(ctx context.Context, cwd, version, model, effort string) (gitDraft, error) {
+	return b.gitMessage(ctx, cwd, version, model, effort, true)
+}
+
+func (b *Board) gitMessage(ctx context.Context, cwd, version, model, effort string, sample bool) (gitDraft, error) {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
 	s, err := b.gitStatus(ctx, cwd)
@@ -85,6 +93,17 @@ func (b *Board) GitMessage(ctx context.Context, cwd, version, model string) (git
 	prompt, omitted, err := gitDraftInput(ctx, s)
 	if err != nil {
 		return gitDraft{}, err
+	}
+	if sample {
+		c := b.current()
+		if c == nil {
+			return gitDraft{}, errors.New("请先连接 Codex")
+		}
+		text, err := c.sampleGitMessage(ctx, prompt, model, effort)
+		if err != nil {
+			return gitDraft{}, err
+		}
+		return gitDraft{Message: text, Omitted: omitted}, nil
 	}
 	return b.generateCommitMessage(ctx, prompt, omitted, model)
 }

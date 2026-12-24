@@ -250,7 +250,7 @@ async function confirmRemove() {
   removalError.value = ''
   try {
     const labels = Array.from(projectList.value?.querySelectorAll<HTMLButtonElement>('.project-label') ?? [])
-    const index = labels.findIndex((button) => button.title === target.value)
+    const index = labels.findIndex((button) => button.dataset.project === target.value)
     const changed = await removeProject(target.value)
     removal.value?.close()
     toast(changed ? '已删除项目。若 Codex 仍显示，请完全退出后重新打开。' : '已从项目列表删除')
@@ -377,6 +377,7 @@ defineExpose({ reveal, edit, openSessionMenu })
           >
             <button
               class="project-label"
+              :data-project="p"
               :title="p"
               :aria-pressed="same(p, projectFilter)"
               @click="selectProject(p)"
@@ -540,7 +541,7 @@ defineExpose({ reveal, edit, openSessionMenu })
 }
 #remove-project-path {
   padding: 8px 12px;
-  border-radius: 9px;
+  border-radius: var(--radius-button);
   background: var(--raised);
   user-select: text;
 }
@@ -558,7 +559,7 @@ defineExpose({ reveal, edit, openSessionMenu })
   padding: 0 8px;
   border: 1px solid var(--border);
   background: var(--bg);
-  border-radius: 11px;
+  border-radius: var(--radius-inset);
   color: var(--muted);
 }
 .project-search:focus-within {
@@ -589,12 +590,12 @@ defineExpose({ reveal, edit, openSessionMenu })
   margin-top: 7px;
 }
 .bucket {
-  border-radius: 9px;
+  border-radius: var(--radius-button);
 }
 .bucket-head {
   gap: var(--item-gap);
   min-height: 34px;
-  border-radius: 7px;
+  border-radius: var(--radius-trigger);
   padding: 0 3px;
   color: var(--normal);
 }

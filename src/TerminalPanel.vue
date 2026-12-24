@@ -353,7 +353,7 @@ small {
   gap: var(--item-gap);
   height: 100%;
   padding-right: 6px;
-  border-radius: 7px 7px 0 0;
+  border-radius: var(--radius-trigger) var(--radius-trigger) 0 0;
   color: var(--muted);
   border-bottom: 2px solid transparent;
 }
@@ -383,7 +383,7 @@ small {
   width: 21px;
   height: 21px;
   color: var(--dim);
-  border-radius: 6px;
+  border-radius: var(--radius-small);
 }
 .tab-close:not(:disabled):hover {
   background: var(--edge);

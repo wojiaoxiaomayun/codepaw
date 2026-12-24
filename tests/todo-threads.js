@@ -174,7 +174,7 @@ async (page) => {
   check((await page.locator('.task-link:visible').count()) === 1, 'missing or duplicate preview')
   check((await composer.inputValue()) === '保留的原会话草稿', 'draft overwritten')
   check(
-    (await page.locator('.composer .choice-trigger.access').innerText()).includes('只读'),
+    (await page.locator('.composer .choice-trigger.access').getAttribute('title')).includes('只读'),
     'permission overwritten',
   )
   await nav.click()

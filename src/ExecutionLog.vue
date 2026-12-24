@@ -79,7 +79,7 @@ const total = computed(() => {
 .execution {
   margin: 4px 0 10px;
   border: 1px solid var(--border);
-  border-radius: 9px;
+  border-radius: var(--radius-button);
   color: var(--muted);
   font-size: 12px;
 }

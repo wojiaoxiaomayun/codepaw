@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import InfoHint from './InfoHint.vue'
 import { onBeforeUnmount, ref, watch } from 'vue'
 import { callWith } from 'mygo-runtime'
 import { Activity, CheckCircle2, CircleAlert, LoaderCircle } from 'lucide-vue-next'
@@ -58,7 +59,16 @@ async function test() {
 <template>
   <div class="proxy">
     <div class="row mode">
-      代理模式
+      <span class="hint-title">
+        代理模式
+        <InfoHint
+          label="代理模式"
+          :text="
+            modes.find((m) => m.value === mode)?.hint +
+            '保存后用于 Codex 和应用更新。测试连接会使用当前填写的配置。'
+          "
+        />
+      </span>
       <div class="segments ml" role="group" aria-label="代理模式">
         <button
           v-for="option in modes"
@@ -71,7 +81,6 @@ async function test() {
         </button>
       </div>
     </div>
-    <p class="hint">{{ modes.find((m) => m.value === mode)?.hint }}</p>
     <input
       v-if="mode === 'manual'"
       ref="input"
@@ -125,7 +134,7 @@ async function test() {
 .address {
   width: 100%;
   padding: 8px 10px;
-  border-radius: 8px;
+  border-radius: var(--radius-option);
   background: var(--raised);
   border: 1px solid var(--edge);
   font-size: 13px;

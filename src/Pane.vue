@@ -57,7 +57,8 @@ import { hasDraft, reading } from './draft'
 const composer = ref<InstanceType<typeof DraftInput>>()
 const project = ref<InstanceType<typeof ProjectPicker>>()
 const emit = defineEmits<{ new: []; temporary: []; actions: [event: MouseEvent]; project: [path: string] }>()
-import SessionOptions from './SessionOptions.vue'
+import ComposerOptions from './ComposerOptions.vue'
+import AccessMenu from './AccessMenu.vue'
 import Approval from './Approval.vue'
 const props = defineProps<{ s: Session; solo: boolean; canZoom: boolean; compact: boolean }>()
 const stream = ref<InstanceType<typeof MessageStream>>(),
@@ -172,7 +173,9 @@ function drop(event: DragEvent) {
             <GitCommitHorizontal :size="15" />
             <span v-if="pendingGit.total" class="git-count">{{ pendingGit.total }}</span>
           </button>
-          <span v-if="pendingGit.svn" class="git-branch truncate" :title="pendingGit.title">{{ pendingGit.branch }}</span>
+          <span v-if="pendingGit.svn" class="git-branch truncate" :title="pendingGit.title">{{
+            pendingGit.branch
+          }}</span>
           <GitBranchPicker v-else :cwd="s.cwd" :header-branch="pendingGit.branch" />
         </div>
         <span class="row status" :class="state(s)"><i class="dot" />{{ stateLabel(s) }}</span>
@@ -265,43 +268,48 @@ function drop(event: DragEvent) {
         <span class="composer-glow" aria-hidden="true"><i /></span>
         <MessageQueue v-if="s.queue.length" :s="s" @edit="composer?.focus()" />
       </template>
-      <SessionOptions
-        v-model:model="s.model"
-        v-model:effort="s.effort"
-        v-model:access="s.access"
-        :disabled="s.active"
-        :history="!!s.threadId"
-      />
-      <span class="ml" />
-      <button
-        v-if="changes"
-        class="plain changes"
-        title="查看本轮变更"
-        aria-haspopup="dialog"
-        @click="stream?.reviewCurrent()"
-      >
-        <FileDiff :size="14" /><span class="plus">+{{ changes.additions }}</span>
-        <span class="minus">-{{ changes.deletions }}</span>
-      </button>
-      <div v-if="s.active" class="row follow-actions" :class="{ empty: !hasDraft(s.draft) }">
+      <template #access>
+        <AccessMenu v-model="s.access" toolbar :disabled="s.active" />
+      </template>
+      <template #settings>
+        <ComposerOptions
+          v-model:model="s.model"
+          v-model:effort="s.effort"
+          :disabled="s.active"
+          :history="!!s.threadId"
+        />
+      </template>
+      <template #actions>
         <button
-          class="plain steer"
-          :disabled="!ready || !!blocked"
-          :title="blocked || '立即引导当前任务  Ctrl+Enter'"
-          @click="guide"
+          v-if="changes"
+          class="plain changes"
+          title="查看本轮变更"
+          aria-haspopup="dialog"
+          @click="stream?.reviewCurrent()"
         >
-          <LoaderCircle v-if="s.sending === 'steer'" :size="14" class="spin" />
-          <CornerUpLeft v-else :size="14" />立即引导
+          <FileDiff :size="14" /><span class="plus">+{{ changes.additions }}</span>
+          <span class="minus">-{{ changes.deletions }}</span>
         </button>
-        <button
-          class="plain lit enqueue"
-          :disabled="!ready"
-          title="本轮完成后按顺序发送  Enter"
-          @click="submit"
-        >
-          <ListPlus :size="15" />排队发送
-        </button>
-      </div>
+        <div v-if="s.active" class="row follow-actions" :class="{ empty: !hasDraft(s.draft) }">
+          <button
+            class="plain steer"
+            :disabled="!ready || !!blocked"
+            :title="blocked || '立即引导当前任务  Ctrl+Enter'"
+            @click="guide"
+          >
+            <LoaderCircle v-if="s.sending === 'steer'" :size="14" class="spin" />
+            <CornerUpLeft v-else :size="14" />立即引导
+          </button>
+          <button
+            class="plain lit enqueue"
+            :disabled="!ready"
+            title="本轮完成后按顺序发送  Enter"
+            @click="submit"
+          >
+            <ListPlus :size="15" />排队发送
+          </button>
+        </div>
+      </template>
       <button v-if="s.active" class="send stop" :disabled="!s.turnId" @click="interrupt(s)" title="停止执行">
         <Square :size="11" fill="currentColor" />
       </button>

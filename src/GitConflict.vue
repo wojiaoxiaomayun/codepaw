@@ -305,7 +305,7 @@ strong {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   border: 1px solid var(--edge);
   overflow: hidden;
-  border-radius: 8px;
+  border-radius: var(--radius-option);
 }
 .ours {
   --tone: var(--blue);
@@ -343,7 +343,7 @@ pre {
 textarea {
   flex: 1;
   min-height: 145px;
-  border-radius: 8px;
+  border-radius: var(--radius-option);
   border: 1px solid var(--edge);
   background: var(--code);
   color: var(--text);

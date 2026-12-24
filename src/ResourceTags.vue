@@ -82,7 +82,7 @@ function paste(e: ClipboardEvent) {
   max-width: 100%;
   min-width: 0;
   padding: 4px 10px;
-  border-radius: 8px;
+  border-radius: var(--radius-option);
   background: var(--selected);
   color: var(--accent);
   font-size: 14px;
@@ -92,7 +92,7 @@ function paste(e: ClipboardEvent) {
   color: inherit;
   width: 20px;
   height: 20px;
-  border-radius: 6px;
+  border-radius: var(--radius-small);
 }
 .tag-pill button:hover {
   background: color-mix(in srgb, currentColor 16%, transparent);
@@ -105,7 +105,7 @@ function paste(e: ClipboardEvent) {
 .compact .tag-pill {
   font-size: 13px;
   padding: 2px 8px;
-  border-radius: 6px;
+  border-radius: var(--radius-small);
   background: color-mix(in srgb, var(--accent) 12%, transparent);
 }
 .more {
@@ -114,7 +114,7 @@ function paste(e: ClipboardEvent) {
 }
 .editable {
   padding: 7px 10px;
-  border-radius: 9px;
+  border-radius: var(--radius-button);
   background: var(--side);
   border: 1px solid var(--edge);
   cursor: text;

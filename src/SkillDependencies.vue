@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import InfoHint from './InfoHint.vue'
 import { ref } from 'vue'
 import { Cable, ChevronDown, X } from 'lucide-vue-next'
 import { byId, type Resource } from './resources'
@@ -25,11 +26,14 @@ function choose(id: string, tools: string[]) {
   <div class="lib-label dependencies">
     <div class="row">
       <span>依赖的 MCP 服务</span>
+      <InfoHint
+        label="依赖的 MCP 服务"
+        text="发送此技能时自动启用服务，后续可在输入框的 MCP 菜单关闭。默认使用服务允许的工具，测试连接后可选定具体工具。"
+      />
       <div class="ml">
         <McpAdd :ids="item.refs" @add="add" />
       </div>
     </div>
-    <p class="lib-muted">发送此技能时自动为会话启用，后续可在输入框的 MCP 菜单中关闭。</p>
     <div class="dep" v-for="id of item.refs" :key="id">
       <div class="row">
         <button
@@ -52,7 +56,7 @@ function choose(id: string, tools: string[]) {
           :value="item.mcpTools?.[id]"
           @change="choose(id, $event)"
         />
-        <p v-else class="lib-muted">默认使用服务允许的工具。先在服务详情测试连接，即可选择具体工具。</p>
+        <p v-else class="lib-muted">先在服务详情测试连接，才能选择工具。</p>
       </template>
     </div>
   </div>
@@ -67,7 +71,7 @@ function choose(id: string, tools: string[]) {
 }
 .dep {
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: var(--radius-menu);
   padding: 8px;
   display: grid;
   gap: 8px;

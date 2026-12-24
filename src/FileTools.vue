@@ -87,7 +87,7 @@ defineExpose({ keys })
   color: var(--muted);
   padding: 3px 5px 3px 10px;
   gap: 5px;
-  border-radius: 9px;
+  border-radius: var(--radius-button);
   font-size: 13px;
   min-width: 0;
 }

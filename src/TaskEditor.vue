@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import InfoHint from './InfoHint.vue'
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { call } from 'mygo-runtime'
 import {
@@ -360,14 +361,14 @@ async function save(start = false) {
                 <header>
                   <div class="row">
                     <h3>会话记录授权</h3>
+                    <InfoHint
+                      label="会话记录授权"
+                      text="Codex 按需查阅授权项目的会话，排除本任务生成的会话。默认不限时间，需要限定日期时请写在任务说明里。"
+                    />
                     <button type="button" class="plain ml" @click="toggleHistory(false)">
                       收起<ChevronRight :size="15" />
                     </button>
                   </div>
-                  <small
-                    >Codex
-                    按需查阅授权项目的会话，排除本任务生成的会话。默认不限时间，需要限定日期时请写在任务说明里。</small
-                  >
                 </header>
                 <div class="lib-label">
                   授权范围
@@ -499,7 +500,10 @@ async function save(start = false) {
             <div class="lib-form setting-fields">
               <div class="pair">
                 <div class="lib-label">
-                  会话策略
+                  <span class="hint-title">
+                    会话策略
+                    <InfoHint label="会话策略" text="选择已有工作目录后，也可以指定该目录中的会话。" />
+                  </span>
                   <ChoiceMenu
                     kind="field"
                     label="会话策略"
@@ -530,13 +534,15 @@ async function save(start = false) {
                   @change="form.target = $event"
                 />
               </div>
-              <small v-if="!form.workspace">选择已有目录后，也可以指定该目录中的会话。</small>
-              <label class="inline">
-                <input type="checkbox" v-model="form.structured" @change="toggleStructured" />附加结构化结果
-              </label>
-              <small v-if="form.structured"
-                >额外生成 result.json，方便跨次对比。可在任务说明中指定要保留的字段。</small
-              >
+              <div class="hint-title">
+                <label class="inline">
+                  <input type="checkbox" v-model="form.structured" @change="toggleStructured" />附加结构化结果
+                </label>
+                <InfoHint
+                  label="附加结构化结果"
+                  text="额外生成 result.json，方便跨次对比。可在任务说明中指定要保留的字段。"
+                />
+              </div>
             </div>
           </details>
         </div>
@@ -568,7 +574,7 @@ async function save(start = false) {
   padding: 16px;
   background: var(--surface);
   border: 1px solid var(--edge);
-  border-radius: 12px;
+  border-radius: var(--radius-menu);
 }
 .app-scope > div:first-child {
   flex: 1 1 260px;
@@ -583,7 +589,7 @@ async function save(start = false) {
   padding: 12px 16px 16px;
   gap: 14px;
   border-top: 1px solid var(--border);
-  border-radius: 0 0 12px 12px;
+  border-radius: 0 0 var(--radius-menu) var(--radius-menu);
   background: var(--surface);
 }
 .history-panel h3 {
@@ -646,7 +652,7 @@ async function save(start = false) {
   margin-left: auto;
   padding: 3px;
   border: 0;
-  border-radius: 12px;
+  border-radius: var(--radius-switch);
   background: var(--dim);
 }
 .settings-list .timer input[role='switch']::before {

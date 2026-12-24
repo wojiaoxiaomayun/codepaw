@@ -53,7 +53,7 @@ const problem = computed(() => {
 .painting {
   position: relative;
   overflow: hidden;
-  border-radius: 16px;
+  border-radius: var(--radius-card);
   background: var(--side);
   border: 1px solid var(--edge);
 }
@@ -76,7 +76,7 @@ const problem = computed(() => {
   place-items: center;
   width: 32px;
   height: 32px;
-  border-radius: 10px;
+  border-radius: var(--radius-item);
   background: #08091699;
   color: white;
   opacity: 0;
@@ -91,7 +91,7 @@ const problem = computed(() => {
 .unavailable {
   padding: 12px 14px;
   border: 1px solid var(--edge);
-  border-radius: 12px;
+  border-radius: var(--radius-menu);
   color: var(--muted);
 }
 .painting {
@@ -123,7 +123,7 @@ const problem = computed(() => {
 }
 .painting span {
   padding: 9px 15px;
-  border-radius: 99px;
+  border-radius: var(--radius-pill);
   background: color-mix(in srgb, var(--surface) 85%, transparent);
   font-weight: 550;
   color: var(--text);

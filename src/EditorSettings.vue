@@ -48,7 +48,7 @@ function remove(editor: ProjectEditor) {
   <p v-if="error || editorLoadError" role="alert" class="red">{{ error || editorLoadError }}</p>
   <div v-if="!editors.length" class="empty">
     <CodeXml :size="25" />
-    添加后，可直接用 VS Code 等编辑器打开项目目录。
+    暂未添加编辑器
   </div>
   <div v-for="editor in editors" :key="editor.path" class="row editor-item">
     <EditorIcon :icon="editor.icon" :size="20" />
@@ -83,7 +83,7 @@ function remove(editor: ProjectEditor) {
   display: grid;
   justify-items: center;
   gap: 9px;
-  border-radius: 10px;
+  border-radius: var(--radius-item);
   padding: 28px 12px;
   text-align: center;
   background: var(--side);
@@ -104,7 +104,7 @@ function remove(editor: ProjectEditor) {
 }
 .editor-info input {
   border: 1px solid transparent;
-  border-radius: 5px;
+  border-radius: var(--radius-chip);
   padding: 1px 6px;
   margin-left: -7px;
   width: 100%;

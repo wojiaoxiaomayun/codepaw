@@ -369,7 +369,7 @@ button.source-link {
   white-space: normal;
   text-align: left;
   color: var(--accent);
-  border-radius: 4px;
+  border-radius: var(--radius-inline);
   overflow-wrap: anywhere;
 }
 button.source-link::before {
@@ -434,12 +434,12 @@ button.source-link:not(:disabled):hover {
   box-shadow:
     0 14px 46px #08061538,
     0 3px 10px #08061514;
-  border-radius: 14px;
+  border-radius: var(--radius-popover);
 }
 .source-full {
   width: min(1080px, 94vw);
   height: min(88vh, 1020px);
-  border-radius: 17px;
+  border-radius: var(--radius-pane);
 }
 .source-panel[open],
 .source-panel:popover-open {
@@ -458,7 +458,7 @@ header {
   height: 34px;
   color: var(--accent);
   background: var(--highlight);
-  border-radius: 10px;
+  border-radius: var(--radius-item);
   flex: none;
 }
 .identity {

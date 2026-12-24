@@ -179,7 +179,7 @@ function escapeSearch(e: KeyboardEvent) {
   padding: 9px 10px;
   margin-left: 3px;
   cursor: pointer;
-  border-radius: 8px;
+  border-radius: var(--radius-option);
 }
 .group-heading label:hover {
   background: var(--hover);
@@ -222,7 +222,7 @@ function escapeSearch(e: KeyboardEvent) {
   gap: 12px;
   padding: 10px 12px;
   border: 1px solid transparent;
-  border-radius: 10px;
+  border-radius: var(--radius-item);
   cursor: pointer;
   background: var(--raised);
 }

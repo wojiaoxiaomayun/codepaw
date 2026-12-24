@@ -207,7 +207,7 @@ async function change(remove = false) {
   border: 1px solid var(--border);
   background: var(--surface);
   padding: 13px 12px 9px;
-  border-radius: 16px;
+  border-radius: var(--radius-card);
   min-width: 0;
   transition: border-color 160ms;
 }
@@ -327,12 +327,12 @@ async function change(remove = false) {
   gap: 0;
 }
 .split .run {
-  border-radius: 99px 0 0 99px;
+  border-radius: var(--radius-pill) 0 0 var(--radius-pill);
   padding-right: 7px;
 }
 .run-actions :deep(.choice-trigger.thread) {
   padding: 0 5px;
-  border-radius: 0 99px 99px 0;
+  border-radius: 0 var(--radius-pill) var(--radius-pill) 0;
   align-self: stretch;
   background: var(--highlight);
   color: var(--accent);
@@ -346,7 +346,7 @@ async function change(remove = false) {
   background: color-mix(in srgb, var(--accent) 22%, transparent);
 }
 .run {
-  border-radius: 99px;
+  border-radius: var(--radius-pill);
   padding: 5px 9px;
   color: var(--accent);
   background: var(--highlight);

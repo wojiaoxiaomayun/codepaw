@@ -254,7 +254,7 @@ defineExpose({ activate, context, ask })
   color: var(--text);
   font: inherit;
   padding: 10px;
-  border-radius: 8px;
+  border-radius: var(--radius-option);
   max-height: 17vh;
 }
 .modal ul {

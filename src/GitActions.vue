@@ -336,10 +336,10 @@ defineExpose({ activate, checkRemote })
   gap: 6px;
 }
 .commit:not(:last-child) {
-  border-radius: 7px 0 0 7px;
+  border-radius: var(--radius-trigger) 0 0 var(--radius-trigger);
 }
 .more-actions {
-  border-radius: 0 7px 7px 0;
+  border-radius: 0 var(--radius-trigger) var(--radius-trigger) 0;
   flex: none;
   width: 32px;
 }
@@ -361,7 +361,7 @@ defineExpose({ activate, checkRemote })
   background: var(--surface);
   color: var(--normal);
   border: 1px solid var(--edge);
-  border-radius: 11px;
+  border-radius: var(--radius-inset);
   box-shadow: 0 10px 26px #0003;
   font-size: 13px;
 }
@@ -404,7 +404,7 @@ defineExpose({ activate, checkRemote })
   margin: 14px 0;
   padding: 10px;
   background: var(--raised);
-  border-radius: 8px;
+  border-radius: var(--radius-option);
   white-space: pre-wrap;
   max-height: 20vh;
 }

@@ -138,13 +138,13 @@ func (b *Board) Connect(mode, address string) error {
 	if err != nil {
 		return err
 	}
-	c, err := launchTracked(cmd, &b.ports, func(line string) {
+	c, err := launchServer(cmd, &b.ports, func(line string) {
 		line = b.undo.observe(line)
 		if strings.Contains(line, `"localImage"`) || strings.Contains(line, `"imageGeneration"`) {
 			line = string(b.images.link([]byte(line)))
 		}
 		_ = updates.Broadcast(line)
-	})
+	}, true) // thread/sample and its cancellation require the experimental API.
 	if err != nil {
 		return fmt.Errorf("无法启动 Codex: %w", err)
 	}

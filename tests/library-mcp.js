@@ -205,7 +205,7 @@
   await option('远程服务').click()
   await modal.getByLabel('服务地址').fill('https://example.com/private')
   await modal.getByLabel('Bearer 令牌环境变量').fill('MY_TOKEN')
-  await button(/启用方式/, modal).click()
+  await button(/启用方式 ·/, modal).click()
   await option('全局启用').click()
   await save()
   await detail.getByText('全局启用', { exact: true }).waitFor()
@@ -356,7 +356,8 @@
     'imported unselected service',
   )
   await detail.getByTitle('编辑资源').click()
-  await modal.getByText(/连接配置已通过 Windows/).waitFor()
+  await modal.getByRole('button', { name: '连接方式说明' }).hover()
+  await page.getByRole('tooltip').filter({ hasText: '连接配置已通过 Windows' }).waitFor()
   assert(!(await modal.getByLabel('服务地址').count()), 'protected service exposed editable endpoint')
   await button('取消', modal).click()
   await group('全部资源').click()

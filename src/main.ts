@@ -6,6 +6,8 @@ import { importProfile } from './recovery'
 import { prepareWorkspace } from './workspace'
 import { startStore } from './store'
 import { initTimeZone } from './timeZone'
+import { installTooltips } from './tooltip'
+import './radius.css'
 import './style.css'
 import './panes.css'
 import './markdown.css'
@@ -22,6 +24,7 @@ async function boot() {
     await initializeTodos()
     await prepareWorkspace()
     initializeQueue()
+    installTooltips()
     createApp(App).mount('#app')
   } catch (err) {
     const panel = document.createElement('section')

@@ -237,7 +237,7 @@ h1 {
 .track {
   width: 80px;
   height: 5px;
-  border-radius: 5px;
+  border-radius: var(--radius-chip);
   background: var(--border);
 }
 .track i {
@@ -291,7 +291,7 @@ h1 {
 }
 .lane-title {
   margin-bottom: 10px;
-  border-radius: 12px;
+  border-radius: var(--radius-menu);
   padding: 9px 12px;
   background: linear-gradient(100deg, var(--lane-tint), transparent);
   gap: 7px;
@@ -320,7 +320,7 @@ ul {
 .empty-lane {
   border: 1px dashed color-mix(in srgb, var(--lane-color) 26%, var(--border));
   color: var(--dim);
-  border-radius: 16px;
+  border-radius: var(--radius-card);
   background:
     radial-gradient(circle, var(--lane-tint) 0.8px, transparent 1px) center / 18px 18px,
     linear-gradient(transparent, var(--lane-tint));

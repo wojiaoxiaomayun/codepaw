@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import InfoHint from './InfoHint.vue'
 import { computed, nextTick, onMounted, ref } from 'vue'
 import { call } from 'mygo-runtime'
 import { Check, FileJson, Search, X } from 'lucide-vue-next'
@@ -140,6 +141,15 @@ async function save() {
   >
     <div class="row editor-head">
       <h2>{{ title }}</h2>
+      <InfoHint
+        v-if="!editing"
+        label="导入 MCP 服务"
+        :text="
+          json
+            ? '仅导入勾选项，不会启动服务或修改 Codex 配置。同名服务可返回上一步改名。'
+            : '按服务名关联 Codex 的 config.toml。导入后在 CodePaw 中默认关闭，其他客户端不受影响。'
+        "
+      />
       <button type="button" class="icon ml" title="关闭" :disabled="saving" @click="emit('close')">
         <X />
       </button>
@@ -147,6 +157,10 @@ async function save() {
     <div v-if="editing" class="scroll editor-body lib-form">
       <div class="row input-actions">
         <label for="mcp-json">粘贴 JSON 配置</label>
+        <InfoHint
+          label="JSON 配置"
+          text="支持 mcpServers、mcp_servers、servers 和单个服务。导入后默认按需启用。含环境变量值或请求头的连接配置将由 Windows 加密保存。"
+        />
         <input ref="fileInput" type="file" hidden accept=".json,application/json" @change="readFile" />
         <button type="button" class="plain ml" :disabled="loading" @click="fileInput?.click()">
           <FileJson :size="16" />选择文件
@@ -164,18 +178,10 @@ async function save() {
         spellcheck="false"
         @input="error = ''"
       />
-      <p>
-        支持 mcpServers、mcp_servers、servers
-        和单个服务。导入后默认按需启用。含环境变量值或请求头的连接配置将由 Windows 加密保存。
-      </p>
     </div>
     <div v-else class="scroll editor-body">
-      <p v-if="json">
-        请核对服务来源。仅导入勾选项，不会启动服务或修改 Codex 配置。同名服务可返回上一步改名。
-      </p>
-      <p v-else>
-        按服务名关联 Codex 的 config.toml，请保留原配置。导入后在 CodePaw 中默认关闭，其他客户端不受影响。
-      </p>
+      <p v-if="json">请核对服务来源，仅勾选可信服务。</p>
+      <p v-else>请保留 Codex 的原始配置。</p>
       <div v-if="sources.length" class="row filter">
         <label class="searchbar"
           ><Search /><input
@@ -348,7 +354,7 @@ async function save() {
   place-items: center;
   flex: none;
   border: 1px solid var(--edge);
-  border-radius: 5px;
+  border-radius: var(--radius-chip);
 }
 [aria-pressed='true'] .tick {
   background: var(--accent);
