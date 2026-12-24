@@ -6,9 +6,9 @@
 
 <p align="center"><a href="README.md">English</a> · <strong>简体中文</strong></p>
 
-**CodePaw 是一款能同时管理多个 Codex 会话的 Windows 桌面应用。** 一个会话在跑测试时，你可以在同一个窗口里审批另一个会话的命令，顺手检查第三个会话刚改完的文件。
+**CodePaw 是一款 Windows 桌面应用，把 Codex 多会话、项目待办和定时任务放在同一个窗口里。** 一个会话跑测试时，你可以审批另一个会话的命令，顺手检查 Git 或 SVN 的代码差异。每周都要做的项目总结，也可以保存为任务，按时生成报告。
 
-[下载 Windows x64 版](https://github.com/wojiaoxiaomayun/codepaw/releases/latest) · [▶ 观看 22 秒演示（MP4）](docs/media/codepaw-demo.mp4)
+[下载 Windows x64 版](https://github.com/wojiaoxiaomayun/codepaw/releases/latest) · [查看 v0.3.0 更新说明](docs/releases/v0.3.0.md) · [▶ 观看 22 秒演示（MP4）](docs/media/codepaw-demo.mp4)
 
 ![CodePaw 的「开始新会话」首屏，抱着笔记本电脑的猫猫和两个小伙伴出现在项目选择器与输入框上方](docs/media/new-session-zh.png)
 
@@ -18,6 +18,8 @@
 
 任务运行时，按 `Ctrl+Enter` 可以给当前任务补充要求，按 `Enter` 则把消息排到下一轮。
 
+本地项目与 Codex 双向同步，分组由 CodePaw 单独保存。移除项目会保留文件和历史会话。临时问个问题时，按 `Ctrl+Shift+N` 就能在独立目录里开始对话，项目列表里不会多出一个文件夹。
+
 [![三个平铺的 Codex 会话，分别在运行搜索测试、等待命令审批和展示已完成的文档修改](docs/media/sessions-zh.png)](docs/media/codepaw-demo.mp4)
 
 ## 按项目排队执行待办
@@ -25,6 +27,14 @@
 在 **Todos** 看板上，可以为待办新建 Codex 会话，也可以交给已有会话继续做。同一项目的待办按顺序执行，不同项目可以并行。遇到提问或审批请求，点「待回复」列里的「去回复」就能回到对应会话。
 
 ![Todos 看板展示排队中、进行中、已完成和等待回复的任务](docs/media/todos-zh.png)
+
+## 把重复工作设为定时任务
+
+以每周五的项目总结为例，选择允许读取的项目会话，在设置里确认时区，再设定每周执行时间。每次运行都会保留输入快照、会话和产出文件。可以打开往期报告继续追问，也可以对比多次运行的结构化结果。定时任务需要 CodePaw 保持运行并连接 Codex，收起到托盘后也能执行。
+
+- **复用资料**。输入 `@` 引用资源，输入 `$` 选择技能。把日期、选项或参考资料设为参数，同一份模板就能反复使用。
+- **按需启用工具**。在会话或任务中选择 MCP 服务，并限制可以调用的工具。
+- **在聊天中管理工作**。选中内置的 `$codepaw` 技能后，可以直接让 Codex 添加待办、创建定时任务或查看执行结果。敏感操作默认需要确认。
 
 ## 查看改动，运行测试
 
@@ -37,7 +47,9 @@
 CodePaw 支持 **Windows x64**，需要 **WebView2**。使用前请先在本机安装并登录 **Codex**。
 
 1. 从 [GitHub Releases](https://github.com/wojiaoxiaomayun/codepaw/releases/latest) 下载并运行 `CodePaw-Setup.exe`。
-2. 从侧栏选择已有的 Codex 项目，或点「项目」旁的文件夹图标添加目录。添加和移除本地项目会同步到本机 Codex，分组仅保存在 CodePaw 中。
+2. 从侧栏选择已有的 Codex 项目，或点「项目」旁的文件夹图标添加目录。
 3. 按 `Ctrl+N` 新建会话，选择项目后发送任务。按 `Ctrl+K` 可以查找并继续之前的会话。
 
-[查看完整使用与构建指南](docs/guide.zh-CN.md)
+**从 v0.2.x 升级时，请先退出旧版窗口和托盘进程。** 首次启动会把已有待办导入本机 SQLite 数据库。请核对卡片和附件后再继续队列，避免新旧版本交替编辑待办。
+
+[查看完整使用与构建指南](docs/guide.zh-CN.md) · [首次升级与备份](docs/guide.zh-CN.md#首次升级与备份)

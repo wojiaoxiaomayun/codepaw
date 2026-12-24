@@ -6,9 +6,9 @@
 
 <p align="center"><strong>English</strong> · <a href="README.zh-CN.md">简体中文</a></p>
 
-**CodePaw is a Windows desktop app for running multiple Codex sessions side by side.** While one session runs tests, you can approve a command in another and review a third session’s changes, all in the same window.
+**CodePaw brings Codex sessions, project queues, and scheduled tasks into one Windows desktop app.** Run tests in one session, approve a command in another, and review a Git or SVN diff without switching windows. Save the instructions you reuse and schedule work like a weekly project report.
 
-[Download for Windows x64](https://github.com/wojiaoxiaomayun/codepaw/releases/latest) · [▶ Watch the 22-second demo (MP4)](docs/media/codepaw-demo.mp4)
+[Download for Windows x64](https://github.com/wojiaoxiaomayun/codepaw/releases/latest) · [What’s new in v0.3.0 (中文)](docs/releases/v0.3.0.md) · [▶ Watch the 22-second demo (MP4)](docs/media/codepaw-demo.mp4)
 
 ![CodePaw’s new session screen with the cat at its laptop above the project picker and prompt box](docs/media/new-session.png)
 
@@ -18,6 +18,8 @@ Tile conversations or group them by project. The preview panel shows which sessi
 
 While Codex is working, press `Ctrl+Enter` to steer the current task or `Enter` to queue a follow-up.
 
+CodePaw follows the local project list in Codex. Add or remove a folder in either app and keep your own groups in CodePaw. Removing a project keeps its files and conversations. For a quick question outside a project, press `Ctrl+Shift+N` to start a temporary session in a separate folder.
+
 [![Three Codex sessions showing a search test in progress, a command awaiting approval, and a completed documentation edit](docs/media/sessions.png)](docs/media/codepaw-demo.mp4)
 
 ## Queue work by project
@@ -25,6 +27,14 @@ While Codex is working, press `Ctrl+Enter` to steer the current task or `Enter` 
 Run a task from the **Todos** board in a new or existing session. Queued tasks run in order within each project and in parallel across projects. When Codex needs an answer or approval, click the card’s reply button to open the conversation.
 
 ![Todos board with a queued task, two running tasks, completed work, and a task waiting for a reply](docs/media/todos.png)
+
+## Turn a recurring request into a task
+
+For a Friday report, choose which projects’ conversations the task can read, set a weekly schedule, and pick the time zone in Settings. Each run keeps its own inputs, conversation, and output files. Open a past report to ask a follow-up or compare structured results across runs. Scheduling works while CodePaw is running and connected to Codex, including in the system tray.
+
+- **Reuse context** by typing `@` to attach a resource or `$` to select a skill. Templates can ask for dates, options, or other resources before a run.
+- **Choose tools** by enabling individual MCP services and limiting which tools a session or task can use.
+- **Manage work from chat** by selecting the built-in `$codepaw` skill. Ask it to create a Todo or schedule a task. By default, CodePaw asks for confirmation before sensitive actions.
 
 ## Review and test changes
 
@@ -37,7 +47,9 @@ Version Control detects Git repositories and SVN working copies. Review side-by-
 CodePaw runs on **Windows x64** and requires **WebView2**. Install **Codex** and sign in on the same machine before you start. The app interface is currently in Simplified Chinese.
 
 1. Download and run `CodePaw-Setup.exe` from [GitHub Releases](https://github.com/wojiaoxiaomayun/codepaw/releases/latest).
-2. Choose an existing Codex project or click the folder icon beside **项目** (Projects) to add a folder. Adding or removing local projects updates the Codex desktop list. Groups stay in CodePaw.
+2. Choose an existing Codex project or click the folder icon beside **项目** (Projects) to add a folder.
 3. Press `Ctrl+N`, choose the project, and send your first prompt. Use `Ctrl+K` to find an earlier conversation.
 
-[Full user and build guide (Chinese)](docs/guide.zh-CN.md)
+**Upgrading from v0.2.x?** Exit all older windows and the tray app first. CodePaw imports existing Todos into a local SQLite database on first launch. Check the imported cards and attachments before resuming queues. Avoid editing the same Todos in old and new versions.
+
+[Full user and build guide (Chinese)](docs/guide.zh-CN.md) · [Migration and backups (Chinese)](docs/guide.zh-CN.md#首次升级与备份)
