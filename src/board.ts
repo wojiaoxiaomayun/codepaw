@@ -27,6 +27,7 @@ import {
 import { savedDefaults, savedSettings, type Access, type SessionConfig } from './defaults'
 import { createQuota } from './quota'
 import { library, writeStore } from './store'
+import { profileKeys, profileValue, saveProfile } from './profile'
 import { resolveMcp, type McpSelection } from './mcp'
 import { answerText, asyncPrompt, type AsyncQuestion } from './asyncQuestions'
 import { call, isMyGo, on } from 'mygo-runtime'
@@ -447,7 +448,7 @@ export async function removeProject(path: string) {
   if (projectByPath.value.has(normalize(path))) {
     throw Error(projectError.value || 'Codex 仍显示该项目，请刷新后重试')
   }
-  forgetMembership(path)
+  await forgetMembership(path)
   return changed
 }
 export async function openProjectFolder(cwd: string) {
@@ -487,24 +488,25 @@ export function listThreads(query: string, cwd?: string | string[], cursor?: str
 export const shelf = ref<'all' | 'favorites' | 'archive'>('all')
 export const fullText = ref(false)
 export const searchStatus = ref('')
-const marksKey = 'codepaw.threadMarks.v1'
+const marksKey = profileKeys.marks
 function savedMarks() {
   try {
-    const raw = JSON.parse(localStorage.getItem(marksKey) || '{}')
+    const raw = JSON.parse(profileValue(marksKey) || '{}')
     return { pins: new Set<string>(raw.pins), stars: new Set<string>(raw.stars) }
   } catch {
     return { pins: new Set<string>(), stars: new Set<string>() }
   }
 }
 export const marks = reactive(savedMarks())
-export function markThread(t: Thread, kind: 'pins' | 'stars') {
-  const set = marks[kind]
-  if (set.has(t.id)) set.delete(t.id)
-  else set.add(t.id)
+watch(() => profileValue(marksKey), () => Object.assign(marks, savedMarks()), { flush: 'sync' })
+export async function markThread(t: Thread, kind: 'pins' | 'stars') {
+  const next = { pins: [...marks.pins], stars: [...marks.stars] }
+  if (marks[kind].has(t.id)) next[kind] = next[kind].filter((id) => id !== t.id)
+  else next[kind].push(t.id)
   try {
-    localStorage.setItem(marksKey, JSON.stringify({ pins: [...marks.pins], stars: [...marks.stars] }))
-  } catch {
-    toast('会话标记未能保存到本机')
+    await saveProfile(marksKey, next)
+  } catch (e) {
+    toast('会话标记未能保存 · ' + message(e))
   }
 }
 export const displayedHistory = computed(() =>
@@ -1422,11 +1424,11 @@ export const proxyBusy = computed(() =>
   ),
 )
 const desiredProxy = computed(() => JSON.stringify([savedSettings.proxyMode, savedSettings.proxyAddress]))
-let requestedProxy = desiredProxy.value
+let requestedProxy: string | undefined
 // One app-server serves every pane, including background Todos. Wait until
 // the last turn and any pending approvals finish before replacing it.
 watch([desiredProxy, proxyBusy, connecting], ([desired, busy, starting]) => {
-  if (desired !== requestedProxy && !busy && !starting) void connect()
+  if (requestedProxy !== undefined && desired !== requestedProxy && !busy && !starting) void connect()
 })
 
 export async function connect() {

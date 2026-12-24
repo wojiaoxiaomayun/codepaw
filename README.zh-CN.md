@@ -8,7 +8,7 @@
 
 **CodePaw 是一款 Windows 桌面应用，把 Codex 多会话、项目待办和定时任务放在同一个窗口里。** 一个会话跑测试时，你可以审批另一个会话的命令，顺手检查 Git 或 SVN 的代码差异。每周都要做的项目总结，也可以保存为任务，按时生成报告。
 
-[下载 Windows x64 版](https://github.com/wojiaoxiaomayun/codepaw/releases/latest) · [查看 v0.3.0 更新说明](docs/releases/v0.3.0.md) · [▶ 观看 22 秒演示（MP4）](docs/media/codepaw-demo.mp4)
+[下载 Windows x64 版](https://github.com/wojiaoxiaomayun/codepaw/releases/latest) · [查看 v0.3.1 更新说明](docs/releases/v0.3.1.md) · [▶ 观看 22 秒演示（MP4）](docs/media/codepaw-demo.mp4)
 
 ![CodePaw 的「开始新会话」首屏，抱着笔记本电脑的猫猫和两个小伙伴出现在项目选择器与输入框上方](docs/media/new-session-zh.png)
 
@@ -50,6 +50,6 @@ CodePaw 支持 **Windows x64**，需要 **WebView2**。使用前请先在本机�
 2. 从侧栏选择已有的 Codex 项目，或点「项目」旁的文件夹图标添加目录。
 3. 按 `Ctrl+N` 新建会话，选择项目后发送任务。按 `Ctrl+K` 可以查找并继续之前的会话。
 
-**从 v0.2.x 升级时，请先退出旧版窗口和托盘进程。** 首次启动会把已有待办导入本机 SQLite 数据库。请核对卡片和附件后再继续队列，避免新旧版本交替编辑待办。
+**升级前请先退出旧版窗口和托盘进程。** 首次启动会自动将旧版待办、项目分组、快捷指令、会话标记、偏好、最近资源和工作区快照导入 SQLite。待办、草稿和待发消息的附件保存在工作区的 `attachments` 目录。请核对内容后再继续队列，避免交替使用新旧版本。
 
 [查看完整使用与构建指南](docs/guide.zh-CN.md) · [首次升级与备份](docs/guide.zh-CN.md#首次升级与备份)

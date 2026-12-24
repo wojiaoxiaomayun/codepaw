@@ -1,6 +1,7 @@
 import { call } from 'mygo-runtime'
 import { reactive, shallowReactive, shallowRef } from 'vue'
 import { useListOrder } from './listOrder'
+import { commandsPrefix, profileValue, saveProfile } from './profile'
 import {
   Play,
   Rocket,
@@ -59,22 +60,18 @@ export function copyCommand(task: Command): Command {
   return { ...task, id: crypto.randomUUID(), revision: '', name: task.name + ' 副本' }
 }
 
-const prefix = 'codepaw.commands.v1:'
-const catalog = reactive(new Map<string, Command[]>())
+const catalog = new Map<string, { raw: string; list: Command[] }>()
 // Use the original ID as the initial version of imported and legacy entries.
 function versioned(c: Command) {
   return c.revision ? c : { ...c, revision: c.id }
 }
-window.addEventListener('storage', (event) => {
-  if (event.key === null) catalog.clear()
-  else if (event.key.startsWith(prefix)) catalog.delete(event.key.slice(prefix.length))
-})
 export function commands(cwd: string): Command[] {
-  const key = normalize(cwd)
-  if (!catalog.has(key)) {
+  const key = commandsPrefix + normalize(cwd)
+  const raw = profileValue(key)
+  if (catalog.get(key)?.raw !== raw) {
     let list: Command[] = []
     try {
-      const saved = JSON.parse(localStorage.getItem(prefix + key) || '[]')
+      const saved = JSON.parse(raw || '[]')
       if (Array.isArray(saved))
         list = saved
           .filter((c) => c?.id && Object.hasOwn(icons, c.icon) && typeof c.command === 'string')
@@ -82,16 +79,13 @@ export function commands(cwd: string): Command[] {
     } catch {
       toast('读取快捷指令失败')
     }
-    catalog.set(key, list)
+    catalog.set(key, { raw, list: reactive(list) })
   }
-  return catalog.get(key)!
+  return catalog.get(key)!.list
 }
 
 export function saveCommands(cwd: string, list: Command[]) {
-  const key = normalize(cwd)
-  const entries = list.map(versioned)
-  localStorage.setItem(prefix + key, JSON.stringify(entries))
-  catalog.set(key, entries)
+  return saveProfile(commandsPrefix + normalize(cwd), list.map(versioned))
 }
 
 export function validateCommand(task: Command): Command {
@@ -108,14 +102,14 @@ export function currentCommand(cwd: string, id: string, revision: string) {
   if (!entry || entry.revision !== revision) throw Error('快捷指令不存在或版本已变化，请重新查询')
   return entry
 }
-export function saveCommand(cwd: string, task: Command) {
+export async function saveCommand(cwd: string, task: Command) {
   const saved = { ...validateCommand(task), revision: crypto.randomUUID() }
   const entries = commands(cwd).slice()
   if (task.revision) {
     const original = currentCommand(cwd, task.id, task.revision)
     entries[entries.indexOf(original)] = saved
   } else entries.push(saved)
-  saveCommands(cwd, entries)
+  await saveCommands(cwd, entries)
   return saved
 }
 export function deletableCommand(cwd: string, id: string, revision: string) {
@@ -123,20 +117,20 @@ export function deletableCommand(cwd: string, id: string, revision: string) {
   if (history(cwd, id).some(active)) throw Error('请先停止正在运行的指令')
   return item
 }
-export function deleteCommand(cwd: string, id: string, revision: string) {
+export async function deleteCommand(cwd: string, id: string, revision: string) {
   deletableCommand(cwd, id, revision)
-  saveCommands(
+  await saveCommands(
     cwd,
     commands(cwd).filter((c) => c.id !== id),
   )
   forget(cwd, id)
 }
-function moveCommand(cwd: string, from: number, to: number) {
+async function moveCommand(cwd: string, from: number, to: number) {
   const list = commands(cwd).slice()
   if (!list[from] || !list[to] || from === to) return
   list.splice(to, 0, list.splice(from, 1)[0])
   try {
-    saveCommands(cwd, list)
+    await saveCommands(cwd, list)
   } catch (e) {
     toast(message(e))
   }

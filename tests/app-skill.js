@@ -30,6 +30,7 @@
     window.threads = []
     window.released = []
     const chatPrefs = JSON.parse(sessionStorage.chatPrefs || '{}')
+    window.profile = JSON.parse(sessionStorage.profile || '{}')
     window.turns = []
     window.responses = {}
     window.calls = {}
@@ -73,6 +74,21 @@
       },
       async call(method, ...args) {
         const [a, b, c, d] = JSON.parse(JSON.stringify(args))
+        if (method === 'Board.ImportProfile' || method === 'Board.SaveProfile') {
+          if (method === 'Board.ImportProfile') Object.assign(window.profile, a, { profileImported: '1' })
+          else window.profile[a] = b
+          sessionStorage.profile = JSON.stringify(window.profile)
+          version++
+          return
+        }
+        if (method === 'Board.PutDraftFiles') {
+          const id = crypto.randomUUID()
+          sessionStorage[id] = a
+          return id
+        }
+        if (method === 'Board.TodoFiles') return sessionStorage[a]
+        if (method === 'Board.SaveRecovery') return void (sessionStorage.recovery = a)
+        if (method === 'Board.SessionRecovery') return sessionStorage.recovery || ''
         if (method === 'Board.WorkspaceChanges')
           return structuredClone({
             version,
@@ -80,6 +96,7 @@
             records,
             state: {
               ...chatPrefs,
+              ...window.profile,
               timeZone: 'Asia/Shanghai',
               todosImported: '1',
               concurrency: '3',
@@ -410,7 +427,7 @@
     'command patch',
   )
   check(
-    await page.evaluate(() => JSON.parse(localStorage.getItem(window.commandKey))[1].env === 'PORT=58123'),
+    await page.evaluate(() => JSON.parse(window.profile[window.commandKey])[1].env === 'PORT=58123'),
     'lost existing env',
   )
   await page.setViewportSize({ width: 1280, height: 850 })

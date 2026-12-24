@@ -1,5 +1,16 @@
 import { nextTick, watch, type Ref } from 'vue'
-import { connected, focus, groupFilter, loadTurns, make, projectFilter, sessions, toast } from './board'
+import { readRecovery, saveRecovery } from './recovery'
+import {
+  connected,
+  message,
+  focus,
+  groupFilter,
+  loadTurns,
+  make,
+  projectFilter,
+  sessions,
+  toast,
+} from './board'
 import { savedSettings, type SessionConfig } from './defaults'
 import { emptyDraft, hasDraft, type Draft } from './draft'
 
@@ -12,26 +23,6 @@ type Layout = {
   collapsed: Ref<boolean>
 }
 
-const key = 'codepaw.workspace.v1'
-let database: Promise<IDBDatabase> | undefined
-function open() {
-  return (database ??= new Promise<IDBDatabase>((resolve, reject) => {
-    const req = indexedDB.open(key, 1)
-    req.onupgradeneeded = () => req.result.createObjectStore('data')
-    req.onsuccess = () => resolve(req.result)
-    req.onerror = () => reject(req.error)
-  }))
-}
-async function storage(mode: IDBTransactionMode, action: (store: IDBObjectStore) => IDBRequest) {
-  const db = await open()
-  return new Promise<any>((resolve, reject) => {
-    const tx = db.transaction('data', mode)
-    const request = action(tx.objectStore('data'))
-    tx.oncomplete = () => resolve(request.result)
-    tx.onabort = () => reject(tx.error)
-  })
-}
-
 function draft(d: Draft): Draft {
   return {
     text: d.text,
@@ -42,16 +33,14 @@ function draft(d: Draft): Draft {
     files: d.files.filter((f) => f.kind === 'thread' || f.data !== undefined).map((f) => ({ ...f })),
   }
 }
-function draftLength(draft: Draft) {
-  let length = draft.text.length
-  for (const quote of draft.quotes || []) length += quote.text.length + quote.comment.length
-  return length
-}
-
 function snapshot(layout: Layout) {
   if (!savedSettings.restoreSessions) return
   const panes = sessions.value.filter(
-    (s) => s.visibility === 'open' || (s.visibility === 'background' && !s.taskRun) || hasDraft(s.draft) || s.queue.length,
+    (s) =>
+      s.visibility === 'open' ||
+      (s.visibility === 'background' && !s.taskRun) ||
+      hasDraft(s.draft) ||
+      s.queue.length,
   )
   return {
     grouped: layout.grouped.value,
@@ -78,41 +67,46 @@ function snapshot(layout: Layout) {
     })),
   }
 }
-type Snapshot = NonNullable<ReturnType<typeof snapshot>>
+export type Snapshot = NonNullable<ReturnType<typeof snapshot>>
 
-// Simple text edits survive an immediate exit. Large attachments use IndexedDB
-// rather than exhausting the shared localStorage quota.
-let revision = 0
+// Serialize writes, coalescing edits while the previous IPC is in flight.
+// A slow attachment write must never replace a more recent draft.
+let pending: Snapshot | undefined | null = null
+let saving = false
 async function save(data: Snapshot | undefined) {
-  const id = ++revision
-  try {
-    const large = localStorage.getItem(key) === 'db'
-    if (!data) localStorage.removeItem(key)
-    else {
-      const drafts = [data.initial, ...data.panes.flatMap((p) => [p.draft, ...p.queue])]
-      if (
-        drafts.some((d) => d.files.some((f) => f.kind === 'image' || f.kind === 'text')) ||
-        drafts.reduce((n, d) => n + draftLength(d), 0) > 250000
-      ) {
-        await storage('readwrite', (store) => store.put(data, key))
-        if (id === revision) localStorage.setItem(key, 'db')
-        return
-      }
-      localStorage.setItem(key, JSON.stringify(data))
+  pending = data
+  if (saving) return
+  saving = true
+  while (pending !== null) {
+    const next = pending
+    pending = null
+    try {
+      await saveRecovery(next)
+    } catch (e) {
+      toast('无法保存会话和草稿 · ' + message(e))
     }
-    if (large || database) await storage('readwrite', (store) => store.clear())
-  } catch {
-    toast('无法保存会话和草稿，请检查本机存储空间')
+  }
+  saving = false
+}
+
+// Load before mounting the composer so a slow disk cannot overwrite new input.
+let startup: Snapshot | undefined
+let recoveryError = ''
+export async function prepareWorkspace() {
+  if (!savedSettings.restoreSessions) return
+  try {
+    startup = await readRecovery()
+  } catch (e) {
+    recoveryError = message(e)
   }
 }
 
 export async function restoreWorkspace(layout: Layout) {
   try {
-    const raw = savedSettings.restoreSessions && localStorage.getItem(key)
-    if (raw) {
-      const data: Snapshot =
-        raw === 'db' ? await storage('readonly', (store) => store.get(key)) : JSON.parse(raw)
-      if (!Array.isArray(data?.panes)) throw Error()
+    if (recoveryError) throw Error(recoveryError)
+    const data = savedSettings.restoreSessions && startup
+    startup = undefined
+    if (data) {
       layout.grouped.value = !!data.grouped
       layout.columns.value = !!data.columns
       layout.compact.value = !!data.compact
@@ -157,8 +151,16 @@ export async function restoreWorkspace(layout: Layout) {
         { once: true },
       )
     }
-  } catch {
-    toast('上次的工作区未能完整恢复')
+  } catch (e) {
+    recoveryError = message(e)
+    toast('上次的工作区未能完整恢复，已暂停保存草稿 · ' + recoveryError)
   }
-  watch(() => snapshot(layout), save, { immediate: true })
+  watch(
+    () => snapshot(layout),
+    (data) => {
+      // Only an explicit opt-out may discard a damaged recovery record.
+      if (!data) recoveryError = ''
+      if (!recoveryError) void save(data)
+    },
+  )
 }

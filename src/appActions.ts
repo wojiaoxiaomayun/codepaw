@@ -236,7 +236,7 @@ register('projects', 'create_group', '新建项目分组', ['name'], [], direct,
   if (sections.value.some((s) => s.name === name)) fail('已存在同名分组')
   const id = crypto.randomUUID()
   await c.check()
-  saveGroup({ id, name, color: swatches[sections.value.length % swatches.length][1], paths: [] })
+  await saveGroup({ id, name, color: swatches[sections.value.length % swatches.length][1], paths: [] })
   return { id, name }
 })
 register('projects', 'move', '调整项目分组', ['groupId', 'path'], [], review, async (p, c) => {
@@ -251,7 +251,7 @@ register('projects', 'move', '调整项目分组', ['groupId', 'path'], [], revi
   })
   if (group(p.groupId).name !== dest.name || !group(current?.id || '').paths.includes(path))
     fail('项目归属已变化')
-  moveProject(path, dest.id)
+  await moveProject(path, dest.id)
   return { path, groupId: dest.id }
 })
 register(
@@ -363,7 +363,7 @@ for (const [action, title] of [
         ...changes,
         操作范围: '仅保存快捷指令，不执行命令',
       })
-      return commandMeta(saveCommand(project(path), item), path)
+      return commandMeta(await saveCommand(project(path), item), path)
     },
   )
 }
@@ -371,7 +371,7 @@ register('commands', 'delete', '删除快捷指令', commandKey, [], review, asy
   const path = project(p.path)
   const item = deletableCommand(path, p.id, p.revision)
   await c.confirm({ 项目: path, 指令: item.name, '指令 ID': item.id, 命令: safeText(item.command) })
-  deleteCommand(project(path), p.id, p.revision)
+  await deleteCommand(project(path), p.id, p.revision)
   return { id: item.id, action: 'delete' }
 })
 register('commands', 'run', '启动已保存的快捷指令', commandKey, ['another'], review, async (p, c) => {

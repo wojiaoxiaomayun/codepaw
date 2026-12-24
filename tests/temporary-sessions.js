@@ -42,12 +42,14 @@
           return () => {}
         },
         async call(method, a, b) {
+          if (method === 'Board.SaveRecovery') return void (sessionStorage.recovery = a)
+          if (method === 'Board.SessionRecovery') return sessionStorage.recovery || ''
           if (method === 'Board.WorkspaceChanges')
             return {
               version: 1,
               temporaryRoot: root,
               records: { tasks: [], resources: [], todos: [], runs: [] },
-              state: { todosImported: '1', concurrency: '3', timeZone: 'Asia/Shanghai' },
+              state: { profileImported: '1', todosImported: '1', concurrency: '3', timeZone: 'Asia/Shanghai' },
             }
           if (method === 'Board.Projects') return [repo, similar, root, past, past + '\\artifacts']
           if (method === 'Board.TrayState') return true

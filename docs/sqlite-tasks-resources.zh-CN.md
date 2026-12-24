@@ -55,7 +55,7 @@
 3. **定时调度。** 在已有任务上开启单次或周期计划。验证托盘运行、多窗口去重、暂停与恢复，以及休眠、断线或退出后对错过计划的处理。
 4. **结果展示与通知。** 在同一历史列表查看各次运行、预览文件、校验 `result.json`。区分执行状态与业务结果，缺少必需结果时提示原因。用 ES 日志巡检验证执行成功但发现异常时仍能按设置通知。
 
-项目、分组和快捷指令可在阶段 2 之后分批迁移。工作周报和 ES 日志巡检的完整验收步骤见第 6 节。
+项目列表继续由 Codex 管理。工作区数据库第 7 版已迁移项目分组和快捷指令。工作周报和 ES 日志巡检的完整验收步骤见第 6 节。
 
 **后续增强**包括历史指标与趋势图、常驻上下文、批量导入导出和更多资源预设。验收时核对跨期指标口径、上下文与导入预览，以及旧记录的可读性。
 
@@ -65,17 +65,19 @@
 
 Go 后端统一处理业务读写、版本校验、调度与文件索引。Vue 负责表单、列表、预览和交互，通过业务接口读写。普通界面和未来的 Skills 共用权限检查与错误处理。
 
-| 数据 | 当前情况 | 目标位置 |
+| 数据 | 改造前 | 存储方式 |
 | --- | --- | --- |
 | Todos 正文、项目路径、选项、目标会话、排队信息、最近一次运行 | [todos.ts](../src/todos.ts) 的 `localStorage`，每张卡片一个 `codepaw.todo.v1.*` 条目 | SQLite 的 `todos`、`todo_runs` 和队列记录 |
 | 待办图片、文本附件、路径、技能与会话引用 | [todoFiles.ts](../src/todoFiles.ts) 的 IndexedDB 库 `codepaw.todoFiles` | 附件内容落盘，SQLite 保存附件顺序、类型、相对路径或引用 ID |
 | 等待、审批、并发和暂停 | [todoRuns.ts](../src/todoRuns.ts) 使用前端状态、Web Locks 和窗口间存储事件 | Go 统一协调执行，SQLite 持久化排队顺序、暂停状态、并发配置与运行归属 |
-| 项目、分组和项目快捷指令 | [board.ts](../src/board.ts)、[groups.ts](../src/groups.ts)、[projectCommands.ts](../src/projectCommands.ts) 中的本地配置 | 后续迁入 `projects`、`project_groups`、`commands`，保留路径、排序与现有指令语义 |
+| 项目分组、项目快捷指令、会话标记、偏好和最近资源 | WebView2 的 `localStorage` | SQLite `state` 表按原键名保存 JSON，快捷指令按规范化的项目路径区分。项目列表来自 Codex |
 | 新增任务和资源 | 尚未提供 | SQLite 管理定义、版本、关联、运行与产出索引。任务正文和报告保存在任务目录 |
-| 侧栏宽度、视图筛选、草稿与窗口恢复 | 本地 UI 存储和 [workspace.ts](../src/workspace.ts) | 首轮沿用现有机制，避免影响未发送消息 |
+| 布局、筛选、会话恢复、草稿和待发消息 | `localStorage` 或 IndexedDB 的 `codepaw.workspace.v1` | `session_recovery` 单独保存快照，附件复用 `todo_files` 索引和 `attachments` 目录。侧栏宽度、终端高度和深浅模式继续使用 `localStorage` |
 | Codex 会话 | 本机 Codex 管理 | 继续由 Codex 管理，按需读取，保存关联的线程和轮次 ID |
 
 建议在现有工作区 `%LOCALAPPDATA%\CodePaw` 下单独放置 `codepaw.db` 和 `attachments\`。任务根目录可在设置中指定，例如 `D:\CodePaw\Tasks`。数据库备份只覆盖结构化记录，完整备份需同时包含附件和各任务目录。恢复后检查缺失文件和资源引用。
+
+[首次导入](../src/recovery.ts)在窗口锁内读取旧配置和工作区快照，先写入并校验附件，再将配置、恢复记录和 `state.profileImported` 标记一起提交。失败可重试，成功后保留旧值。待办沿用独立的 `state.todosImported` 标记。编辑草稿只更新恢复快照，不触发其他窗口重新加载任务和资源。
 
 ### 3.2 升级和 Todos 迁移
 

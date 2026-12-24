@@ -6,6 +6,8 @@
   page.on('pageerror', (error) => errors.push(error.message))
   page.setDefaultTimeout(10000)
   await page.addInitScript(() => {
+    window.state = { todosImported: '1', profileImported: '1' }
+    window.version = 1
     window.mygo = {
       platform: 'win32',
       window: { isMaximized: async () => false },
@@ -22,9 +24,9 @@
           ]
         if (method === 'Board.WorkspaceChanges')
           return {
-            version: 1,
+            version: window.version,
             records: { resources: [], tasks: [], runs: [], todos: [] },
-            state: { todosImported: '1' },
+            state: { ...window.state },
           }
         if (method === 'Board.TaskRoot') return 'D:\\Tasks'
         if (method === 'Board.SaveTask') window.savedTask = args[0]
@@ -109,22 +111,20 @@
     await selected.check()
     await page.evaluate(() => {
       const key = 'codepaw.projectGroups.v1'
-      localStorage.setItem(
-        key,
-        JSON.stringify({
-          groups: [
-            {
-              id: 'dev',
-              name: '研发',
-              color: '#68c8a6',
-              paths: ['C:\\work\\codex-board', 'C:\\work\\maka-agent'],
-            },
-            { id: 'design', name: '设计', color: '#eda768', paths: ['D:\\design\\codex-board', 'D:\\素材'] },
-          ],
-          collapsed: ['design'],
-        }),
-      )
-      window.dispatchEvent(new StorageEvent('storage', { key }))
+      window.state[key] = JSON.stringify({
+        groups: [
+          {
+            id: 'dev',
+            name: '研发',
+            color: '#68c8a6',
+            paths: ['C:\\work\\codex-board', 'C:\\work\\maka-agent'],
+          },
+          { id: 'design', name: '设计', color: '#eda768', paths: ['D:\\design\\codex-board', 'D:\\素材'] },
+        ],
+        collapsed: ['design'],
+      })
+      window.version++
+      window.dispatchEvent(new Event('focus'))
     })
     const dev = panel.getByRole('checkbox', { name: '研发全部项目' })
     const design = panel.getByRole('button', { name: /设计/ })
@@ -175,7 +175,6 @@
     const task = await page.evaluate(() => window.savedTask)
     check(task.paths.join() === 'C:\\work\\codex-board,C:\\work\\maka-agent', 'incorrect saved scope')
     await page.evaluate(() => {
-      localStorage.removeItem('codepaw.projectGroups.v1')
       localStorage.setItem('codepaw.theme', 'light')
     })
   }

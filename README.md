@@ -8,7 +8,7 @@
 
 **CodePaw brings Codex sessions, project queues, and scheduled tasks into one Windows desktop app.** Run tests in one session, approve a command in another, and review a Git or SVN diff without switching windows. Save the instructions you reuse and schedule work like a weekly project report.
 
-[Download for Windows x64](https://github.com/wojiaoxiaomayun/codepaw/releases/latest) · [What’s new in v0.3.0 (中文)](docs/releases/v0.3.0.md) · [▶ Watch the 22-second demo (MP4)](docs/media/codepaw-demo.mp4)
+[Download for Windows x64](https://github.com/wojiaoxiaomayun/codepaw/releases/latest) · [What’s new in v0.3.1 (中文)](docs/releases/v0.3.1.md) · [▶ Watch the 22-second demo (MP4)](docs/media/codepaw-demo.mp4)
 
 ![CodePaw’s new session screen with the cat at its laptop above the project picker and prompt box](docs/media/new-session.png)
 
@@ -50,6 +50,6 @@ CodePaw runs on **Windows x64** and requires **WebView2**. Install **Codex** and
 2. Choose an existing Codex project or click the folder icon beside **项目** (Projects) to add a folder.
 3. Press `Ctrl+N`, choose the project, and send your first prompt. Use `Ctrl+K` to find an earlier conversation.
 
-**Upgrading from v0.2.x?** Exit all older windows and the tray app first. CodePaw imports existing Todos into a local SQLite database on first launch. Check the imported cards and attachments before resuming queues. Avoid editing the same Todos in old and new versions.
+**Before upgrading, exit all older windows and the tray app.** On first launch, CodePaw imports legacy Todos, project groups, project commands, conversation pins and favorites, preferences, recent resources, and workspace snapshots into SQLite. Attachments for Todos, drafts, and queued messages live in the workspace’s `attachments` directory. Review the import before resuming queues and avoid switching between old and new versions.
 
 [Full user and build guide (Chinese)](docs/guide.zh-CN.md) · [Migration and backups (Chinese)](docs/guide.zh-CN.md#首次升级与备份)

@@ -1,4 +1,5 @@
-import { computed, reactive } from 'vue'
+import { computed, reactive, watch } from 'vue'
+import { profileKeys, profileValue, saveProfile } from './profile'
 import accents from './accents.json'
 
 export type Access = 'read-only' | 'workspace' | 'full'
@@ -48,7 +49,7 @@ export function proxyAddress(mode: ProxyMode, input: string) {
   return url.origin
 }
 
-const key = 'codepaw.sessionDefaults.v1'
+const key = profileKeys.settings
 
 export function factoryDefaults(): Preferences {
   return {
@@ -71,7 +72,7 @@ export function factoryDefaults(): Preferences {
 
 function read(): Preferences {
   try {
-    const data = JSON.parse(localStorage.getItem(key) || 'null')
+    const data = JSON.parse(profileValue(key) || 'null')
     if (
       typeof data?.model === 'string' &&
       typeof data.effort === 'string' &&
@@ -120,12 +121,13 @@ export const savedDefaults = computed<SessionConfig>(() => {
   return { model, effort, access }
 })
 
-export function saveSettings(next: Preferences) {
+export async function saveSettings(next: Preferences, previous: string) {
   const clean = { ...next, proxyAddress: proxyAddress(next.proxyMode, next.proxyAddress) }
-  localStorage.setItem(key, JSON.stringify(clean))
-  Object.assign(savedSettings, clean)
+  await saveProfile(key, clean, previous)
 }
 
-window.addEventListener('storage', (event) => {
-  if (event.key === key || event.key === null) Object.assign(savedSettings, read())
-})
+watch(
+  () => profileValue(key),
+  () => Object.assign(savedSettings, read()),
+  { flush: 'sync' },
+)

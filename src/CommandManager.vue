@@ -123,7 +123,7 @@ async function discover() {
     if (token === generation) loading.value = false
   }
 }
-function apply() {
+async function apply() {
   error.value = ''
   const task = draft.value
   try {
@@ -133,12 +133,12 @@ function apply() {
       return
     }
     if (page.value === 'delete') {
-      deleteCommand(cwd.value, task.id, task.revision)
+      await deleteCommand(cwd.value, task.id, task.revision)
     } else if (page.value === 'import') {
       if (!selected.value.length) return
-      saveCommands(cwd.value, [...list.value, ...selected.value])
+      await saveCommands(cwd.value, [...list.value, ...selected.value])
     } else if (page.value === 'edit') {
-      saveCommand(cwd.value, task)
+      await saveCommand(cwd.value, task)
     }
     back()
   } catch (e) {

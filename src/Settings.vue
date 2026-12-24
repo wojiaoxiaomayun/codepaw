@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { call } from 'mygo-runtime'
+import { profileKeys, profileValue } from './profile'
 import {
   Bell,
   Check,
@@ -73,6 +74,7 @@ const intervalValid = computed(
 )
 const editorDraft = ref<ProjectEditor[]>()
 const initialZone = ref(timeZone.value)
+const initialSettings = profileValue(profileKeys.settings)
 const zoneDraft = ref(initialZone.value)
 const zoneChanged = computed(() => zoneDraft.value !== initialZone.value)
 watch(timeZone, (zone) => {
@@ -222,7 +224,7 @@ async function save() {
         throw e
       }
     }
-    saveSettings({ ...draft.value, gitFetchMinutes: Number(intervalText.value) })
+    await saveSettings({ ...draft.value, gitFetchMinutes: Number(intervalText.value) }, initialSettings)
     const changed = previous[0] !== savedSettings.proxyMode || previous[1] !== savedSettings.proxyAddress
     dialog.value?.close()
     toast(

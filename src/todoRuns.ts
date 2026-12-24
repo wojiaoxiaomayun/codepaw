@@ -179,7 +179,7 @@ function readLimit() {
   const value = Number(localStorage.getItem(limitKey))
   return Number.isInteger(value) && value >= 1 && value <= 8 ? value : 3
 }
-export const concurrency = ref(readLimit())
+export const concurrency = ref(3)
 export const paused = ref(queuedTodos.value.length > 0)
 export const heldProjects = reactive(new Set<string>())
 export const startingTodos = reactive(new Map<string, string>())
@@ -191,7 +191,8 @@ export const occupied = computed(
 let dispatchEnabled = false
 export function initializeQueue() {
   paused.value = !!queuedTodos.value.length
-  if (nativeStore()) {
+  if (!nativeStore()) concurrency.value = readLimit()
+  else {
     concurrency.value = Number(library.value.state.concurrency) || 3
     watch(
       () => library.value.state.concurrency,

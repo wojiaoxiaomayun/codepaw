@@ -2,6 +2,8 @@ import { createApp } from 'vue'
 import App from './App.vue'
 import { initializeTodos } from './todos'
 import { initializeQueue } from './todoRuns'
+import { importProfile } from './recovery'
+import { prepareWorkspace } from './workspace'
 import { startStore } from './store'
 import { initTimeZone } from './timeZone'
 import './style.css'
@@ -15,8 +17,10 @@ window.addEventListener('contextmenu', (event) => event.preventDefault(), { capt
 async function boot() {
   try {
     await startStore()
+    await importProfile()
     await initTimeZone()
     await initializeTodos()
+    await prepareWorkspace()
     initializeQueue()
     createApp(App).mount('#app')
   } catch (err) {

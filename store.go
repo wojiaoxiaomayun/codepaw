@@ -37,6 +37,7 @@ var schema = []string{
 	// WebView supplies the system IANA name before the scheduler starts.
 	`INSERT OR IGNORE INTO state VALUES ('timeZone','');`,
 	retireResourceSources,
+	recoverySchema,
 }
 
 // Queries below are compiled into the application. No SQL or table name is

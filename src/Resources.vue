@@ -26,6 +26,7 @@ import {
 } from 'lucide-vue-next'
 import { message, toast } from './board'
 import { collection, writeStore } from './store'
+import { profileKeys, profileValue, saveProfile } from './profile'
 import type { Todo } from './todos'
 import {
   folders,
@@ -74,21 +75,22 @@ const confirmDelete = ref('')
 const markdown = createMarkdown()
 markdown.disable('image')
 const folded = ref(new Set<string>())
-const recent = ref<string[]>(readRecent())
-function readRecent(): string[] {
+const recent = computed<string[]>(() => {
   try {
-    return JSON.parse(localStorage.getItem('codepaw.recentResources') || '[]')
+    const ids = JSON.parse(profileValue(profileKeys.recent) || '[]')
+    return Array.isArray(ids) ? ids : []
   } catch {
     return []
   }
-}
+})
+let savingRecent = Promise.resolve()
 function select(id: string) {
   selected.value = id
   confirmDelete.value = ''
-  recent.value = [id, ...recent.value.filter((i) => i !== id)].slice(0, 30)
-  try {
-    localStorage.setItem('codepaw.recentResources', JSON.stringify(recent.value))
-  } catch {}
+  savingRecent = savingRecent.then(async () => {
+    if (recent.value[0] === id) return
+    await saveProfile(profileKeys.recent, [id, ...recent.value.filter((i) => i !== id)].slice(0, 30))
+  }).catch((e) => toast('最近资源未能保存 · ' + message(e)))
 }
 function changeGroup(id: string) {
   group.value = id

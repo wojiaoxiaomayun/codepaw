@@ -12,6 +12,7 @@ export const schedulerError = ref('')
 export const library = shallowRef<Snapshot>({ version: 0, state: {}, records: {} })
 export const storeError = ref('')
 export const nativeStore = () => library.value.version > 0
+export const browserPreview = import.meta.env.DEV && !new URLSearchParams(location.search).has('desktop')
 const changes = typeof BroadcastChannel === 'function' ? new BroadcastChannel('codepaw-workspace') : null
 export function collection<T>(key: string): T[] {
   return (library.value.records[key] ?? []) as T[]
@@ -34,7 +35,7 @@ export async function writeStore<T = void>(method: string, ...args: unknown[]) {
 }
 export async function startStore() {
   // The Vite playground has no desktop database. Opt in when testing the IPC adapter.
-  if (import.meta.env.DEV && !new URLSearchParams(location.search).has('desktop')) return
+  if (browserPreview) return
   await refreshStore()
   if (!nativeStore()) {
     throw new Error('未能加载工作区数据库')

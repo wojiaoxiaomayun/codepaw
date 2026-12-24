@@ -107,9 +107,9 @@ const rows = computed(() => {
   })
 })
 const folded = (id: string) => !filter.value && collapsedGroups.value.includes(id)
-function fold(id: string, collapsed: boolean) {
+async function fold(id: string, collapsed: boolean) {
   try {
-    foldGroup(id, collapsed)
+    await foldGroup(id, collapsed)
   } catch (e) {
     toast(message(e))
   }
@@ -138,19 +138,19 @@ function edit(group?: ProjectGroup, first?: string, remove = false) {
   menu.value?.hidePopover()
   editor.value?.open(group, first, remove)
 }
-function shift(group: ProjectGroup, delta: number) {
+async function shift(group: ProjectGroup, delta: number) {
   menu.value?.hidePopover()
   try {
-    shiftGroup(group.id, delta)
+    await shiftGroup(group.id, delta)
   } catch (e) {
     toast(message(e))
   }
 }
-function assign(path: string, section: ProjectGroup) {
+async function assign(path: string, section: ProjectGroup) {
   menu.value?.hidePopover()
   try {
     if ((owners.value.get(normalize(path))?.id || ungrouped) === section.id) return
-    moveProject(path, section.id)
+    await moveProject(path, section.id)
     toast(nameOf(path) + ' 已移至“' + section.name + '”')
   } catch (e) {
     toast(message(e))

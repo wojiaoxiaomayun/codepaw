@@ -62,12 +62,12 @@ async function addFolder() {
     if (!picked.value.has(normalize(path))) paths.value.push(path)
   }
 }
-function submit() {
+async function submit() {
   if (!name.value.trim() || duplicate.value) return
   try {
-    if (deleting.value) removeGroup(editing.value)
+    if (deleting.value) await removeGroup(editing.value)
     else
-      saveGroup({
+      await saveGroup({
         id: editing.value || crypto.randomUUID(),
         name: name.value.trim(),
         color: tint.value,

@@ -35,7 +35,23 @@ func (s *workspaceStore) bundlePath(digest string) string {
 	return filepath.Join(s.dir, "attachments", fmt.Sprintf("%x.json", sha256.Sum256([]byte(digest))))
 }
 
+func bundleDigest(raw string) string {
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(raw)))
+}
+
 func (b *Board) PutTodoFiles(id, raw string) error {
+	return b.putFiles(id, raw, bundleDigest(raw))
+}
+
+// Unsent drafts have no permanent ID. Key their immutable bundles by content
+// so an import retry or removing and reattaching a file reuses the same row.
+func (b *Board) PutDraftFiles(raw string) (string, error) {
+	digest := bundleDigest(raw)
+	id := "draft:" + digest
+	return id, b.putFiles(id, raw, digest)
+}
+
+func (b *Board) putFiles(id, raw, digest string) error {
 	s, err := b.library()
 	if err != nil {
 		return err
@@ -45,14 +61,13 @@ func (b *Board) PutTodoFiles(id, raw string) error {
 		Data       *string
 	}
 	if id == "" || json.Unmarshal([]byte(raw), &files) != nil || len(files) == 0 {
-		return errors.New("无效的待办附件")
+		return errors.New("无效的附件")
 	}
 	for _, f := range files {
 		if f.Kind != "thread" && f.Data == nil {
-			return errors.New("待办附件缺少内容：" + f.Name)
+			return errors.New("附件缺少内容：" + f.Name)
 		}
 	}
-	digest := fmt.Sprintf("%x", sha256.Sum256([]byte(raw)))
 	dest := s.bundlePath(digest)
 	dir := filepath.Dir(dest)
 	if err = os.MkdirAll(dir, 0700); err != nil {
@@ -86,7 +101,7 @@ func (b *Board) PutTodoFiles(id, raw string) error {
 func readBundle(s *workspaceStore, digest string) (string, error) {
 	raw, err := os.ReadFile(s.bundlePath(digest))
 	if err != nil || fmt.Sprintf("%x", sha256.Sum256(raw)) != digest {
-		return "", errors.New("待办附件缺失或校验失败")
+		return "", errors.New("附件缺失或校验失败")
 	}
 	return string(raw), nil
 }
