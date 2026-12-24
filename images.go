@@ -74,17 +74,24 @@ func (a *imageFiles) generatedURL(path string) string {
 	if path == "" {
 		return ""
 	}
-	root := filepath.Join(codexHome(), "generated_images")
-	path = filepath.Clean(strings.TrimPrefix(path, `\\?\`))
-	rel, err := filepath.Rel(root, path)
-	if err != nil || !filepath.IsLocal(rel) {
-		return ""
-	}
-	resolved, err := filepath.EvalSymlinks(path)
+	// Windows may expand an 8.3 name in CODEX_HOME while resolving the file.
+	// Resolve only the trusted home here, so a link under generated_images
+	// cannot redirect the allowed root outside the image directory.
+	home := codexHome()
+	realHome, err := filepath.EvalSymlinks(home)
 	if err != nil {
 		return ""
 	}
-	if rel, err = filepath.Rel(root, resolved); err != nil || !filepath.IsLocal(rel) {
+	inside := func(base, file string) bool {
+		rel, err := filepath.Rel(filepath.Join(base, "generated_images"), file)
+		return err == nil && filepath.IsLocal(rel)
+	}
+	path = filepath.Clean(strings.TrimPrefix(path, `\\?\`))
+	if !inside(home, path) && !inside(realHome, path) {
+		return ""
+	}
+	resolved, err := filepath.EvalSymlinks(path)
+	if err != nil || !inside(realHome, resolved) {
 		return ""
 	}
 	url := a.register(resolved)

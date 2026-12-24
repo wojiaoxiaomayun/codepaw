@@ -145,7 +145,9 @@ func TestTaskLifecycle(t *testing.T) {
 	mustOK(t, b.SaveTask(d, "写周报", ""))
 	current := func() taskDefinition { q, e := getTask(b.store.db, d.ID); mustOK(t, e); return q }
 	d = current()
-	if !strings.HasPrefix(d.Workspace, dir) || d.Next == 0 {
+	wantWorkspace, err := filepath.EvalSymlinks(filepath.Join(dir, "Tasks", d.Name))
+	mustOK(t, err)
+	if d.Workspace != wantWorkspace || d.Next == 0 {
 		t.Fatal(d)
 	}
 	check, err := b.TaskDocument(d.ID)

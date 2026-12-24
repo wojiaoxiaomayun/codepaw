@@ -115,7 +115,18 @@ func TestImageGeneration(t *testing.T) {
 	item := object{"type": "imageGeneration", "id": "image", "status": "completed", "savedPath": path, "result": "inline"}
 	turn := object{"id": "turn", "items": []object{item}}
 	history := object{"data": []object{turn}}
-	url := images.register(path)
+	resolved, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	url := images.register(resolved)
+	if url == "" || images.generatedURL(resolved) != url {
+		t.Fatal("resolved generated image could not be opened")
+	}
+	link := filepath.Join(dir, "linked.png")
+	if err := os.Symlink(outside, link); err == nil && images.generatedURL(link) != "" {
+		t.Fatal("allowed a generated image link outside generated_images")
+	}
 	for _, event := range []object{
 		history,
 		{"method": "item/completed", "params": object{"item": item}},
