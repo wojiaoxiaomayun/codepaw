@@ -67,7 +67,7 @@ async function restore() {
       <span v-else-if="undo" class="subtle">已撤销</span>
       <button v-if="firstDiff" class="secondary" @click="$emit('review', firstDiff.path)">查看变更</button>
     </div>
-    <div class="edit-list scroll">
+    <div class="edit-list item-list scroll">
       <div
         class="row edit-line"
         v-for="file in expanded ? edits.files : edits.files.slice(0, limit)"
@@ -176,6 +176,7 @@ async function restore() {
 .edit-list {
   background: var(--surface);
   max-height: min(44vh, 410px);
+  padding: 5px 6px;
 }
 .edit-file,
 .more-edits {
@@ -186,20 +187,21 @@ async function restore() {
   justify-content: flex-start;
   gap: 5px;
 }
-.edit-file:focus-visible,
-.more-edits:focus-visible {
-  outline-offset: -2px;
-}
 .edit-line {
-  gap: 0;
+  gap: var(--item-gap);
 }
 .edit-line .edit-file {
+  border-radius: 7px;
+  padding-inline: 6px;
   min-width: 0;
   flex: 1;
 }
+.edit-line .document-file {
+  padding-inline: 6px;
+}
 .edit-line .subtle,
 .undo-file {
-  margin-right: 7px;
+  margin-right: 1px;
   white-space: nowrap;
   font-size: 11px;
 }

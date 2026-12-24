@@ -30,18 +30,20 @@ type envelope struct {
 
 // One reader owns stdout. Server requests have a separate ID space from client calls.
 type client struct {
-	cmd       *exec.Cmd
-	stdin     io.WriteCloser
-	writes    sync.Mutex
-	mu        sync.Mutex
-	seq       int
-	calls     map[string]chan envelope
-	questions map[string]string
-	active    map[string]bool
-	refs      referenceService
-	done      chan struct{}
-	stopping  atomic.Bool
-	emit      func(string)
+	cmd         *exec.Cmd
+	stdin       io.WriteCloser
+	writes      sync.Mutex
+	mu          sync.Mutex
+	seq         int
+	calls       map[string]chan envelope
+	questions   map[string]string
+	active      map[string]bool
+	refs        referenceService
+	mcpProfiles map[string]string
+	mcpClosing  map[string]chan struct{}
+	done        chan struct{}
+	stopping    atomic.Bool
+	emit        func(string)
 }
 
 func findCodex() (string, error) {
@@ -193,6 +195,11 @@ func (c *client) read(stdout io.Reader) {
 			}
 		}
 		switch msg.Method {
+		case "thread/closed":
+			var event struct{ ThreadID string }
+			if json.Unmarshal(msg.Params, &event) == nil {
+				c.mcpClosed(event.ThreadID)
+			}
 		case "turn/started", "turn/completed", "serverRequest/resolved":
 			var p struct {
 				ThreadID  string

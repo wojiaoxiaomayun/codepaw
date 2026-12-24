@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { call } from 'mygo-runtime'
 import {
   CalendarClock,
@@ -11,13 +11,15 @@ import {
   Settings2,
   X,
 } from 'lucide-vue-next'
-import { connected, message, projects, listThreads, type Thread } from './board'
+import { connected, message, listThreads, type Thread } from './board'
 import ChoiceMenu from './ChoiceMenu.vue'
 import DatePicker from './DatePicker.vue'
 import TimeField from './TimeField.vue'
 import SessionOptions from './SessionOptions.vue'
 import ResourceLinks from './ResourceLinks.vue'
-import { expandResources, matches, resourceDocs } from './resources'
+import TaskProjects from './TaskProjects.vue'
+import { appSkillId, appEnabled, type TaskAccess } from './codepaw'
+import { expandResources } from './resources'
 import { formatTime, newPlan, newTask, pickTaskFolder, schedulerKinds, type Task } from './tasks'
 import { writeStore } from './store'
 import { timeZone } from './timeZone'
@@ -25,6 +27,17 @@ const props = defineProps<{ original?: Task; duplicate: boolean }>()
 const emit = defineEmits<{ close: []; saved: [string, boolean] }>()
 const dialog = ref<HTMLDialogElement>()
 const form = ref<Task>(props.original ? JSON.parse(JSON.stringify(props.original)) : newTask())
+const links = computed({
+  get: () => (form.value.appAccess ? [...form.value.refs, appSkillId] : form.value.refs),
+  set: (ids: string[]) => {
+    form.value.refs = ids.filter((id) => id !== appSkillId)
+    form.value.appAccess = ids.includes(appSkillId) ? form.value.appAccess || 'read' : undefined
+  },
+})
+const appOptions = [
+  { value: 'read', label: '只读' },
+  { value: 'todos', label: '只读并允许新增待办' },
+]
 const text = ref('')
 const root = ref('')
 const directory = computed(
@@ -51,6 +64,8 @@ function revealOptions(e: Event) {
 const times = ref<number[]>([])
 const scheduleError = ref('')
 const targets = ref<Thread[]>([])
+const historyPanel = ref<HTMLElement>()
+const historyToggle = ref<HTMLButtonElement>()
 const scope = ref(form.value.history && !form.value.paths.length ? 'all' : 'selected')
 const days = ref(Number.parseInt(form.value.history) || 7)
 const range = computed(() => (/^\d+d$/.test(form.value.history) ? 'rolling' : form.value.history))
@@ -64,9 +79,41 @@ const ranges = [
 function setRange(value: string) {
   form.value.history = value === 'rolling' ? `${days.value}d` : (value as Task['history'])
 }
+const historyOpen = ref(false)
+const historySummary = computed(() => {
+  const period =
+    range.value === 'rolling'
+      ? '最近 ' + days.value + ' 天'
+      : ranges.find((r) => r.value === range.value)?.label
+  const n = form.value.paths.length
+  const projects = scope.value === 'all' ? '全部可读会话' : n ? n + ' 个项目' : '待选项目'
+  return period + ' · ' + projects
+})
+async function toggleHistory(open: boolean) {
+  if (!form.value.history) setRange('today')
+  historyOpen.value = open
+  await nextTick()
+  if (open) historyPanel.value?.scrollIntoView({ block: 'nearest' })
+  else historyToggle.value?.focus()
+}
+function removeHistory() {
+  historyOpen.value = false
+  setRange('')
+  scope.value = 'selected'
+  form.value.paths = []
+  days.value = 7
+}
+const projectError = '请至少选择一个项目'
+const daysError = '请输入 1 至 365 天'
+watch(
+  () => [form.value.history, scope.value, form.value.paths.length, days.value],
+  () => {
+    if (problem.value === projectError || problem.value === daysError) problem.value = ''
+  },
+)
 const scopes = [
   { value: 'selected', label: '仅选中的项目' },
-  { value: 'all', label: '全部可读项目' },
+  { value: 'all', label: '全部可读会话' },
 ]
 const sessionChoices = computed(() => [
   { value: 'new', label: '每次新建' },
@@ -94,21 +141,17 @@ const weekdays = ['日', '一', '二', '三', '四', '五', '六']
 const ready = ref(false)
 const context = computed(() => {
   try {
-    return { ...expandResources(form.value.refs), error: '' }
+    return { ...expandResources(links.value), error: '' }
   } catch (e) {
     return { text: '', entries: [], error: message(e) }
   }
 })
+const services = computed(() => context.value.entries.filter((r) => r.mcp).map((r) => r.name))
 const production = computed(() =>
   context.value.entries.filter((r) =>
     /生产|\bprod(?:uction)?\b/i.test([r.environment, ...r.fields.map((f) => f.value)].join(' ')),
   ),
 )
-const mention = computed(() => text.value.match(/@([^\s@]*)$/))
-function addRef(id: string) {
-  text.value = text.value.slice(0, mention.value?.index)
-  if (!form.value.refs.includes(id)) form.value.refs.push(id)
-}
 if (!form.value.plan.kind) form.value.plan = { ...newPlan(), kind: 'daily' }
 if (props.duplicate) {
   Object.assign(form.value, {
@@ -116,6 +159,7 @@ if (props.duplicate) {
     revision: '',
     workspace: '',
     name: form.value.name + ' 副本',
+    appAccess: undefined,
     session: 'new',
     target: '',
   })
@@ -224,17 +268,18 @@ async function save(start = false) {
   }
   if (range.value === 'rolling') {
     if (!Number.isInteger(days.value) || days.value < 1 || days.value > 365) {
-      problem.value = '请输入 1 至 365 天'
+      problem.value = daysError
+      await toggleHistory(true)
       return
     }
-    t.history = `${days.value}d`
   }
   if (t.session === 'target' && !t.target) {
     problem.value = '请选择目标会话'
     return
   }
   if (t.history && scope.value === 'selected' && !t.paths.length) {
-    problem.value = '请至少选择一个项目'
+    problem.value = projectError
+    await toggleHistory(true)
     return
   }
   if (context.value.error) {
@@ -253,6 +298,7 @@ async function save(start = false) {
     }
     const task = {
       ...t,
+      history: range.value === 'rolling' ? `${days.value}d` : t.history,
       plan: enabled.value ? t.plan : newPlan(),
       target: t.session === 'target' ? t.target : '',
       paths: t.history && scope.value === 'selected' ? t.paths : [],
@@ -295,74 +341,109 @@ async function save(start = false) {
         </div>
         <div class="lib-label">
           <label for="task-instructions">任务说明</label>
-          <div class="instructions">
-            <textarea
-              id="task-instructions"
-              v-model="text"
-              rows="4"
-              required
-              placeholder="描述要完成的工作和期望的结果，输入 @ 可引用资源。"
-            />
-            <div v-if="mention" class="inline">
-              <button
-                v-for="r of resourceDocs.filter((r) => matches(r, mention?.[1] || '')).slice(0, 8)"
-                :key="r.id"
-                type="button"
-                class="lib-chip"
-                @click="addRef(r.id)"
-              >
-                {{ r.name }}
-              </button>
-            </div>
-            <div class="inline">
-              <ResourceLinks v-model="form.refs" />
-              <button v-if="!form.history" type="button" class="plain lib-add" @click="setRange('today')">
+          <ResourceLinks
+            v-model="links"
+            allow-app
+            v-model:text="text"
+            input-id="task-instructions"
+            placeholder="描述要完成的工作，输入 @ 引用资源，输入 $ 选择技能。"
+            required
+          >
+            <template v-if="form.history" #attachment>
+              <span class="reference-block">
+                <button
+                  ref="historyToggle"
+                  type="button"
+                  class="history-toggle"
+                  :aria-expanded="historyOpen"
+                  @click="toggleHistory(!historyOpen)"
+                >
+                  <span class="reference-kind"><MessagesSquare :size="15" />会话记录</span>
+                  <span class="truncate">{{ historySummary }}</span>
+                  <ChevronRight :size="15" />
+                </button>
+                <button type="button" title="移除会话记录" @click="removeHistory"><X :size="15" /></button>
+              </span>
+            </template>
+            <template #default>
+              <button v-if="!form.history" type="button" class="plain lib-add" @click="toggleHistory(true)">
                 <MessagesSquare :size="15" />添加会话记录
               </button>
+            </template>
+            <template #panel>
+              <section
+                v-if="form.history && historyOpen"
+                ref="historyPanel"
+                class="lib-form history-panel"
+                aria-label="会话记录"
+              >
+                <header>
+                  <div class="row">
+                    <h3>会话记录授权</h3>
+                    <button type="button" class="plain ml" @click="toggleHistory(false)">
+                      收起<ChevronRight :size="15" />
+                    </button>
+                  </div>
+                  <small>每次运行会把所选范围内的提问和正式回复摘录发给 Codex，排除本任务生成的会话。</small>
+                </header>
+                <div class="pair">
+                  <div class="lib-label">
+                    时间范围
+                    <ChoiceMenu
+                      kind="field"
+                      label="时间范围"
+                      :value="range"
+                      :options="ranges"
+                      @change="setRange"
+                    />
+                  </div>
+                  <div class="lib-label">
+                    授权范围
+                    <ChoiceMenu
+                      kind="field"
+                      label="授权范围"
+                      :value="scope"
+                      :options="scopes"
+                      @change="scope = $event"
+                    />
+                  </div>
+                </div>
+                <label v-if="range === 'rolling'"
+                  >最近天数<input type="number" required min="1" max="365" v-model.number="days"
+                /></label>
+                <TaskProjects v-if="scope === 'selected'" v-model="form.paths" />
+                <small v-else class="all-sessions">此范围也包含项目列表之外的可读会话。</small>
+              </section>
+            </template>
+          </ResourceLinks>
+          <div v-if="form.appAccess" class="app-scope">
+            <div>
+              <strong>CodePaw 授权</strong>
+              <small>{{
+                appEnabled
+                  ? '每次运行可查项目、资源目录和任务状态。不能执行其他任务或读取会话正文。'
+                  : '技能已停用，请移除引用或在资源库启用。'
+              }}</small>
             </div>
+            <ChoiceMenu
+              kind="field"
+              label="CodePaw 授权"
+              :options="appOptions"
+              :value="form.appAccess"
+              @change="form.appAccess = $event as TaskAccess"
+            />
           </div>
         </div>
         <p v-if="production.length" class="lib-error">
           涉及生产环境 · {{ production.map((r) => r.name).join('、') }}
         </p>
         <p v-if="context.error" class="lib-error">{{ context.error }}</p>
+        <p v-if="services.length" class="lib-muted">随任务启用 MCP · {{ services.join('、') }}</p>
         <details v-if="context.text">
           <summary>预览引用内容 · {{ context.text.length }} 字符</summary>
           <pre class="lib-preview">{{ context.text }}</pre>
         </details>
-        <div class="lib-form extra-input" v-if="form.history">
-          <div class="row">
-            <MessagesSquare :size="16" />会话记录
-            <button class="icon ml" type="button" title="移除会话记录" @click="setRange('')"><X /></button>
-          </div>
-          <div class="pair">
-            <div class="lib-label">
-              时间范围
-              <ChoiceMenu kind="field" label="时间范围" :value="range" :options="ranges" @change="setRange" />
-            </div>
-            <div class="lib-label">
-              授权范围
-              <ChoiceMenu
-                kind="field"
-                label="授权范围"
-                :value="scope"
-                :options="scopes"
-                @change="scope = $event"
-              />
-            </div>
-          </div>
-          <label v-if="range === 'rolling'"
-            >最近天数<input type="number" required min="1" max="365" v-model.number="days"
-          /></label>
-          <div v-if="scope === 'selected'" class="targets scroll">
-            <label v-for="path in projects" :key="path" class="inline">
-              <input type="checkbox" :value="path" v-model="form.paths" />{{ path }}
-            </label>
-            <small v-if="!projects.length">请先添加项目，或更改授权范围。</small>
-          </div>
-          <small>将所选范围的提问和正式回复提供给本次 Codex 会话，排除本任务生成的会话。</small>
-        </div>
-        <div class="settings-list">
+        <div class="settings-list item-list">
           <div class="setting task-directory">
             <span class="row"><FolderOpen :size="17" />工作目录</span>
             <span
@@ -511,17 +592,58 @@ async function save(start = false) {
   </dialog>
 </template>
 <style scoped>
-.extra-input {
+.app-scope {
+  display: flex;
+  gap: 12px 20px;
+  flex-wrap: wrap;
+  align-items: center;
   padding: 16px;
+  background: var(--surface);
   border: 1px solid var(--edge);
   border-radius: 12px;
 }
+.app-scope > div:first-child {
+  flex: 1 1 260px;
+  display: grid;
+  gap: 6px;
+}
+.app-scope :deep(.choice-trigger) {
+  min-width: 180px;
+}
+.history-panel {
+  grid-template-columns: minmax(0, 1fr);
+  padding: 12px 16px 16px;
+  gap: 14px;
+  border-top: 1px solid var(--border);
+  border-radius: 0 0 12px 12px;
+  background: var(--surface);
+}
+.history-panel h3 {
+  font-size: 16px;
+}
+.history-panel header {
+  display: grid;
+  gap: 5px;
+}
+.history-panel header svg {
+  transform: rotate(-90deg);
+}
+.history-panel .all-sessions {
+  color: var(--amber);
+}
+.history-toggle[aria-expanded='true'] > svg {
+  transform: rotate(90deg);
+}
+@media (max-width: 540px) {
+  .history-panel {
+    padding: 12px;
+  }
+  .history-panel .pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
 .editor-body .weekdays {
   gap: 16px;
-}
-.targets {
-  max-height: 130px;
-  overflow-wrap: anywhere;
 }
 .task-directory .truncate {
   margin-left: 12px;

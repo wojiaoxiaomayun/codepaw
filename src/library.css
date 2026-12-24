@@ -70,7 +70,7 @@
   flex-wrap: wrap;
   gap: 7px;
 }
-.library-page input[type='checkbox'] {
+.library-page input[type='checkbox']:where(:not(.ui-switch)) {
   appearance: none;
   cursor: pointer;
   display: grid;
@@ -83,11 +83,11 @@
   border: 1px solid var(--dim);
   background: var(--side);
 }
-.library-page input[type='checkbox']:checked {
+.library-page input[type='checkbox']:where(:not(.ui-switch)):checked {
   border-color: var(--accent);
   background: var(--accent);
 }
-.library-page input[type='checkbox']:checked::before {
+.library-page input[type='checkbox']:where(:not(.ui-switch)):checked::before {
   content: '';
   width: 4px;
   height: 8px;
@@ -95,7 +95,7 @@
   border-width: 0 2px 2px 0;
   transform: translateY(-1px) rotate(45deg);
 }
-.library-page input[type='checkbox']:focus-visible {
+.library-page input[type='checkbox']:where(:not(.ui-switch)):focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
@@ -365,6 +365,48 @@
 }
 .lib-editor .instructions > .inline {
   padding: 8px 10px 10px;
+}
+.lib-editor .instructions .reference-blocks {
+  padding-bottom: 4px;
+}
+.reference-block,
+.reference-kind {
+  display: inline-flex;
+  align-items: center;
+}
+.reference-block {
+  gap: 8px;
+  max-width: 100%;
+  padding: 4px 5px 4px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--edge);
+  background: var(--highlight);
+  color: var(--text);
+}
+.reference-kind {
+  gap: 5px;
+  flex: none;
+  font-size: 13px;
+  color: var(--accent);
+}
+.reference-block > button {
+  flex: none;
+  min-height: 26px;
+  min-width: 26px;
+  color: var(--muted);
+  border-radius: 6px;
+}
+.reference-block .history-toggle {
+  flex: 1;
+  min-width: 0;
+  color: var(--text);
+  padding: 0 4px;
+}
+.reference-block .history-toggle > svg {
+  flex: none;
+}
+.reference-block:has([aria-expanded='true']) {
+  border-color: var(--accent);
 }
 .lib-editor .instructions .lib-add {
   border-color: transparent;

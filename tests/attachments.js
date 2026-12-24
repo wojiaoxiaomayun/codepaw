@@ -132,6 +132,10 @@ async (page) => {
   }
   await entry.waitFor()
   await upload(entry)
+  check(await entry.locator('.attachment.image').evaluate(item =>
+    item.querySelector('.remove').getBoundingClientRect().left -
+      item.querySelector('.thumbnail').getBoundingClientRect().right >= 4
+  ), 'image preview and removal targets overlap')
   await entry.locator('.thumbnail').click()
   await page.locator('.lightbox[open] img').waitFor()
   await page.keyboard.press('Escape')

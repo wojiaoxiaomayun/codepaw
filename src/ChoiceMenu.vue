@@ -10,6 +10,7 @@ export type Choice = {
   tag?: string
   icon?: Component
   caution?: boolean
+  disabled?: boolean
   group?: { id: string; name: string; color: string }
 }
 const props = defineProps<{
@@ -27,7 +28,7 @@ const props = defineProps<{
   status?: string
   more?: boolean
 }>()
-const emit = defineEmits<{ change: [value: string]; search: [query: string]; more: []; dismiss: [] }>()
+const emit = defineEmits<{ open: []; change: [value: string]; search: [query: string]; more: []; dismiss: [] }>()
 const id = useId()
 const trigger = ref<HTMLButtonElement>(),
   menu = ref<HTMLDivElement>(),
@@ -93,6 +94,7 @@ async function open() {
   }
   query.value = ''
   shown.value = true
+  emit('open')
   await nextTick()
   el.style.maxHeight = ''
   el.showPopover()
@@ -133,7 +135,7 @@ function close(restore = true) {
   if (restore) trigger.value?.focus({ preventScroll: true })
 }
 function pick(option?: Choice) {
-  if (!option || props.disabled) return
+  if (!option || props.disabled || option.disabled) return
   if (props.kind === 'project' || props.value !== option.value) emit('change', option.value)
   close()
 }
@@ -264,6 +266,7 @@ defineExpose({ open })
             type="button"
             tabindex="-1"
             role="option"
+            :disabled="opt.disabled"
             :aria-selected="opt.value === value"
             :title="
               kind === 'project'
@@ -272,7 +275,7 @@ defineExpose({ open })
                   ? opt.label
                   : undefined
             "
-            :class="['choice-row', { pointed: cursor === i, caution: opt.caution }]"
+            :class="['choice-row', { pointed: cursor === i && !opt.disabled, caution: opt.caution }]"
             @pointermove="cursor = i"
             @mousedown.prevent
             @click="pick(opt)"
@@ -353,6 +356,12 @@ button.choice-trigger.branch {
 }
 .branch-panel .choice-tag {
   flex-shrink: 0;
+}
+.branch-panel:has(.choice-row:disabled) .choice-status {
+  font-size: 13px;
+  color: var(--amber);
+  background: color-mix(in srgb, var(--amber) 8%, transparent);
+  border-radius: 8px;
 }
 button.choice-trigger.form {
   margin-left: auto;
@@ -436,6 +445,7 @@ button.choice-trigger:disabled {
 }
 .choice-status,
 .more {
+  margin-top: var(--item-gap);
   padding: 8px;
   text-align: center;
   color: var(--muted);
@@ -494,6 +504,12 @@ button.choice-row {
 button.choice-row.pointed {
   background: var(--hover);
   color: var(--text);
+}
+button.choice-row:disabled {
+  color: var(--muted);
+  opacity: 0.65;
+  cursor: not-allowed;
+  background: none;
 }
 button.choice-row[aria-selected='true'] {
   background: color-mix(in srgb, var(--accent) 8%, transparent);

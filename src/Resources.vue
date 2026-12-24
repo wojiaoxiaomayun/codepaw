@@ -1,11 +1,16 @@
 <script setup lang="ts">
-import { computed, nextTick, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref } from 'vue'
+import { call } from 'mygo-runtime'
 import {
   Boxes,
+  Cable,
   ChevronRight,
   Folder,
   FolderPlus,
+  FolderInput,
+  Sparkles,
   FileText,
+  FileJson,
   FolderTree,
   Library,
   Search,
@@ -35,6 +40,14 @@ import {
 } from './resources'
 import ResourceLinks from './ResourceLinks.vue'
 import ResourceTags from './ResourceTags.vue'
+import SkillFiles from './SkillFiles.vue'
+import SkillActions from './SkillActions.vue'
+import CodePawBuiltin from './CodePawBuiltin.vue'
+import { appEnabled } from './codepaw'
+import SkillImport from './SkillImport.vue'
+import McpImport from './McpImport.vue'
+import McpService from './McpService.vue'
+import SkillDependencies from './SkillDependencies.vue'
 import ChoiceMenu from './ChoiceMenu.vue'
 import { createMarkdown } from './markdown'
 const group = ref('')
@@ -43,6 +56,18 @@ const selected = ref('')
 const editor = ref<HTMLDialogElement>()
 const draft = ref<Resource>(blankResource())
 const saving = ref(false)
+const skillImport = ref(false)
+const importJob = ref('')
+const importSource = ref('')
+function releaseImport() {
+  if (importJob.value) void call('Board.ReleaseSkillImport', importJob.value).catch(() => {})
+  importJob.value = ''
+}
+onBeforeUnmount(releaseImport)
+function editorClosed() {
+  editorActive.value = false
+  releaseImport()
+}
 const problem = ref('')
 const confirmDelete = ref('')
 const markdown = createMarkdown()
@@ -89,17 +114,35 @@ function below(id: string, parent: string): boolean {
   }
   return false
 }
+const skillsOnly = computed(() => group.value === 'skills')
+const mcpOnly = computed(() => group.value === 'mcp')
+function copyBuiltin(item: Resource) {
+  const draft = blankResource('', 'Skill')
+  draft.name = 'codepaw-copy'
+  draft.text = item.text
+  draft.skill!.description = 'CodePaw 操作说明副本，不包含内置权限'
+  edit(draft)
+}
+const importing = ref<'' | 'global' | 'json'>('')
+function imported(id: string) {
+  importing.value = ''
+  changeGroup('mcp')
+  select(id)
+}
+function openBuiltin(id: string) {
+  changeGroup(byId(id)?.skill ? 'skills' : 'mcp')
+  select(id)
+}
+function inScope(r: Resource) {
+  if (mcpOnly.value) return r.kind === 'MCP'
+  if (skillsOnly.value) return r.kind === 'Skill'
+  if (group.value === 'stars') return r.favorite
+  if (group.value === 'recent') return recent.value.includes(r.id)
+  return below(r.parent, group.value)
+}
 const list = computed(() =>
   resourceDocs.value
-    .filter(
-      (r) =>
-        matches(r, query.value) &&
-        (group.value === 'stars'
-          ? r.favorite
-          : group.value === 'recent'
-            ? recent.value.includes(r.id)
-            : below(r.parent, group.value)),
-    )
+    .filter((r) => inScope(r) && matches(r, query.value))
     .sort((a, b) =>
       group.value === 'recent'
         ? recent.value.indexOf(a.id) - recent.value.indexOf(b.id)
@@ -124,15 +167,17 @@ function openReference(id: string) {
   select(id)
 }
 const showContext = ref(false)
-const context = computed(() => {
+const preview = computed(() => {
   const r = editorActive.value ? draft.value : item.value
-  if (!r) return ''
+  if (!r) return { text: '', entries: [] }
   try {
-    return expandResources([r.id], r).text
+    return expandResources([r.id], r)
   } catch (e) {
-    return message(e)
+    return { text: message(e), entries: [] }
   }
 })
+const context = computed(() => preview.value.text)
+const services = computed(() => preview.value.entries.filter((r) => r.mcp).map((r) => r.name))
 const editorActive = ref(false)
 const folder = computed(() => byId(group.value))
 const groupChoices = computed(() => [
@@ -145,9 +190,82 @@ const groupChoices = computed(() => [
       icon: Folder,
     })),
 ])
-function edit(r?: Resource, kind = '资源', duplicate = false) {
+const canSwitch = ref(false)
+const emptySkill = computed(() => {
+  const r = draft.value
+  return !r.name && !r.text && !r.skill?.description && !Object.keys(r.skillEdits?.add || {}).length
+})
+const alternatives = new Map<string, Resource>()
+function changeType(kind: string) {
+  if (draft.value.kind === kind || !canSwitch.value) return
+  const prior = draft.value
+  alternatives.set(prior.kind, prior)
+  draft.value = alternatives.get(kind) ?? {
+    ...blankResource(prior.parent, kind),
+    name: prior.name,
+    text: prior.mcp || kind === 'MCP' ? '' : prior.text,
+    tags: prior.tags,
+  }
+  problem.value = ''
+}
+function useImport(loaded: Resource, job: string, source: string) {
+  skillImport.value = false
+  const base = editorActive.value ? draft.value : blankResource(folder.value?.id, 'Skill')
+  const r = {
+    ...base,
+    name: loaded.name,
+    text: loaded.text,
+    skill: loaded.skill,
+    skillEdits: loaded.skillEdits,
+  }
+  importJob.value = job
+  importSource.value = source
+  if (editorActive.value) draft.value = r
+  else edit(r, 'Skill')
+}
+async function loadSkill(id: string, duplicate = false) {
+  if (saving.value) return
+  const original = byId(id)
+  if (!original) return
+  saving.value = true
+  problem.value = ''
+  try {
+    const loaded = await call<Pick<Resource, 'name' | 'text' | 'skill' | 'skillEdits'> | null>(
+      'Board.ReadSkill',
+      id,
+    )
+    if (!loaded?.skill) return
+    const r = {
+      ...original,
+      name: loaded.name,
+      text: loaded.text,
+      skill: loaded.skill,
+      skillEdits: loaded.skillEdits,
+    }
+    if (editorActive.value) draft.value = r
+    else edit(r, 'Skill', duplicate)
+  } catch (e) {
+    if (editorActive.value) problem.value = message(e)
+    else toast(message(e))
+  } finally {
+    saving.value = false
+  }
+}
+function edit(
+  r?: Resource,
+  kind = skillsOnly.value ? 'Skill' : mcpOnly.value ? 'MCP' : '资源',
+  duplicate = false,
+) {
+  alternatives.clear()
+  canSwitch.value = !r && kind !== '分组' && !pickedText.value
   const copy: Resource = r ? JSON.parse(JSON.stringify(r)) : blankResource(folder.value?.id, kind)
-  if (duplicate) Object.assign(copy, { id: crypto.randomUUID(), revision: '', name: copy.name + ' 副本' })
+  if (duplicate)
+    Object.assign(copy, {
+      id: crypto.randomUUID(),
+      revision: '',
+      name: copy.name + (copy.skill ? '-copy' : ' 副本'),
+    })
+  if (duplicate && copy.mcp) copy.mcp.global = false
   if (pickedText.value) {
     copy.text = pickedText.value
     copy.name = copy.text
@@ -173,7 +291,14 @@ function revealSection(e: Event) {
 }
 const suspicious = computed(() =>
   /(?:api[_-]?key|密码|password|authorization|token|secret)\s*[:=：]\s*\S{4,}/i.test(
-    [draft.value.text, ...draft.value.fields.map((f) => f.name + ':' + f.value)].join('\n'),
+    [
+      draft.value.text,
+      draft.value.skill?.description,
+      draft.value.mcp?.url,
+      draft.value.mcp?.command,
+      ...(draft.value.mcp?.args || []),
+      ...draft.value.fields.map((f) => f.name + ':' + f.value),
+    ].join('\n'),
   ),
 )
 async function save() {
@@ -184,7 +309,15 @@ async function save() {
     expandResources([r.id], r)
     await writeStore('SaveResource', r)
     editor.value?.close()
-    changeGroup(r.kind === '分组' ? r.id : r.parent)
+    changeGroup(
+      r.kind === '分组'
+        ? r.id
+        : skillsOnly.value && r.skill
+          ? 'skills'
+          : mcpOnly.value && r.mcp
+            ? 'mcp'
+            : r.parent,
+    )
     if (r.kind !== '分组') select(r.id)
   } catch (e) {
     problem.value = message(e)
@@ -214,7 +347,7 @@ async function favorite(r: Resource) {
 }
 async function move(e: DragEvent, parent: string) {
   const r = byId(e.dataTransfer?.getData('application/codepaw-resource') || '')
-  if (!r || r.parent === parent) return
+  if (!r || r.builtin || r.parent === parent) return
   try {
     await writeStore('SaveResource', { ...r, parent })
   } catch (e) {
@@ -232,8 +365,17 @@ if (pickedText.value) edit()
       <label class="searchbar ml"
         ><Search /><input v-model="query" aria-label="搜索资源" placeholder="搜索名称、标签或内容"
       /></label>
-      <button class="plain" @click="edit(undefined, '分组')"><FolderPlus :size="16" />新建分组</button>
-      <button class="primary" @click="edit()"><Plus :size="16" />新建资源</button>
+      <button v-if="skillsOnly" class="plain" :disabled="saving" @click="skillImport = true">
+        <FolderInput :size="16" />导入技能
+      </button>
+      <div v-else-if="mcpOnly" class="row mcp-import-actions">
+        <button class="plain" @click="importing = 'global'"><FolderInput :size="16" />导入全局 MCP</button>
+        <button class="plain" @click="importing = 'json'"><FileJson :size="16" />导入 JSON</button>
+      </div>
+      <button v-else class="plain" @click="edit(undefined, '分组')"><FolderPlus :size="16" />新建分组</button>
+      <button class="primary" @click="edit()">
+        <Plus :size="16" />{{ skillsOnly ? '新建技能' : mcpOnly ? '新建 MCP' : '新建资源' }}
+      </button>
     </div>
     <div class="shelves">
       <section class="tree scroll">
@@ -251,6 +393,12 @@ if (pickedText.value) edit()
         </button>
         <button class="group-row" :class="{ picked: group === 'recent' }" @click="changeGroup('recent')">
           <Clock3 />最近使用
+        </button>
+        <button class="group-row" :class="{ picked: skillsOnly }" @click="changeGroup('skills')">
+          <Sparkles />Skills<span class="ml">{{ resourceDocs.filter((r) => r.skill).length }}</span>
+        </button>
+        <button class="group-row" :class="{ picked: mcpOnly }" @click="changeGroup('mcp')">
+          <Cable />MCP 服务<span class="ml">{{ resourceDocs.filter((r) => r.mcp).length }}</span>
         </button>
         <div class="row groups-label">
           分组<button class="icon ml" title="添加分组" @click="edit(undefined, '分组')"><Plus /></button>
@@ -285,7 +433,9 @@ if (pickedText.value) edit()
       </section>
       <section class="index scroll">
         <div class="row index-head">
-          <strong class="truncate">{{ folder?.name || '资源列表' }}</strong><small>{{ list.length }}</small>
+          <strong class="truncate">{{
+            folder?.name || (skillsOnly ? '技能列表' : mcpOnly ? 'MCP 服务' : '资源列表')
+          }}</strong><small>{{ list.length }}</small>
           <template v-if="folder"
             ><button class="icon ml" title="编辑分组" @click="edit(folder)"><Pencil /></button>
             <button class="plain lib-danger" title="删除空分组" @click="remove(folder)">
@@ -298,20 +448,33 @@ if (pickedText.value) edit()
           class="doc-row"
           :class="{ picked: r.id === item?.id }"
           @click="select(r.id)"
-          @dblclick="edit(r)"
-          draggable="true"
+          @dblclick="!r.builtin && edit(r)"
+          :draggable="!r.builtin"
           @dragstart="$event.dataTransfer?.setData('application/codepaw-resource', r.id)"
         >
-          <FileText :size="17" /><span class="lib-grow"
+          <component :is="r.skill ? Sparkles : r.mcp ? Cable : FileText" :size="17" /><span class="lib-grow"
             ><strong class="truncate">{{ r.name }}</strong
-            ><ResourceTags v-if="r.tags" :model-value="r.tags" compact /><small v-else class="truncate">{{
-              folderPath(r.parent) || r.text || r.kind
-            }}</small></span
+            ><small v-if="r.builtin" class="truncate"
+              >内置 · {{ r.kind }} · {{ appEnabled ? '按需启用' : '已停用' }}</small
+            ><ResourceTags v-else-if="r.tags" :model-value="r.tags" compact /><small
+              v-else
+              class="truncate"
+              >{{
+                r.mcp
+                  ? r.mcp.transport.toUpperCase() + ' · ' + (r.mcp.global ? '全局启用' : '按需启用')
+                  : r.skill?.description || folderPath(r.parent) || r.text || r.kind
+              }}</small
+            ></span
           ><Star v-if="r.favorite" :size="13" fill="currentColor" />
         </button>
-        <div v-if="!list.length" class="tree-hint">{{ query ? '没有匹配的资源' : '暂无资源' }}</div>
+        <div v-if="!list.length" class="tree-hint">
+          {{ query ? '没有匹配项' : skillsOnly ? '暂无技能' : mcpOnly ? '暂无服务' : '暂无资源' }}
+        </div>
       </section>
-      <section v-if="item" :key="item.id" class="detail scroll">
+      <section v-if="item?.builtin" :key="item.id" class="detail scroll">
+        <CodePawBuiltin :item="item" @copy="copyBuiltin(item)" @open="openBuiltin" />
+      </section>
+      <section v-else-if="item" :key="item.id" class="detail scroll">
         <div class="row actions">
           <span class="row breadcrumb">
             <Folder :size="17" /><span class="truncate" :title="folderPath(item.parent)">{{
@@ -328,7 +491,14 @@ if (pickedText.value) edit()
             >
               <Star :fill="item.favorite ? 'currentColor' : 'none'" />
             </button>
-            <button class="icon" title="复制为新资源" @click="edit(item, item.kind, true)"><Copy /></button>
+            <button
+              v-if="!item.mcp?.source && !item.mcp?.locked"
+              class="icon"
+              title="复制为新资源"
+              @click="item.skill ? loadSkill(item.id, true) : edit(item, item.kind, true)"
+            >
+              <Copy />
+            </button>
             <button class="icon" title="编辑资源" @click="edit(item)"><Pencil /></button>
             <button class="plain lib-danger" title="删除资源" @click="remove(item)">
               <span v-if="confirmDelete === item.id">确认删除</span><Trash2 v-else :size="17" />
@@ -336,18 +506,22 @@ if (pickedText.value) edit()
           </div>
         </div>
         <h1>{{ item.name }}</h1>
+        <p v-if="item.skill" class="skill-description">{{ item.skill.description }}</p>
         <div class="row resource-meta" v-if="item.tags || item.environment || item.kind !== '资源'">
-          <span v-if="item.kind !== '资源'">{{ item.kind }}</span>
+          <span v-if="item.skill" class="row accent"><Sparkles :size="15" />按需引用</span>
+          <span v-else-if="item.mcp" class="row accent"><Cable :size="15" />MCP 服务</span>
+          <span v-else-if="item.kind !== '资源'">{{ item.kind }}</span>
           <span v-if="item.environment">{{ item.environment }}</span>
           <ResourceTags :model-value="item.tags" />
         </div>
-        <div class="row lib-tabs">
+        <SkillActions v-if="item.skill" :item="item" />
+        <div v-if="!item.mcp" class="row lib-tabs">
           <button
             :class="['plain', { picked: !showContext }]"
             :aria-pressed="!showContext"
             @click="showContext = false"
           >
-            资源详情
+            {{ item.skill ? '技能详情' : '资源详情' }}
           </button>
           <button
             :class="['plain', { picked: showContext }]"
@@ -357,12 +531,15 @@ if (pickedText.value) edit()
             <Eye :size="16" />AI 上下文预览
           </button>
         </div>
-        <div v-if="showContext" class="context-view">
+        <div v-if="showContext && !item.mcp" class="context-view">
           <div class="row"><Eye :size="17" />{{ context.length }} 字符</div>
+          <p v-if="services.length" class="lib-muted">随引用启用 MCP · {{ services.join('、') }}</p>
           <pre class="lib-preview">{{ context }}</pre>
         </div>
         <div v-else class="resource-content">
-          <div v-if="item.text" class="markdown resource-text" v-html="markdown.render(item.text)"></div>
+          <McpService v-if="item.mcp" :item="item" />
+          <div v-else-if="item.text" class="markdown resource-text" v-html="markdown.render(item.text)"></div>
+          <SkillFiles v-if="item.skill" :item="item" @reload="loadSkill(item.id)" />
           <section v-if="item.fields.length">
             <h2>自定义字段</h2>
             <dl class="resource-fields">
@@ -373,21 +550,51 @@ if (pickedText.value) edit()
             </dl>
           </section>
           <section v-if="item.refs.length">
-            <h2>关联资源</h2>
+            <h2>{{ item.skill ? '依赖的 MCP 服务' : '关联资源' }}</h2>
             <div class="row linked">
               <button v-for="id in item.refs" :key="id" class="lib-chip" @click="openReference(id)">
-                <Link2 :size="16" /><span class="truncate">{{ byId(id)?.name || '引用失效' }}</span>
+                <component :is="byId(id)?.mcp ? Cable : byId(id)?.skill ? Sparkles : Link2" :size="16" /><span
+                  class="truncate"
+                  >{{ byId(id)?.name || '引用失效' }}</span
+                >
+                <small v-if="item.skill">{{
+                  item.mcpTools?.[id]?.length ? item.mcpTools[id].length + ' 个工具' : '默认工具'
+                }}</small>
               </button>
             </div>
           </section>
           <div class="ref-list">
             <FolderTree :size="17" />
             <span>{{
-              usedBy.length ? '被引用 · ' + usedBy.join('、') : '在会话、待办或任务中输入 @ 引用这份资源'
+              usedBy.length
+                ? '被引用 · ' + usedBy.join('、')
+                : item.mcp
+                  ? '在输入框的 MCP 菜单启用，也可添加到技能或任务。'
+                  : item.skill
+                    ? '在会话、待办或任务中输入 $ 选择这个技能'
+                    : '在会话、待办或任务中输入 @ 引用这份资源'
             }}</span>
           </div>
         </div>
       </section>
+      <div v-else-if="mcpOnly" class="lib-empty">
+        <Cable :size="40" />
+        <h3>{{ query ? '没有匹配的服务' : '按需使用 MCP 工具' }}</h3>
+        <p>从 Codex 或 JSON 导入，也可新建本地、远程服务。<br />在会话中选择，或随技能和任务自动启用。</p>
+        <button v-if="query" class="secondary" @click="query = ''">清空搜索</button>
+        <button v-else class="secondary" @click="importing = 'global'">
+          <FolderInput :size="16" />从 Codex 导入
+        </button>
+      </div>
+      <div v-else-if="skillsOnly" class="lib-empty">
+        <Sparkles :size="40" />
+        <h3>{{ query ? '没有匹配的技能' : '把常用技能存到资源库' }}</h3>
+        <p>按名称搜索技能，或从 ZIP、文件夹导入。<br />在会话、待办和任务中输入 $ 按需引用。</p>
+        <button v-if="query" class="secondary" @click="query = ''">清空搜索</button>
+        <button v-else class="secondary" :disabled="saving" @click="skillImport = true">
+          <FolderInput :size="16" />选择技能来源
+        </button>
+      </div>
       <div v-else class="lib-empty">
         <Library :size="42" />
         <h3>{{ resourceDocs.length ? '当前范围没有资源' : '保存第一份可复用的资料' }}</h3>
@@ -395,17 +602,26 @@ if (pickedText.value) edit()
         <button class="secondary" @click="edit()"><Plus :size="15" />新建资源</button>
       </div>
     </div>
+    <SkillImport v-if="skillImport" @ready="useImport" @close="skillImport = false" />
+    <McpImport
+      v-if="importing"
+      :json="importing === 'json'"
+      :parent="folder?.id || ''"
+      @saved="imported"
+      @close="importing = ''"
+    />
     <dialog
       ref="editor"
       class="lib-dialog lib-editor resource-editor"
       :class="{ 'folder-editor': draft.kind === '分组' }"
       aria-labelledby="resource-editor-title"
-      @close="editorActive = false"
+      @close="editorClosed"
       @cancel.prevent="!saving && editor?.close()"
     >
       <div class="row editor-head">
         <h2 id="resource-editor-title">
-          {{ draft.revision ? '编辑' : '新建' }}{{ draft.kind === '分组' ? '分组' : '资源' }}
+          {{ draft.revision ? '编辑' : '新建'
+          }}{{ draft.kind === '分组' ? '分组' : draft.skill ? '技能' : draft.mcp ? 'MCP 服务' : '资源' }}
         </h2>
         <button class="icon ml" type="button" title="关闭" :disabled="saving" @click="editor?.close()">
           <X />
@@ -413,8 +629,51 @@ if (pickedText.value) edit()
       </div>
       <form v-if="editorActive" @submit.prevent="save">
         <div class="scroll lib-form editor-body">
+          <div v-if="canSwitch" class="inline type-options" role="group" aria-label="资源类型">
+            <button
+              type="button"
+              :aria-pressed="!draft.skill && !draft.mcp"
+              :disabled="saving"
+              @click="changeType('资源')"
+            >
+              <FileText :size="16" />普通资源
+            </button>
+            <button
+              type="button"
+              :aria-pressed="!!draft.skill"
+              :disabled="saving"
+              @click="changeType('Skill')"
+            >
+              <Sparkles :size="16" />Skill
+            </button>
+            <button type="button" :aria-pressed="!!draft.mcp" :disabled="saving" @click="changeType('MCP')">
+              <Cable :size="16" />MCP 服务
+            </button>
+            <button
+              v-if="draft.skill && !draft.skillEdits?.import"
+              class="plain ml"
+              type="button"
+              :disabled="saving || !emptySkill"
+              title="仅可导入到空白技能，避免覆盖草稿"
+              @click="skillImport = true"
+            >
+              <FolderInput :size="16" />导入技能
+            </button>
+          </div>
+          <p v-if="importJob && draft.skill" class="lib-muted">导入来源 · {{ importSource }}</p>
+          <p v-else-if="draft.skillEdits?.import" class="lib-muted">
+            {{ draft.revision ? '已从磁盘重新载入，请核对后保存。' : '保存后将在资源库创建独立副本。'
+            }}{{ draft.skill?.dir }}
+          </p>
           <div :class="draft.kind === '分组' ? 'lib-form' : 'pair resource-name'">
-            <label>名称<input v-model="draft.name" autofocus required placeholder="输入名称" /></label>
+            <label
+              >{{ draft.skill ? '技能名称' : draft.mcp ? '服务名称' : '名称'
+              }}<input
+                v-model="draft.name"
+                autofocus
+                required
+                :placeholder="draft.skill ? '中文、小写字母、数字或连字符' : '输入名称'"
+            /></label>
             <div class="lib-label">
               所属分组
               <ChoiceMenu
@@ -428,57 +687,81 @@ if (pickedText.value) edit()
             </div>
           </div>
           <template v-if="draft.kind !== '分组'">
+            <label v-if="draft.skill"
+              >技能说明<input
+                v-model="draft.skill.description"
+                required
+                placeholder="说明这个技能能做什么、适合何时使用"
+            /></label>
             <div class="lib-label">
               <ResourceTags editable v-model="draft.tags" />
             </div>
-            <div class="lib-label">
-              <label for="resource-body" class="row body-title">正文<span>Markdown</span></label>
-              <div class="instructions">
-                <textarea
-                  id="resource-body"
-                  rows="5"
-                  placeholder="写下希望在其他地方复用的内容"
-                  v-model="draft.text"
-                />
-                <div class="inline">
-                  <ResourceLinks v-model="draft.refs" :exclude="draft.id" />
+            <McpService v-if="draft.mcp" :item="draft" editable />
+            <template v-else>
+              <div class="lib-label">
+                <label for="resource-body" class="row body-title"
+                  >{{ draft.skill ? '技能指令' : '正文'
+                  }}<span>{{ draft.skill ? 'SKILL.md' : 'Markdown' }}</span></label
+                >
+                <div v-if="draft.skill" class="instructions">
+                  <textarea
+                    id="resource-body"
+                    rows="5"
+                    required
+                    placeholder="写下操作步骤和输出要求。名称和说明会自动写入文件头。"
+                    v-model="draft.text"
+                  />
+                </div>
+                <ResourceLinks
+                  v-else
+                  v-model="draft.refs"
+                  v-model:text="draft.text"
+                  :exclude="draft.id"
+                  input-id="resource-body"
+                  placeholder="写下可复用的内容，输入 @ 引用资源，输入 $ 选择技能。"
+                >
                   <button type="button" class="plain lib-add" @click="addField">
                     <Plus :size="16" />添加字段
                   </button>
+                </ResourceLinks>
+                <small v-if="!draft.skill && services.length"
+                  >随引用启用 MCP · {{ services.join('、') }}</small
+                >
+              </div>
+              <SkillFiles v-if="draft.skill" :item="draft" editable @error="problem = $event" />
+              <SkillDependencies v-if="draft.skill" :item="draft" />
+              <label v-if="draft.environment !== undefined">环境<input v-model="draft.environment" /></label>
+              <div v-if="draft.fields.length" class="lib-label custom-fields">
+                自定义字段
+                <div v-for="(f, i) in draft.fields" :key="i" class="row">
+                  <input
+                    class="field-name"
+                    v-model="f.name"
+                    placeholder="字段名"
+                    :aria-label="'字段名 ' + (i + 1)"
+                    required
+                  />
+                  <input v-model="f.value" placeholder="字段值" :aria-label="'字段值 ' + (i + 1)" />
+                  <button type="button" title="移除字段" class="icon" @click="draft.fields.splice(i, 1)">
+                    <X />
+                  </button>
                 </div>
               </div>
-            </div>
-            <label v-if="draft.environment !== undefined">环境<input v-model="draft.environment" /></label>
-            <div v-if="draft.fields.length" class="lib-label custom-fields">
-              自定义字段
-              <div v-for="(f, i) in draft.fields" :key="i" class="row">
-                <input
-                  class="field-name"
-                  v-model="f.name"
-                  placeholder="字段名"
-                  :aria-label="'字段名 ' + (i + 1)"
-                  required
-                />
-                <input v-model="f.value" placeholder="字段值" :aria-label="'字段值 ' + (i + 1)" />
-                <button type="button" title="移除字段" class="icon" @click="draft.fields.splice(i, 1)">
-                  <X />
-                </button>
+              <div class="settings-list">
+                <details class="advanced" @toggle="revealSection">
+                  <summary class="setting">
+                    <Eye :size="17" />AI 上下文预览<span class="lib-muted">{{ context.length }} 字符</span
+                    ><ChevronRight class="ml" :size="18" />
+                  </summary>
+                  <pre class="lib-preview">{{ context }}</pre>
+                </details>
               </div>
-            </div>
-            <div class="settings-list">
-              <details class="advanced" @toggle="revealSection">
-                <summary class="setting">
-                  <Eye :size="17" />AI 上下文预览<span class="lib-muted">{{ context.length }} 字符</span
-                  ><ChevronRight class="ml" :size="18" />
-                </summary>
-                <pre class="lib-preview">{{ context }}</pre>
-              </details>
-            </div>
+            </template>
           </template>
         </div>
         <div class="footbar">
           <div v-if="problem || suspicious" class="lib-error scroll" role="alert">
-            {{ suspicious ? '检测到疑似密码或密钥，请从正文和自定义字段中移除后再保存。' : problem }}
+            {{ suspicious ? '检测到疑似密码或密钥，请移除后再保存。' : problem }}
           </div>
           <div class="row">
             <button type="button" class="plain ml" :disabled="saving" @click="editor?.close()">取消</button>
@@ -492,6 +775,38 @@ if (pickedText.value) edit()
 <style scoped>
 .resources-page .page-head button {
   font-size: 14px;
+}
+.type-options button {
+  border-radius: 9px;
+  padding: 9px 14px;
+  font-size: 14px;
+  border: 1px solid var(--border);
+}
+.mcp-import-actions {
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.type-options button[aria-pressed='true'] {
+  background: var(--selected);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.type-options button.plain {
+  border-color: transparent;
+}
+.detail .skill-description {
+  color: var(--normal);
+  margin: 10px 0 0;
+  line-height: 1.7;
+  font-size: 15px;
+}
+.detail .lib-tabs {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.resource-meta .row,
+.actions .row {
+  gap: 8px;
 }
 .shelves {
   display: grid;
@@ -738,6 +1053,36 @@ if (pickedText.value) edit()
   }
   .doc-row > svg:first-child {
     display: none;
+  }
+}
+@container (max-width: 500px) {
+  .shelves {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto auto minmax(0, 1fr);
+  }
+  .tree {
+    grid-column: auto;
+  }
+  .index {
+    flex-direction: row;
+    padding: 8px 10px;
+    align-items: center;
+    border-right: 0;
+    border-bottom: 1px solid var(--border);
+  }
+  .index-head {
+    padding: 0;
+    gap: 8px;
+  }
+  .index-head:not(:has(button)) {
+    display: none;
+  }
+  .doc-row {
+    width: min(190px, 80%);
+    padding: 8px 12px;
+  }
+  .doc-row small {
+    margin-top: 3px;
   }
 }
 </style>

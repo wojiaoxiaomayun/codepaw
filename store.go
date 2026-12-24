@@ -199,6 +199,7 @@ func (s *workspaceStore) write(fn func(*sql.Tx) error) error {
 }
 
 type workspaceSnapshot struct {
+	TemporaryRoot  string                       `json:"temporaryRoot,omitempty"`
 	SchedulerError string                       `json:"schedulerError,omitempty"`
 	Version        int64                        `json:"version"`
 	State          map[string]string            `json:"state,omitempty"`
@@ -244,7 +245,8 @@ func (b *Board) WorkspaceChanges(after int64) (out workspaceSnapshot, err error)
 	if err = tx.QueryRow("SELECT value FROM state WHERE key='version'").Scan(&out.Version); err != nil {
 		return
 	}
-	out.State = map[string]string{}
+	out.State = map[string]string{"codepawSkill": "enabled"}
+	out.TemporaryRoot = s.temporaryRoot()
 	rows, err := tx.Query("SELECT key,value FROM state")
 	if err != nil {
 		return

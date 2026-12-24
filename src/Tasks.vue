@@ -877,7 +877,7 @@ function ask(t: Task) {
   font-variant-numeric: tabular-nums;
   color: var(--normal);
   border-collapse: separate;
-  border-spacing: 0;
+  border-spacing: 0 var(--item-gap);
 }
 .history-table th {
   padding: 14px;

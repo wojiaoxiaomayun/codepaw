@@ -103,7 +103,12 @@ onBeforeUnmount(() => window.removeEventListener('keydown', shortcuts))
       </div>
       <div class="question-body scroll" ref="body" :key="current.id">
         <h3 :id="headingId">{{ current.question }}</h3>
-        <div class="options" v-if="current.options?.length" role="group" :aria-labelledby="headingId">
+        <div
+          class="options item-list"
+          v-if="current.options?.length"
+          role="group"
+          :aria-labelledby="headingId"
+        >
           <button
             v-for="(option, i) in current.options"
             :key="i"

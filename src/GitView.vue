@@ -1,6 +1,9 @@
 <script lang="ts">
 const drafts = new Map<string, string>()
 let lastRoot = ''
+// A single read-only preview avoids a blank loading page on a quick return.
+// Always revalidate locally before enabling writes or requesting a patch.
+let preview: { path: string; repo: GitStatus; revision: number } | undefined
 </script>
 
 <script setup lang="ts">
@@ -38,12 +41,14 @@ import ChoiceMenu from './ChoiceMenu.vue'
 import { projectOptions } from './projectOptions'
 import GitDiff from './GitDiff.vue'
 import GitChanges from './GitChanges.vue'
+import GitIgnore from './GitIgnore.vue'
 import GitActions from './GitActions.vue'
 import GitConflict from './GitConflict.vue'
 import {
   branchRevision,
   fileKey,
   type GitFile,
+  type IgnoreChange,
   type GitStatus,
   type GitAction,
   type SyncResult,
@@ -64,12 +69,14 @@ const selected = ref('')
 const search = ref('')
 const failure = ref('')
 const loading = ref(false)
+const restoring = ref(false)
 const writing = ref(false)
 const generating = ref(false)
 const draft = ref('')
 const generatedNote = ref('')
 const replacedDraft = ref('')
 const confirm = ref<HTMLDialogElement>()
+const ignoreMenu = ref<InstanceType<typeof GitIgnore>>()
 const actions = ref<InstanceType<typeof GitActions>>()
 const running = ref<GitAction>()
 const problem = ref('')
@@ -92,6 +99,7 @@ const confirmLabel = computed(() => (confirming.value === 'stageAll' ? '全部�
 const merging = computed(() => repo.value?.operation === 'MERGE_HEAD')
 const busy = computed(() => loading.value || writing.value || generating.value)
 const hint = computed(() => {
+  if (restoring.value) return '正在核对本地变更…'
   if (conflicts.value.length) return '选择冲突文件，处理后逐个暂存'
   if (merging.value) return '冲突已解决，可完成合并'
   if (repo.value?.operation) return '请在外部 Git 中完成当前操作'
@@ -163,7 +171,7 @@ async function refresh(prefer?: string) {
       failure.value = message(e)
     }
   } finally {
-    if (!job.signal.aborted) loading.value = false
+    if (!job.signal.aborted) loading.value = restoring.value = false
   }
 }
 function reset() {
@@ -175,7 +183,7 @@ function reset() {
   running.value = undefined
   problem.value = ''
   edits.clear()
-  loading.value = writing.value = generating.value = false
+  loading.value = restoring.value = writing.value = generating.value = false
 }
 watch(
   cwd,
@@ -184,23 +192,32 @@ watch(
     repo.value = undefined
     selected.value = search.value = failure.value = draft.value = generatedNote.value = ''
     if (path) {
+      if (preview && same(path, preview.path) && preview.revision === branchRevision.value) {
+        restoring.value = true
+        repo.value = preview.repo
+        draft.value = drafts.get(draftKey.value) || ''
+      }
+      preview = undefined
       lastRoot = path
       void refresh()
     }
   },
   { immediate: true },
 )
-async function reload(force = true) {
+async function reload() {
   if (busy.value) return
+  const token = epoch
   await refresh()
-  void actions.value?.checkRemote(force)
+  if (token === epoch) void actions.value?.checkRemote(true)
 }
 function onFocus() {
-  void reload(false)
+  if (!busy.value) void refresh()
 }
 watch(branchRevision, () => void refresh())
 onMounted(() => window.addEventListener('focus', onFocus))
 onUnmounted(() => {
+  if (repo.value && !writing.value && !repo.value.operation && (!loading.value || restoring.value))
+    preview = { path: lastRoot, repo: repo.value, revision: branchRevision.value }
   reset()
   window.removeEventListener('focus', onFocus)
 })
@@ -209,7 +226,7 @@ function showConflicts() {
   search.value = ''
   if (conflicts.value.length) selected.value = fileKey(conflicts.value[0])
 }
-async function write(action: GitFile | BatchAction | GitAction | Resolution | Discard) {
+async function write(action: GitFile | BatchAction | GitAction | Resolution | Discard | IgnoreChange) {
   const s = repo.value
   if (
     !s ||
@@ -271,6 +288,9 @@ async function write(action: GitFile | BatchAction | GitAction | Resolution | Di
         if (token === epoch) draft.value = replacedDraft.value = generatedNote.value = ''
       }
       toast(notices.join(' · ') || '已是最新状态')
+    } else if ('ignore' in action) {
+      const changed = await call<boolean>('Board.GitIgnore', s.root, s.version, action.ignore, action.dir)
+      if (token === epoch) toast((changed ? '已添加到 ' : '规则已存在于 ') + action.dir + '.gitignore')
     } else if ('files' in action) {
       const paths = action.files.map((file) => file.path)
       await call('Board.GitDiscard', s.root, s.version, paths, action.stamp)
@@ -388,7 +408,7 @@ async function copy() {
         <FolderPlus />
       </button>
       <button class="icon" :disabled="busy || !cwd" title="刷新变更" @click="reload()">
-        <RefreshCw :class="{ spin: loading }" />
+        <RefreshCw :class="{ spin: loading && !restoring }" />
       </button>
     </div>
     <div v-if="!repo" class="empty">
@@ -447,7 +467,7 @@ async function copy() {
           </div>
           <textarea
             v-model="draft"
-            :readonly="generating || writing"
+            :readonly="restoring || generating || writing"
             :placeholder="generating ? 'Codex 正在生成…' : merging ? '留空使用默认合并说明' : '描述本次变更…'"
             rows="3"
             aria-label="提交说明"
@@ -500,6 +520,7 @@ async function copy() {
             @select="selected = fileKey($event)"
             @stage="write"
             @discard="askDiscard"
+            @context="(event, path) => ignoreMenu?.open(event, path)"
             @batch="askBatch(i === 1 ? 'unstageAll' : 'stageAll')"
           />
           <div v-if="!repo.files.length" class="no-rows">没有更改</div>
@@ -523,6 +544,7 @@ async function copy() {
           merging ? '点击「完成合并」记录合并结果' : '当前分支没有未提交的更改'
         }}</span>
       </div>
+      <GitIgnore v-if="!repo.operation" ref="ignoreMenu" :repo="repo" :disabled="busy" @save="write" />
       <dialog ref="confirm" @click.self="confirm?.close()" @close="discardJob?.abort()">
         <div class="modal">
           <div class="row modal-title">
@@ -587,9 +609,6 @@ async function copy() {
   border-radius: 99px;
   padding-inline: 11px;
   font-weight: 550;
-}
-.repo-bar .icon + .icon {
-  margin-left: -6px;
 }
 .repo-path,
 .branch-name {
@@ -692,7 +711,7 @@ async function copy() {
   background: color-mix(in srgb, var(--red) 20%, transparent);
 }
 .searchbar {
-  margin: 12px 13px 3px;
+  margin: 12px 13px 6px;
   flex-shrink: 0;
   background: var(--surface);
   height: 32px;

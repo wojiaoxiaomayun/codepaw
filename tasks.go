@@ -47,6 +47,7 @@ type taskDefinition struct {
 	Session    string   `json:"session"`
 	Target     string   `json:"target"`
 	Refs       []string `json:"refs"`
+	AppAccess  string   `json:"appAccess,omitempty"`
 	History    string   `json:"history"`
 	Paths      []string `json:"paths"`
 	Structured bool     `json:"structured"`
@@ -85,18 +86,18 @@ func digest(data []byte) string { return fmt.Sprintf("%x", sha256.Sum256(data)) 
 // Check the fields of all referenced resources, including nested references.
 func taskInputs(q queryOne, t taskDefinition) ([]resource, string, error) {
 	all := []resource{}
-	visited := map[string]bool{}
+	kinds := map[string]string{}
 	var visit func(string) error
 	visit = func(id string) error {
-		if visited[id] {
+		if _, seen := kinds[id]; seen {
 			return nil
 		}
-		visited[id] = true
 		var r resource
 		var body string
 		if q.QueryRow("SELECT body FROM resources WHERE id=?", id).Scan(&body) != nil || json.Unmarshal([]byte(body), &r) != nil || r.Kind == "分组" {
 			return errors.New("引用资源失效，请编辑任务")
 		}
+		kinds[id] = r.Kind
 		all = append(all, r)
 		for _, sub := range r.Refs {
 			if err := visit(sub); err != nil {
@@ -111,9 +112,40 @@ func taskInputs(q queryOne, t taskDefinition) ([]resource, string, error) {
 		}
 	}
 	h := sha256.New()
+	if t.AppAccess != "" {
+		if t.AppAccess != "read" && t.AppAccess != "todos" {
+			return nil, "", errors.New("无效的 CodePaw 授权范围")
+		}
+		json.NewEncoder(h).Encode([]string{"codepaw_app", t.AppAccess})
+	}
 	for _, r := range all {
+		if r.Kind == "MCP" {
+			signature, err := mcpSignature(r)
+			if err != nil {
+				return nil, "", fmt.Errorf("%w · %s · %v", errConfirmTask, r.Name, err)
+			}
+			json.NewEncoder(h).Encode([]string{r.ID, signature})
+			continue
+		}
+		if r.Kind == "Skill" {
+			if r.Skill == nil || checkSkill(r) != nil {
+				return nil, "", fmt.Errorf("%w · 请先在资源库同步技能 %s", errConfirmTask, r.Name)
+			}
+			json.NewEncoder(h).Encode([]string{r.ID, r.Skill.Hash})
+			if len(r.Refs) > 0 {
+				json.NewEncoder(h).Encode([]any{r.Refs, r.MCPTools})
+			}
+			continue
+		}
 		// Preserve the v5 signature of ordinary resources so existing schedules keep running.
 		json.NewEncoder(h).Encode([]any{r.ID, r.Environment, r.Fields, "", ""})
+		// A direct link can enable the service defaults even if it was already
+		// visited through a skill that grants only a subset of its tools.
+		for _, id := range r.Refs {
+			if kinds[id] == "MCP" {
+				json.NewEncoder(h).Encode([]string{r.ID, id})
+			}
+		}
 	}
 	return all, fmt.Sprintf("%x", h.Sum(nil)), nil
 }

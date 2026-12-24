@@ -30,6 +30,7 @@ const emit = defineEmits<{
   select: [file: GitFile]
   stage: [file: GitFile]
   discard: [files: GitFile[]]
+  context: [event: MouseEvent | KeyboardEvent, path: string]
   batch: []
 }>()
 const discardable = computed(() => props.files.filter((file) => file.discardable))
@@ -37,6 +38,10 @@ const folded = reactive(new Set<string>())
 const expanded = ref(true)
 const limit = ref(350)
 const rows = computed(() => fileTree(props.files, folded, props.staged ? 'index' : 'work'))
+function context(event: MouseEvent | KeyboardEvent, row: (typeof rows.value)[number]) {
+  if (!props.disabled && !props.conflicts && !props.locked && !row.file?.blocked)
+    emit('context', event, row.path)
+}
 function toggle(key: string) {
   if (folded.has(key)) folded.delete(key)
   else folded.add(key)
@@ -47,7 +52,7 @@ function title(f: GitFile) {
 </script>
 
 <template>
-  <section v-if="files.length" class="file-group">
+  <section v-if="files.length" class="file-group item-list">
     <div class="tree-header row">
       <button class="tree-heading" :aria-expanded="expanded" @click="expanded = !expanded">
         <ChevronDown v-if="expanded" :size="15" /><ChevronRight v-else :size="15" />
@@ -60,7 +65,9 @@ function title(f: GitFile) {
         v-if="allowDiscard && discardable.length"
         class="plain batch discard"
         :disabled="disabled"
-        :title="'撤销' + (filtered ? '筛选结果中的' : '全部') + '未暂存更改 · ' + discardable.length + ' 个文件'"
+        :title="
+          '撤销' + (filtered ? '筛选结果中的' : '全部') + '未暂存更改 · ' + discardable.length + ' 个文件'
+        "
         @click="emit('discard', discardable)"
       >
         <Undo2 :size="15" />{{ filtered ? '撤销筛选项' : '全部撤销' }}
@@ -88,6 +95,8 @@ function title(f: GitFile) {
         class="tree-row row"
         :class="{ active: row.key === selected }"
         :style="{ paddingLeft: 8 + Math.min(6, row.depth) * 13 + 'px' }"
+        @contextmenu.prevent.stop="context($event, row)"
+        @keydown.shift.f10.prevent.stop="context($event, row)"
       >
         <button
           v-if="!row.file"
@@ -146,7 +155,7 @@ function title(f: GitFile) {
   margin-top: 5px;
 }
 .tree-header {
-  gap: 3px;
+  gap: var(--item-gap);
 }
 .batch {
   flex: none;
@@ -165,7 +174,6 @@ function title(f: GitFile) {
   width: 100%;
   border-radius: 6px;
   min-height: 30px;
-  gap: 3px;
   font-size: 13px;
 }
 .tree-heading {
@@ -177,6 +185,7 @@ function title(f: GitFile) {
   gap: 4px;
 }
 .tree-row {
+  gap: var(--item-gap);
   padding-right: 3px;
   color: var(--normal);
 }

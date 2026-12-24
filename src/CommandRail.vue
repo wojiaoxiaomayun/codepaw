@@ -162,7 +162,7 @@ function action(
     @dragover.stop.prevent
     @drop.stop.prevent
   >
-    <div class="rail-items scroll" v-if="entries.length">
+    <div class="rail-items item-list scroll" v-if="entries.length">
       <button
         v-for="(c, i) in entries"
         :key="c.id"
@@ -303,9 +303,6 @@ function action(
   width: 28px;
   height: 29px;
   outline-offset: -2px;
-}
-.command-button + .command-button {
-  margin-top: 3px;
 }
 .highlighted {
   background: var(--selected);

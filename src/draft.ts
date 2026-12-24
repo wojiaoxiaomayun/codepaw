@@ -1,5 +1,6 @@
 import { reactive, ref } from 'vue'
 import { expandResources } from './resources'
+import type { McpSelection } from './mcp'
 import { pasteElements, pastePreview, validPastes, type PasteRange, type TextElement } from './pastes'
 
 export type Attachment = {
@@ -12,6 +13,7 @@ export type Attachment = {
 }
 export type ReplyQuote = { text: string; comment: string }
 export type Draft = {
+  mcp?: McpSelection
   text: string
   files: Attachment[]
   quotes?: ReplyQuote[]
@@ -129,6 +131,7 @@ export function restoreDraft(draft: Draft, current: Draft) {
   }
   current.text = [draft.text, current.text].filter(Boolean).join('\n')
   current.files.unshift(...draft.files)
+  if (draft.mcp) current.mcp = { ...draft.mcp, ...current.mcp }
   if (draft.quotes?.length) current.quotes = [...draft.quotes, ...(current.quotes || [])]
 }
 
@@ -140,7 +143,12 @@ function quoteBlock({ text, comment }: ReplyQuote) {
   return '[引用回复]\n' + body + (note ? '\n用户评论：' + note : '') + '\n[/引用回复]'
 }
 
-export function inputs(draft: Draft): Content[] {
+export function attachResource(draft: Draft, r: { id: string; name: string }) {
+  if (!draft.files.some((f) => f.kind === 'resource' && f.data === r.id))
+    draft.files.push({ kind: 'resource', data: r.id, name: r.name, size: 0 })
+}
+
+export function inputs(draft: Draft, skillHashes?: Record<string, string>): Content[] {
   const parts: Content[] = []
   const skills = draft.files.filter((f) => f.kind === 'skill')
   const ranges = validPastes(draft.text, draft.pastes)
@@ -153,8 +161,14 @@ export function inputs(draft: Draft): Content[] {
       return ['[引用会话 ' + JSON.stringify(f.name) + ']\n会话 ID：' + f.threadId + '\n[/引用会话]']
     return []
   })
-  const refs=draft.files.filter(f=>f.kind==='resource').map(f=>f.data||'')
-  if(refs.length) snippets.push('[文本附件 "资源库"]\n'+expandResources(refs).text+'\n[/文本附件]')
+  const refs = draft.files.filter((f) => f.kind === 'resource').map((f) => f.data || '')
+  if (refs.length) {
+    const { entries, text } = expandResources(refs)
+    if (skillHashes) {
+      for (const r of entries) if (r.skill && !r.builtin) skillHashes[r.id] = r.skill.hash
+    }
+    if (text) snippets.push('[文本附件 "资源库"]\n' + text + '\n[/文本附件]')
+  }
   const text = [prompt, ...(draft.quotes || []).map(quoteBlock), ...snippets].filter(Boolean).join('\n\n')
   if (text) {
     const part: Content = { type: 'text', text }

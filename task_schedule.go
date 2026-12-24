@@ -199,6 +199,17 @@ func newRun(t taskDefinition, source string, now int64) taskRun {
 }
 
 func (b *Board) QueueTask(id, retry string) (string, error) {
+	return b.queueTask(id, retry, "")
+}
+
+func (b *Board) QueueReviewedTask(id, revision string) (string, error) {
+	if revision == "" {
+		return "", errConflict
+	}
+	return b.queueTask(id, "", revision)
+}
+
+func (b *Board) queueTask(id, retry, revision string) (string, error) {
 	s, err := b.library()
 	if err != nil {
 		return "", err
@@ -208,6 +219,9 @@ func (b *Board) QueueTask(id, retry string) (string, error) {
 		task, err := getTask(tx, id)
 		if err != nil {
 			return err
+		}
+		if revision != "" && task.Revision != revision {
+			return errConflict
 		}
 		if task.Approval == "" {
 			return errReviewTask

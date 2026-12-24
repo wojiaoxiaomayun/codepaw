@@ -320,6 +320,7 @@ defineExpose({ open, toggle })
   border-bottom: 1px solid var(--border);
 }
 .panel-toggle {
+  padding-block: 4px;
   font-size: 12.5px;
   gap: 6px;
   color: var(--normal);
@@ -339,8 +340,9 @@ small {
 }
 .terminal-tabs {
   min-width: 0;
-  height: 100%;
-  gap: 2px;
+  align-self: flex-end;
+  height: calc(100% - var(--item-gap));
+  gap: var(--item-gap);
   overflow-x: auto;
   overflow-y: hidden;
   scrollbar-width: none;
@@ -348,9 +350,10 @@ small {
 .terminal-item {
   max-width: 200px;
   flex: none;
-  gap: 0;
+  gap: var(--item-gap);
   height: 100%;
-  padding: 2px 6px 0 0;
+  padding-right: 6px;
+  border-radius: 7px 7px 0 0;
   color: var(--muted);
   border-bottom: 2px solid transparent;
 }
@@ -390,7 +393,7 @@ small {
   width: 154px;
 }
 .terminal-actions {
-  gap: 1px;
+  gap: var(--item-gap);
   flex: none;
 }
 .terminal-actions .divider {

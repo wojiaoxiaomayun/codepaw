@@ -33,6 +33,7 @@ export const icons = {
 }
 export type Command = {
   id: string
+  revision: string
   name: string
   command: string
   icon: keyof typeof icons
@@ -44,6 +45,7 @@ export type Command = {
 export function newCommand(): Command {
   return {
     id: crypto.randomUUID(),
+    revision: '',
     name: '',
     command: '',
     icon: 'Play',
@@ -54,11 +56,19 @@ export function newCommand(): Command {
   }
 }
 export function copyCommand(task: Command): Command {
-  return { ...task, id: crypto.randomUUID(), name: task.name + ' 副本' }
+  return { ...task, id: crypto.randomUUID(), revision: '', name: task.name + ' 副本' }
 }
 
 const prefix = 'codepaw.commands.v1:'
 const catalog = reactive(new Map<string, Command[]>())
+// Use the original ID as the initial version of imported and legacy entries.
+function versioned(c: Command) {
+  return c.revision ? c : { ...c, revision: c.id }
+}
+window.addEventListener('storage', (event) => {
+  if (event.key === null) catalog.clear()
+  else if (event.key.startsWith(prefix)) catalog.delete(event.key.slice(prefix.length))
+})
 export function commands(cwd: string): Command[] {
   const key = normalize(cwd)
   if (!catalog.has(key)) {
@@ -66,7 +76,9 @@ export function commands(cwd: string): Command[] {
     try {
       const saved = JSON.parse(localStorage.getItem(prefix + key) || '[]')
       if (Array.isArray(saved))
-        list = saved.filter((c) => c?.id && Object.hasOwn(icons, c.icon) && typeof c.command === 'string')
+        list = saved
+          .filter((c) => c?.id && Object.hasOwn(icons, c.icon) && typeof c.command === 'string')
+          .map(versioned)
     } catch {
       toast('读取快捷指令失败')
     }
@@ -77,8 +89,47 @@ export function commands(cwd: string): Command[] {
 
 export function saveCommands(cwd: string, list: Command[]) {
   const key = normalize(cwd)
-  localStorage.setItem(prefix + key, JSON.stringify(list))
-  catalog.set(key, list)
+  const entries = list.map(versioned)
+  localStorage.setItem(prefix + key, JSON.stringify(entries))
+  catalog.set(key, entries)
+}
+
+export function validateCommand(task: Command): Command {
+  const saved = { ...task, name: task.name.trim(), command: task.command.trim(), dir: task.dir.trim() }
+  if (!saved.name || !saved.command) throw Error('请填写指令名称和命令')
+  if (saved.name.length > 60) throw Error('指令名称最多 60 个字符')
+  if (!Object.hasOwn(icons, saved.icon)) throw Error('请选择有效的指令图标')
+  if (/^([a-z]:|[\\/])|(^|[\\/])\.\.([\\/]|$)/i.test(saved.dir)) throw Error('请填写项目内的相对目录')
+  parseEnv(saved.env)
+  return saved
+}
+export function currentCommand(cwd: string, id: string, revision: string) {
+  const entry = commands(cwd).find((c) => c.id === id)
+  if (!entry || entry.revision !== revision) throw Error('快捷指令不存在或版本已变化，请重新查询')
+  return entry
+}
+export function saveCommand(cwd: string, task: Command) {
+  const saved = { ...validateCommand(task), revision: crypto.randomUUID() }
+  const entries = commands(cwd).slice()
+  if (task.revision) {
+    const original = currentCommand(cwd, task.id, task.revision)
+    entries[entries.indexOf(original)] = saved
+  } else entries.push(saved)
+  saveCommands(cwd, entries)
+  return saved
+}
+export function deletableCommand(cwd: string, id: string, revision: string) {
+  const item = currentCommand(cwd, id, revision)
+  if (history(cwd, id).some(active)) throw Error('请先停止正在运行的指令')
+  return item
+}
+export function deleteCommand(cwd: string, id: string, revision: string) {
+  deletableCommand(cwd, id, revision)
+  saveCommands(
+    cwd,
+    commands(cwd).filter((c) => c.id !== id),
+  )
+  forget(cwd, id)
 }
 function moveCommand(cwd: string, from: number, to: number) {
   const list = commands(cwd).slice()
@@ -237,23 +288,32 @@ export async function execute({ cwd, task, restart, parallel }: CommandDialog) {
   const list = history(cwd, task.id).filter(active)
   if (list.length && !(task.parallel && (parallel || restart))) return openTerminal(list[0])
   try {
-    const env = parseEnv(task.env)
-    const ready = call<string>('Board.CommandStart', cwd, { command: task.command, dir: task.dir, env })
-    const run = shallowReactive<Run>({
-      key: crypto.randomUUID(),
-      cwd,
-      task,
-      ready,
-      id: '',
-      state: 'starting',
-      started: Date.now(),
-      output: new Output(),
-    })
-    runs.set(runKey(cwd, task.id), [run, ...list])
-    await read(run)
+    startCommand(cwd, task, !!(parallel || restart))
   } catch (e) {
     toast(message(e))
   }
+}
+// The terminal reader owns the lifetime of the process. Callers only need to
+// wait for startup, including when a development server runs indefinitely.
+export function startCommand(cwd: string, saved: Command, parallel = false) {
+  const task = currentCommand(cwd, saved.id, saved.revision)
+  const list = history(cwd, task.id).filter(active)
+  if (list.length && !(parallel && task.parallel)) throw Error('快捷指令已经在运行')
+  const env = parseEnv(task.env)
+  const ready = call<string>('Board.CommandStart', cwd, { command: task.command, dir: task.dir, env })
+  const run = shallowReactive<Run>({
+    key: crypto.randomUUID(),
+    cwd,
+    task,
+    ready,
+    id: '',
+    state: 'starting',
+    started: Date.now(),
+    output: new Output(),
+  })
+  runs.set(runKey(cwd, task.id), [run, ...list])
+  void read(run)
+  return run
 }
 async function read(run: Run) {
   try {

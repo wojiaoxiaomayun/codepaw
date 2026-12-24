@@ -27,7 +27,7 @@ import {
   commands,
   commandDialog,
   execute,
-  forget,
+  deleteCommand,
   history,
   icons,
   importScript,
@@ -36,7 +36,7 @@ import {
   useCommandOrder,
   newCommand,
   openTerminal,
-  parseEnv,
+  saveCommand,
   saveCommands,
   states,
   stop,
@@ -133,25 +133,12 @@ function apply() {
       return
     }
     if (page.value === 'delete') {
-      if (history(cwd.value, task.id).some(active)) throw Error('请先停止正在运行的指令')
-      saveCommands(
-        cwd.value,
-        list.value.filter((c) => c.id !== task.id),
-      )
-      forget(cwd.value, task.id)
+      deleteCommand(cwd.value, task.id, task.revision)
     } else if (page.value === 'import') {
       if (!selected.value.length) return
       saveCommands(cwd.value, [...list.value, ...selected.value])
     } else if (page.value === 'edit') {
-      const saved = { ...task, name: task.name.trim(), command: task.command.trim(), dir: task.dir.trim() }
-      if (!saved.name || !saved.command) throw Error('请填写指令名称和命令')
-      if (/^([a-z]:|[\\/])|(^|[\\/])\.\.([\\/]|$)/i.test(saved.dir)) throw Error('请填写项目内的相对目录')
-      parseEnv(saved.env)
-      const entries = list.value.slice()
-      const index = entries.findIndex((c) => c.id === saved.id)
-      if (index === -1) entries.push(saved)
-      else entries[index] = saved
-      saveCommands(cwd.value, entries)
+      saveCommand(cwd.value, task)
     }
     back()
   } catch (e) {
@@ -345,7 +332,7 @@ function importFromDraft() {
             >
             <span class="ml subtle">{{ scripts?.manager }} · 已选 {{ selected.length }} 项</span>
           </div>
-          <div class="scripts scroll">
+          <div class="scripts item-list scroll">
             <label v-for="s in candidates" :key="s.name" class="row command-row">
               <input type="checkbox" v-model="checked" :value="s.name" :disabled="!!s.reason" />
               <span class="description"
@@ -471,7 +458,7 @@ p {
   bottom: -1px;
 }
 .command-row .row {
-  gap: 3px;
+  gap: var(--item-gap);
 }
 .description {
   display: flex;

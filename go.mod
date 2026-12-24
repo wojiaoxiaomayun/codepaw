@@ -9,9 +9,11 @@ require (
 	github.com/egoist/mygo v1.0.0-beta.14
 	github.com/google/uuid v1.6.0
 	github.com/nfnt/resize v0.0.0-20180221191011-83c6a9932646
+	github.com/pelletier/go-toml/v2 v2.2.2
 	github.com/tc-hib/winres v0.3.1
 	github.com/tidwall/pretty v1.2.0
 	golang.org/x/sys v0.50.0
+	gopkg.in/yaml.v3 v3.0.1
 	modernc.org/sqlite v1.52.0
 )
 

@@ -59,7 +59,8 @@ export function fileKey(f: GitFile) {
   return (f.staged ? 'index:' : 'work:') + f.path
 }
 
-type TreeRow = { key: string; depth: number; name: string; file?: GitFile }
+export type IgnoreChange = { ignore: string; dir: string }
+type TreeRow = { key: string; depth: number; name: string; path: string; file?: GitFile }
 type Folder = { folders: Map<string, Folder>; files: GitFile[] }
 export function fileTree(files: GitFile[], folded: Set<string>, scope: string) {
   const folder = (): Folder => ({ folders: new Map(), files: [] })
@@ -81,11 +82,17 @@ export function fileTree(files: GitFile[], folded: Set<string>, scope: string) {
         child = next
       }
       const key = prefix + name + '/'
-      rows.push({ key, name, depth })
+      rows.push({ key, name, depth, path: key.slice(scope.length + 1) })
       if (!folded.has(key)) visit(child, key, depth + 1)
     }
     for (const file of dir.files)
-      rows.push({ file, key: fileKey(file), depth, name: file.path.replace(/\/$/, '').split('/').pop()! })
+      rows.push({
+        file,
+        key: fileKey(file),
+        depth,
+        path: file.path,
+        name: file.path.replace(/\/$/, '').split('/').pop()!,
+      })
   }
   visit(root, scope + '/', 0)
   return rows

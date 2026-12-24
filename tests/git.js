@@ -148,6 +148,14 @@ async (page) => {
   })
   await page.goto('http://127.0.0.1:51389/')
   const git = page.locator('.git-view')
+  const checkTree = async () => {
+    const rows = git.locator('.tree-header, .tree-row')
+    check(await rows.evaluateAll(items => items.length > 1 && items.every((item, i) => {
+      const buttons = [...item.querySelectorAll('button')].map(el => el.getBoundingClientRect())
+      return (!i || item.getBoundingClientRect().top - items[i - 1].getBoundingClientRect().bottom >= 4) &&
+        buttons.every((button, j) => !j || button.left - buttons[j - 1].right >= 4)
+    })), 'Git file tree rows or actions touch')
+  }
   const commit = git.locator('.commit')
   const expectCommitHint = async (text) => {
     await commit.click()
@@ -171,6 +179,7 @@ async (page) => {
   check((await git.locator('.cell.insert .ln').first().innerText()) === '18', 'line numbers')
   check((await git.locator('.diff-row').first().locator('.cell').count()) === 2, 'not side-by-side')
   await page.mouse.move(40, 40)
+  await checkTree()
   await page.screenshot({ path: 'build/git-dark.png' })
   const discard = git.locator('.tree-header .discard')
   const dialog = git.locator('dialog[open]')
@@ -248,6 +257,7 @@ async (page) => {
   await git.locator('.cell.delete').first().waitFor()
   await page.locator('.topbar button[title$="色主题"]').click()
   await page.setViewportSize({ width: 820, height: 590 })
+  await checkTree()
   await page.screenshot({ path: 'build/git-small.png' })
   for (const selector of ['.git-view', '.file-list', '.git-diff', '.code'])
     check(

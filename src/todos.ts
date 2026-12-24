@@ -2,6 +2,7 @@ import { computed, reactive, watch } from 'vue'
 import { call } from 'mygo-runtime'
 import { collection, library, nativeStore, refreshStore, writeStore } from './store'
 import { normalize } from './groups'
+import { appSkillId } from './codepaw'
 import type { SessionConfig } from './defaults'
 import { hasDraft, reading, type Draft } from './draft'
 import { deleteFiles, readFiles, writeFiles } from './todoFiles'
@@ -30,6 +31,7 @@ export type Todo = {
   target?: TodoTarget
   files?: { id: string; names: string[] }
   resourceIds?: string[]
+  mcp?: Draft['mcp']
   run?: TodoRun
   queue?: { at: number; wasDone: boolean }
 }
@@ -209,13 +211,19 @@ async function persist(todo: Todo, previous?: Todo) {
   return next
 }
 
+function checkTodoResources(files: Draft['files']) {
+  if (files.some((f) => f.kind === 'resource' && f.data === appSkillId))
+    throw Error('待办不能授予应用操作权限，请在会话或任务中选择内置技能')
+}
+
 export async function todoDraft(todo: Todo): Promise<Draft> {
   const files: Draft['files'] = todo.files
     ? nativeStore()
       ? JSON.parse(await call<string>('Board.TodoFiles', todo.files.id))
       : await readFiles(todo.files.id)
     : []
-  const draft = { text: todo.title, files, pastes: todo.pastes, mentions: todo.mentions }
+  const draft = { text: todo.title, files, pastes: todo.pastes, mentions: todo.mentions, mcp: todo.mcp }
+  checkTodoResources(files)
   if (reading(draft) || !hasDraft(draft)) throw new Error('待办内容不完整，请重新编辑')
   return draft
 }
@@ -228,6 +236,7 @@ export async function saveTodo(
   target?: TodoTarget,
 ) {
   if (!hasDraft(draft) || reading(draft)) throw new Error('请填写待办内容或等待附件读取完成')
+  checkTodoResources(draft.files)
   if (item && (isRunning(item) || item.queue)) throw new Error('排队或执行中暂时不能编辑')
   if (target && !cwd) throw new Error('请先选择执行项目')
   if (draft.files.some((f) => f.kind === 'skill' && f.cwd && normalize(f.cwd) !== normalize(cwd)))
@@ -252,7 +261,13 @@ export async function saveTodo(
         options: { ...options },
         target,
         files,
-          resourceIds: draft.files.filter((f) => f.kind === 'resource').map((f) => f.data || ''),
+        mcp: draft.mcp,
+        resourceIds: [
+          ...new Set([
+            ...draft.files.filter((f) => f.kind === 'resource').map((f) => f.data || ''),
+            ...Object.keys(draft.mcp || {}).filter((id) => draft.mcp?.[id] !== false),
+          ]),
+        ],
         done: item?.done ?? false,
         run: item && normalize(cwd) === normalize(item.cwd) ? item.run : undefined,
       },
@@ -264,6 +279,11 @@ export async function saveTodo(
   }
   if (item?.files && !nativeStore()) void deleteFiles(item.files.id).catch(console.warn)
   return next
+}
+
+export function editTodoTitle(todo: Todo, title: string) {
+  if (isRunning(todo) || todo.queue) throw Error('待办正在排队或执行')
+  return persist({ ...todo, title, pastes: undefined, mentions: undefined }, todo)
 }
 
 export function updateRun(todo: Todo, run: TodoRun) {

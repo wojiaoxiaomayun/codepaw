@@ -29,6 +29,7 @@ import {
 } from 'lucide-vue-next'
 import {
   chooseFolder,
+  isTemporary,
   listThreads,
   message,
   nameOf,
@@ -43,14 +44,23 @@ import {
   type Session,
   type Thread,
 } from './board'
-import { attach, preview, reading, type Draft, type FileSource } from './draft'
+import { attach, attachResource, preview, reading, type Draft, type FileSource } from './draft'
 import { chooseFiles, droppedFiles, pastedFiles } from './localFiles'
 import { longText } from './textPreview'
 import PasteEditor from './PasteEditor.vue'
 import ReplyQuotes from './ReplyQuotes.vue'
+import McpPicker from './McpPicker.vue'
 import { foldPaste, outsidePastes } from './pastes'
 import { attachThread, threadChoices } from './threadReferences'
-import { byId, expandResources, label as resourceLabel, matches, previewResource, resourceDocs } from './resources'
+import {
+  byId,
+  expandResources,
+  label as resourceLabel,
+  librarySkills,
+  matches,
+  previewResource,
+  ordinaryResources,
+} from './resources'
 import { fileToken, isMarkdown, isPreviewImage, previewInputs, type InsertRange } from './fileRefs'
 
 const props = defineProps<{
@@ -60,6 +70,7 @@ const props = defineProps<{
   label?: string
   hint?: string
   editing?: boolean
+  noAppSkill?: boolean
 }>()
 const emit = defineEmits<{ submit: []; steer: []; new: []; project: [path: string]; diff: [] }>()
 const area = ref<HTMLTextAreaElement>(),
@@ -210,8 +221,24 @@ type Row = {
   title?: string
   thread?: boolean
   previewPath?: string
+  source?: string
 }
-type Skill = { name: string; path: string; enabled: boolean; description: string; shortDescription?: string }
+type Skill = {
+  name: string
+  path: string
+  enabled: boolean
+  description: string
+  shortDescription?: string
+  scope?: string
+}
+function skillSource(s: Skill) {
+  if (s.scope === 'repo' || (!s.scope && s.path.toLowerCase().startsWith(props.cwd.toLowerCase() + '\\')))
+    return '项目'
+  if (s.scope === 'system') return '内置'
+  if (s.scope === 'admin') return '管理员'
+  if (s.scope === 'plugin') return '插件'
+  return '全局'
+}
 type Result = { path: string; match_type: string }
 const match = ref<Match>()
 const files = ref<Result[]>([]),
@@ -221,13 +248,15 @@ const filter = ref<(typeof filters)[number]>('全部')
 const threads = ref<Thread[]>([])
 const threadBusy = ref(false)
 const threadError = ref('')
-const needsProject = computed(() => match.value && match.value.kind !== 'command' && !props.cwd)
+const needsProject = computed(() => match.value?.kind === 'file' && !props.cwd)
 const heading = computed(() =>
   needsProject.value
     ? '先选择项目'
     : match.value?.kind === 'command'
       ? '快捷命令'
-      : (match.value?.kind === 'skill' ? '可用技能' : '项目文件') + ' · ' + nameOf(props.cwd),
+      : (match.value?.kind === 'skill' ? '可用技能' : '项目文件') +
+        ' · ' +
+        (props.cwd ? nameOf(props.cwd) : '资源库'),
 )
 
 function inspect() {
@@ -235,11 +264,12 @@ function inspect() {
   if (!range || !focused() || range.start !== range.end) return close()
   const { end, left } = range
   const file =
-    filter.value === '会话'||filter.value === '资源'
+    filter.value === '会话' || filter.value === '资源'
       ? left.match(/(?:^|[^a-zA-Z0-9_.+@-])(@[^\n@"]*)$/u)
       : left.match(/(?:^|[^a-zA-Z0-9_.+@-])(@[^\s@"]*)$/u)
-  const command = left.match(/(?:^|\s)(\/skills[ \t][^\s]*|\/[\w\p{L}-]*|\$[\w.-]*)$/u)
-  const token = file?.[1] || command?.[1]
+  const command = left.match(/(?:^|\s)(\/skills[ \t][^\s]*|\/[\w\p{L}-]*)$/u)
+  const skillToken = left.match(/(?:^|[^a-zA-Z0-9_$])(\$[\w\p{L}.-]*)$/u)
+  const token = file?.[1] || command?.[1] || skillToken?.[1]
   if (!token || token.length > 512) return close()
   const skill = token[0] === '$' || /^\/skills\s/.test(token)
   match.value = {
@@ -343,7 +373,7 @@ function commands() {
   })
   command('resume', '打开历史会话', History, () => {
     replace('')
-    navigate('history', { project: props.cwd })
+    navigate('history', { project: props.cwd && isTemporary(props.cwd) ? '' : props.cwd })
   })
   return items
 }
@@ -377,11 +407,25 @@ const fileRows = computed<Row[]>(() => {
   }
   if (m.kind === 'command')
     return commands().filter((row) => (row.label + ' ' + row.note).toLowerCase().includes(q))
-  if (m.kind === 'skill')
-    return skills.value
+  if (m.kind === 'skill') {
+    const local = librarySkills.value
+      .filter((r) => (!props.noAppSkill || !r.builtin) && matches(r, q))
+      .map((r) => ({
+        label: r.name,
+        note: r.skill?.description || '',
+        source: '资源库',
+        icon: Sparkles,
+        title: [r.skill?.description, resourceLabel(r)].filter(Boolean).join('\n'),
+        run: () => {
+          replace('')
+          attachResource(props.draft, r)
+        },
+      }))
+    const installed = skills.value
       .filter((s) => s.enabled && (s.name + ' ' + s.description).toLowerCase().includes(q))
       .map((s) => ({
         label: s.name,
+        source: skillSource(s),
         note: s.shortDescription || s.description,
         icon: Sparkles,
         title: s.description + '\n' + s.path,
@@ -391,6 +435,8 @@ const fileRows = computed<Row[]>(() => {
             props.draft.files.push({ kind: 'skill', name: s.name, data: s.path, size: 0, cwd: props.cwd })
         },
       }))
+    return [...local, ...installed]
+  }
   return files.value.map((f) => {
     const path = f.path.replaceAll('\\', '/'),
       dir = f.match_type === 'directory',
@@ -432,39 +478,51 @@ const sessionRows = computed<Row[]>(() => {
     }
   })
 })
-const resourceRows = computed<Row[]>(()=>resourceDocs.value.filter(r=>matches(r,match.value?.query||'')).map(r=>({
-  icon:FileText,label:r.name,note:resourceLabel(r),title:previewResource(r.id).slice(0,500),
-  run(){
-    replace('')
-    if(!props.draft.files.some(f=>f.kind==='resource'&&f.data===r.id))
-      props.draft.files.push({kind:'resource',data:r.id,name:r.name,size:0})
-  },
-})))
-function insertResource(i:number,id:string){
-  try{
-    const text=expandResources([id]).text
-    props.draft.files.splice(i,1)
+const resourceRows = computed<Row[]>(() =>
+  ordinaryResources.value
+    .filter((r) => matches(r, match.value?.query || ''))
+    .map((r) => ({
+      icon: FileText,
+      label: r.name,
+      note: resourceLabel(r),
+      title: previewResource(r.id).slice(0, 500),
+      run() {
+        replace('')
+        attachResource(props.draft, r)
+      },
+    })),
+)
+function insertResource(i: number, id: string) {
+  try {
+    const text = expandResources([id]).text
+    props.draft.files.splice(i, 1)
     focusInput()
-    replace(text+'\n')
-  }catch(e){toast(message(e))}
+    replace(text + '\n')
+  } catch (e) {
+    toast(message(e))
+  }
 }
 const rows = computed(() => {
   if (match.value?.kind !== 'file' || filter.value === '文件') return fileRows.value
   if (filter.value === '会话') return sessionRows.value
   if (filter.value === '资源') return resourceRows.value
   const primary = fileRows.value
-  const references = [...resourceRows.value,...sessionRows.value]
+  const references = [...resourceRows.value, ...sessionRows.value]
   if (!references.length) return primary
   if (needsProject.value && match.value.query) return [...references, ...primary]
   return [...primary.slice(0, 3), ...references.slice(0, 4), ...primary.slice(3), ...references.slice(4)]
 })
-const searching = computed(() => busy.value || (threadBusy.value && !rows.value.length))
+const searching = computed(
+  () =>
+    (busy.value && (match.value?.kind !== 'skill' || !rows.value.length)) ||
+    (threadBusy.value && !rows.value.length),
+)
 
 watch([match, filter], ([m, scope], _, cleanup) => {
   threads.value = []
   threadError.value = ''
   threadBusy.value = false
-  if (m?.kind !== 'file' || scope === '文件' || scope==='资源') return
+  if (m?.kind !== 'file' || scope === '文件' || scope === '资源') return
   threadBusy.value = true
   let stale = false
   const timer = setTimeout(
@@ -492,8 +550,12 @@ watch([match, () => props.cwd, filter], ([m, cwd, scope], _, cleanup) => {
   problem.value = ''
   busy.value = false
   files.value = []
-  if (m?.kind !== 'skill') cachedCwd = ''
-  if (!m || !cwd || m.kind === 'command' || (m.kind === 'file' && (scope === '会话'||scope==='资源'))) return
+  if (m?.kind !== 'skill' || cachedCwd !== cwd) {
+    cachedCwd = ''
+    skills.value = []
+  }
+  if (!m || !cwd || m.kind === 'command' || (m.kind === 'file' && (scope === '会话' || scope === '资源')))
+    return
   if (m.kind === 'skill' && cachedCwd === cwd) return
   busy.value = true
   let stale = false
@@ -511,7 +573,10 @@ watch([match, () => props.cwd, filter], ([m, cwd, scope], _, cleanup) => {
               (f) => !/^(?:[a-z]:|[\\/])|(?:^|[\\/])\.\.(?:[\\/]|$)/i.test(f.path),
             )
         } else {
-          const result = await request<{ data: { skills: Skill[] }[] }>('skills/list', { cwds: [cwd] })
+          const result = await request<{ data: { skills: Skill[] }[] }>('skills/list', {
+            cwds: [cwd],
+            forceReload: true,
+          })
           if (!stale) {
             skills.value = result.data.flatMap((r) => r.skills)
             cachedCwd = cwd
@@ -628,13 +693,20 @@ function keys(e: KeyboardEvent) {
           <img :src="file.data" :alt="file.name" />
         </button>
         <template v-else-if="file.kind === 'resource' && file.data">
-          <button class="thread-chip" :popovertarget="id+'-resource-'+i" :title="'预览资源 · '+file.name">
-            <FileText :size="14"/>{{byId(file.data)?.name || '已失效 · '+file.name}}
+          <button
+            class="thread-chip"
+            :popovertarget="id + '-resource-' + i"
+            :title="'预览资源 · ' + file.name"
+          >
+            <Sparkles v-if="byId(file.data)?.skill" :size="14" class="accent" /><FileText v-else :size="14" />
+            {{ byId(file.data)?.name || '已失效 · ' + file.name }}
           </button>
-          <div popover="auto" class="thread-preview" :id="id+'-resource-'+i">
-            <strong>资源上下文</strong>
-            <pre class="scroll" style="white-space:pre-wrap;max-height:250px;overflow-wrap:anywhere">{{previewResource(file.data)}}</pre>
-            <button class="plain" @click="insertResource(i,file.data!)">转为可编辑文本</button>
+          <div popover="auto" class="thread-preview" :id="id + '-resource-' + i">
+            <strong>{{ byId(file.data)?.skill ? '技能指令 · 资源库' : '资源上下文' }}</strong>
+            <pre class="scroll" style="white-space: pre-wrap; max-height: 250px; overflow-wrap: anywhere">{{
+              previewResource(file.data)
+            }}</pre>
+            <button class="plain" @click="insertResource(i, file.data!)">转为可编辑文本</button>
           </div>
         </template>
         <template v-else-if="file.kind === 'thread'">
@@ -734,6 +806,7 @@ function keys(e: KeyboardEvent) {
       <button class="icon shortcut" title="快捷命令  /" aria-label="快捷命令" @click="insert('/')">
         <Slash />
       </button>
+      <McpPicker v-if="!editing" :draft="draft" :session="session" />
       <slot />
     </div>
     <div popover="manual" ref="menu" class="suggest" :data-source-root="cwd" @mousedown.prevent>
@@ -755,7 +828,7 @@ function keys(e: KeyboardEvent) {
       </div>
       <div
         :id="id"
-        class="menu-list scroll"
+        class="item-list scroll"
         role="listbox"
         :aria-label="match?.kind === 'file' ? '引用' + filter : heading"
       >
@@ -794,7 +867,10 @@ function keys(e: KeyboardEvent) {
             @click="r.run"
           >
             <component :is="r.icon" :size="16" />
-            <span class="truncate">{{ r.label }}</span>
+            <span v-if="r.source" class="skill-title">
+              <span class="truncate">{{ r.label }}</span><span class="skill-source">{{ r.source }}</span>
+            </span>
+            <span v-else class="truncate">{{ r.label }}</span>
             <small class="truncate">{{ r.note }}</small>
             <CornerDownLeft class="ml" v-if="cursor === i" :size="13" />
           </button>
@@ -859,12 +935,9 @@ function keys(e: KeyboardEvent) {
   font-size: 12px;
 }
 .attachment.image {
-  padding: 0;
+  padding: 4px;
   height: 52px;
-  width: 60px;
-  justify-content: center;
-  position: relative;
-  overflow: hidden;
+  gap: var(--item-gap);
 }
 .attachment.path {
   max-width: min(240px, 90%);
@@ -915,13 +988,19 @@ function keys(e: KeyboardEvent) {
   font-size: 12px;
   overflow-wrap: anywhere;
 }
-.thumbnail,
+.thumbnail {
+  width: 52px;
+  height: 100%;
+  border-radius: 6px;
+  overflow: hidden;
+}
 .thumbnail img {
   width: 100%;
   height: 100%;
   object-fit: cover;
 }
 .attachment button.remove {
+  flex: none;
   width: 19px;
   height: 19px;
   border-radius: 50%;
@@ -929,16 +1008,6 @@ function keys(e: KeyboardEvent) {
 .remove svg {
   width: 13px;
   height: 13px;
-}
-.image button.remove {
-  position: absolute;
-  right: 3px;
-  top: 3px;
-  background: #101214b5;
-  color: white;
-}
-.image button.remove:hover {
-  background: #111;
 }
 .shortcut svg {
   width: 15px;
@@ -948,9 +1017,6 @@ function keys(e: KeyboardEvent) {
 .add-file {
   width: 26px;
   height: 26px;
-}
-.shortcut {
-  margin-left: -3px;
 }
 .shortcut:hover,
 .add-file:hover {
@@ -991,7 +1057,7 @@ function keys(e: KeyboardEvent) {
   color: var(--dim);
 }
 .mention-filters {
-  gap: 2px;
+  gap: 4px;
 }
 .mention-filters button {
   padding: 4px 9px;
@@ -1015,19 +1081,12 @@ function keys(e: KeyboardEvent) {
   overflow-wrap: anywhere;
 }
 .suggest-item {
-  position: relative;
-}
-.suggest-item + .suggest-item {
-  margin-top: 4px;
-}
-.suggest-item:has(.suggest-eye) .suggest-row {
-  padding-right: 42px;
+  display: flex;
+  align-items: center;
+  gap: var(--item-gap);
 }
 .suggest-eye {
-  position: absolute;
-  right: 5px;
-  top: 50%;
-  transform: translateY(-50%);
+  flex: none;
   width: 28px;
   height: 28px;
   color: var(--muted);
@@ -1038,7 +1097,8 @@ function keys(e: KeyboardEvent) {
   background: var(--highlight);
 }
 .suggest-row {
-  width: 100%;
+  flex: 1;
+  min-width: 0;
   justify-content: start;
   padding: 9px 10px;
   gap: 10px;
@@ -1069,8 +1129,23 @@ function keys(e: KeyboardEvent) {
 .skill-row {
   display: grid;
   grid-template-columns: 16px minmax(0, 1fr) 13px;
-  row-gap: 2px;
-  padding-block: 7px;
+  row-gap: 5px;
+  padding-block: 9px;
+}
+.skill-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: 14px;
+}
+.skill-source {
+  color: var(--accent);
+  background: var(--highlight);
+  border-radius: 5px;
+  padding: 2px 6px;
+  font-size: 12px;
+  flex: none;
 }
 .skill-row > span {
   max-width: 100%;
@@ -1083,6 +1158,7 @@ function keys(e: KeyboardEvent) {
 }
 .skill-row small {
   grid-column: 2;
+  font-size: 13px;
 }
 .suggest-row.pointed {
   background: var(--hover);

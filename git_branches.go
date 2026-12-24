@@ -93,6 +93,8 @@ func (b *Board) GitBranches(ctx context.Context, cwd string) (gitBranchList, err
 	return list, nil
 }
 
+var errGitSwitchDirty = errors.New("工作区有未提交的更改，请先提交全部更改再切换分支")
+
 func (b *Board) GitSwitch(ctx context.Context, cwd, version, ref string) error {
 	if !b.gitWrite.TryLock() {
 		return errGitBusy
@@ -104,11 +106,16 @@ func (b *Board) GitSwitch(ctx context.Context, cwd, version, ref string) error {
 	if err != nil {
 		return err
 	}
-	if list.Root == "" || list.Version != version {
-		return errors.New("分支或工作区已变化，请重新选择分支")
-	}
 	if list.Blocked {
 		return errors.New("请先解决冲突并完成或中止当前 Git 操作")
+	}
+	// Git itself permits carrying unrelated edits across branches. Enforce a
+	// clean index and worktree even when the menu predates a newly created file.
+	if list.Dirty {
+		return errGitSwitchDirty
+	}
+	if list.Root == "" || list.Version != version {
+		return errors.New("分支或工作区已变化，请重新选择分支")
 	}
 	for _, branch := range list.Branches {
 		if branch.Ref != ref {

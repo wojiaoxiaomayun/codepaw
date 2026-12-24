@@ -7,12 +7,39 @@ export function messageText(item: Item) {
   return item.text || item.summary?.join('\n') || ''
 }
 
+const localImageURL = /^\/_attachments\/[a-f0-9]{64}\.(?:png|jpe?g|gif|webp)$/
+
+export function generationIssue({ status, failure, error }: Item) {
+  if (status === 'interrupted' || status === 'cancelled' || status === 'canceled') return '图片生成已停止'
+  if (failure?.type === 'usageLimitExceeded') return '图片生成额度已用完'
+  if (failure || error || status === 'failed' || status === 'declined') return '图片生成失败'
+  return ''
+}
+
+export function generatedImageSource(item: Item) {
+  if (item.generatedUrl && localImageURL.test(item.generatedUrl)) return item.generatedUrl
+  const data = item.result
+  if (typeof data !== 'string' || !data) return ''
+  if (imageURL(data)) return data
+  // ImageGenerationItem.result can be raw base64 without a data URL prefix.
+  const mime = data.startsWith('iVBORw0KGgo')
+    ? 'png'
+    : data.startsWith('/9j/')
+      ? 'jpeg'
+      : data.startsWith('R0lGOD')
+        ? 'gif'
+        : data.startsWith('UklGR')
+          ? 'webp'
+          : ''
+  return mime ? 'data:image/' + mime + ';base64,' + data : ''
+}
+
 export function userImages(item: Item) {
   return (item.content || []).flatMap((part) => {
     const url = part.url || ''
     if (part.type === 'image' && imageURL(url)) return [{ src: url, name: '' }]
     if (part.type !== 'localImage') return []
-    const local = /^\/_attachments\/[a-f0-9]{64}\.(?:png|jpe?g|gif|webp)$/.test(url)
+    const local = localImageURL.test(url)
     return [{ src: local ? url : '', name: part.path ? nameOf(part.path) : '' }]
   })
 }

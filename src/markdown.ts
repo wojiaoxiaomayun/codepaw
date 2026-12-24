@@ -1,8 +1,54 @@
-import MarkdownIt from 'markdown-it'
+import MarkdownIt, { type MarkdownIt as MarkdownRenderer } from 'markdown-it'
 import { installFileRefs } from './fileRefs'
 
 export const copyIcon =
   '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M16 5V4a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h1"/></svg>'
+
+// Codex wraps generation prompts in disclosure blocks. Only emit our own
+// tags. The summary stays plain text and the body uses the normal Markdown
+// parser (including its escaping, file links and original table line numbers).
+export function installReplyDetails(md: MarkdownRenderer) {
+  md.block.ruler.before(
+    'paragraph',
+    'reply_details',
+    (state, start, end, silent) => {
+      const line = (n: number) =>
+        state.src.slice(state.bMarks[n] + state.tShift[n], state.eMarks[n]).trimEnd()
+      const first = line(start)
+      if (!/^<details>/i.test(first)) return false
+      let header = start
+      let summary = first.slice(9).trim()
+      if (!summary) {
+        header = state.skipEmptyLines(start + 1)
+        if (header >= end) return false
+        summary = line(header)
+      }
+      const match = /^<summary>([^<>]+)<\/summary>$/i.exec(summary)
+      if (!match) return false
+      let close = header + 1
+      while (close < end && !/^<\/details>$/i.test(line(close))) {
+        if (/^<details>/i.test(line(close))) return false
+        close++
+      }
+      if (close === end) return false
+      if (silent) return true
+      const details = state.push('reply_details_open', 'details', 1)
+      details.attrSet('class', 'reply-details')
+      details.attrSet('data-line', String(start))
+      state.push('summary_open', 'summary', 1)
+      state.push('text', '', 0).content = match[1].trim()
+      state.push('summary_close', 'summary', -1)
+      const limit = state.lineMax
+      state.lineMax = close
+      state.md.block.tokenize(state, header + 1, close)
+      state.lineMax = limit
+      state.push('reply_details_close', 'details', -1)
+      state.line = close + 1
+      return true
+    },
+    { alt: ['paragraph'] },
+  )
+}
 
 export function createMarkdown(breaks = false) {
   const md = new MarkdownIt({ html: false, linkify: true, breaks })

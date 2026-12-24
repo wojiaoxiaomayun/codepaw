@@ -10,11 +10,13 @@ import {
   Download,
   ExternalLink,
   FolderOpen,
+  GitBranch,
   Globe,
   Info,
   LoaderCircle,
   Monitor,
   Palette,
+  RefreshCw,
   RotateCcw,
   ShieldAlert,
   SlidersHorizontal,
@@ -26,11 +28,13 @@ import {
   accents,
   factoryDefaults,
   markdownThemes,
+  maxGitFetchMinutes,
   proxyAddress,
   ProxyAddressError,
   savedDefaults,
   savedSettings,
   saveSettings,
+  validGitFetchMinutes,
   type Preferences,
 } from './defaults'
 import { desktop, syncDesktop } from './icons'
@@ -55,6 +59,11 @@ const emit = defineEmits<{ close: [] }>()
 const dialog = ref<HTMLDialogElement>()
 const props = defineProps<{ light: boolean; initialTab: 'session' | 'editors' | 'updates' }>()
 const draft = defineModel<Preferences>({ required: true })
+const intervalInput = ref<HTMLInputElement>()
+const intervalText = ref(String(draft.value.gitFetchMinutes))
+const intervalValid = computed(
+  () => /^\d+$/.test(intervalText.value) && validGitFetchMinutes(Number(intervalText.value)),
+)
 const editorDraft = ref<ProjectEditor[]>()
 const initialZone = ref(timeZone.value)
 const zoneDraft = ref(initialZone.value)
@@ -66,6 +75,7 @@ const saving = ref(false)
 const dirty = computed(
   () =>
     zoneChanged.value ||
+    intervalText.value !== String(savedSettings.gitFetchMinutes) ||
     editorDraft.value !== undefined ||
     (Object.keys(savedSettings) as (keyof Preferences)[]).some((k) => draft.value[k] !== savedSettings[k]),
 )
@@ -74,6 +84,7 @@ const tabs = [
   { id: 'appearance', label: '外观', icon: Palette },
   { id: 'time', label: '时间与时区', icon: Clock3 },
   { id: 'editors', label: '外部编辑器', icon: CodeXml },
+  { id: 'git', label: 'Git 同步', icon: GitBranch },
   { id: 'proxy', label: '网络代理', icon: Globe },
   { id: 'window', label: '窗口与通知', icon: Bell },
   { id: 'updates', label: '关于与更新', icon: Info },
@@ -160,7 +171,9 @@ function navigateTabs(event: KeyboardEvent) {
 }
 
 function resetAll() {
-  draft.value = factoryDefaults()
+  const defaults = factoryDefaults()
+  draft.value = defaults
+  intervalText.value = String(defaults.gitFetchMinutes)
   zoneDraft.value = systemZone
   editorDraft.value = savedEditors.value.length ? [] : undefined
   error.value = ''
@@ -168,6 +181,12 @@ function resetAll() {
 
 async function save() {
   if (saving.value) return
+  if (!intervalValid.value) {
+    active.value = 'git'
+    await nextTick()
+    intervalInput.value?.focus()
+    return
+  }
   saving.value = true
   try {
     const previous = [savedSettings.proxyMode, savedSettings.proxyAddress]
@@ -189,7 +208,7 @@ async function save() {
         throw e
       }
     }
-    saveSettings(draft.value)
+    saveSettings({ ...draft.value, gitFetchMinutes: Number(intervalText.value) })
     const changed = previous[0] !== savedSettings.proxyMode || previous[1] !== savedSettings.proxyAddress
     dialog.value?.close()
     toast(
@@ -310,6 +329,7 @@ async function save() {
             <span id="glow-hint" class="ml">聚焦时沿边框显示流光</span>
             <input
               type="checkbox"
+              class="ui-switch"
               role="switch"
               v-model="draft.composerGlow"
               aria-label="输入框炫光"
@@ -402,6 +422,49 @@ async function save() {
       </div>
 
       <div
+        v-show="active === 'git'"
+        id="settings-git"
+        class="panel scroll"
+        role="tabpanel"
+        aria-labelledby="tab-git"
+      >
+        <h4>Git 同步</h4>
+        <p class="scope">所有仓库共用此间隔。自动获取远程更新时不会合并或推送代码。</p>
+        <label class="fetch-interval row">
+          自动获取间隔
+          <span class="minute-field row" :class="{ invalid: !intervalValid }">
+            <input
+              ref="intervalInput"
+              v-model.trim="intervalText"
+              inputmode="numeric"
+              autocomplete="off"
+              :aria-invalid="!intervalValid"
+              aria-describedby="git-interval-hint"
+            />
+            <span aria-hidden="true">分钟</span>
+          </span>
+        </label>
+        <div class="fetch-presets row" role="group" aria-label="常用间隔">
+          <button
+            v-for="minutes in [2, 5, 10, 30, 60]"
+            :key="minutes"
+            type="button"
+            :aria-pressed="intervalValid && Number(intervalText) === minutes"
+            @click="intervalText = String(minutes)"
+          >
+            {{ minutes }} 分钟
+          </button>
+        </div>
+        <p id="git-interval-hint" class="scope" :class="{ red: !intervalValid }" aria-live="polite">
+          {{ intervalValid ? '可输入' : '请输入' }} 1 至 {{ maxGitFetchMinutes }} 之间的整数。
+        </p>
+        <div class="fetch-notes">
+          <p class="row"><Clock3 :size="16" />离开 Git 页后暂停自动获取。返回时若已到期，会补查一次。</p>
+          <p class="row"><RefreshCw :size="16" />手动刷新和推送前的检查不受间隔限制。</p>
+        </div>
+      </div>
+
+      <div
         v-show="active === 'proxy'"
         id="settings-proxy"
         class="panel scroll"
@@ -425,6 +488,7 @@ async function save() {
           {{ option.label }}
           <input
             type="checkbox"
+            class="ui-switch"
             role="switch"
             v-model="draft[option.key]"
             :aria-label="option.label"
@@ -456,6 +520,7 @@ async function save() {
           自动更新
           <input
             type="checkbox"
+            class="ui-switch"
             role="switch"
             v-model="draft.autoUpdate"
             aria-label="自动更新"
@@ -595,6 +660,72 @@ h4 {
 .scope {
   margin-bottom: 19px;
 }
+.fetch-interval {
+  flex-wrap: wrap;
+  justify-content: space-between;
+  font-size: 14px;
+  font-weight: 550;
+}
+.minute-field {
+  padding: 8px 12px;
+  border: 1px solid var(--edge);
+  border-radius: 9px;
+  background: var(--side);
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 400;
+  cursor: text;
+}
+.minute-field:focus-within {
+  border-color: var(--accent);
+}
+.minute-field.invalid {
+  border-color: var(--red);
+}
+.scope.red {
+  color: var(--red);
+}
+.minute-field input {
+  width: 54px;
+  text-align: right;
+  color: var(--text);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.fetch-presets {
+  flex-wrap: wrap;
+  margin: 16px 0 10px;
+}
+.fetch-presets button {
+  background: var(--raised);
+  border: 1px solid transparent;
+  padding: 7px 12px;
+  font-size: 13px;
+  color: var(--normal);
+}
+.fetch-presets button:hover {
+  background: var(--hover);
+}
+.fetch-presets button[aria-pressed='true'] {
+  color: var(--accent);
+  border-color: var(--accent);
+  background: var(--selected);
+}
+.fetch-notes {
+  display: grid;
+  gap: 12px;
+  padding-top: 18px;
+  border-top: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.65;
+}
+.fetch-notes p {
+  align-items: flex-start;
+}
+.fetch-notes svg {
+  margin-top: 3px;
+}
 .data-folders,
 .version-info,
 .update-actions {
@@ -677,8 +808,7 @@ h4 {
   cursor: pointer;
   opacity: 0;
 }
-.swatches label:has(:focus-visible),
-.preference input:focus-visible {
+.swatches label:has(:focus-visible) {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
@@ -747,34 +877,12 @@ h4 {
   cursor: pointer;
 }
 .preference + .preference {
+  margin-top: var(--item-gap);
   border-top: 1px solid var(--border);
 }
 .preference input {
-  appearance: none;
   grid-area: 1 / 2 / 3;
   align-self: center;
-  width: 34px;
-  height: 20px;
-  margin: 0;
-  padding: 3px;
-  background: var(--dim);
-  border-radius: 12px;
-  cursor: pointer;
-}
-.preference input::before {
-  content: '';
-  display: block;
-  width: 14px;
-  height: 14px;
-  background: white;
-  border-radius: 50%;
-}
-.preference input:checked {
-  background: var(--accent);
-}
-.preference input:checked::before {
-  background: var(--ink);
-  transform: translateX(14px);
 }
 .save-error,
 .dialog-actions {

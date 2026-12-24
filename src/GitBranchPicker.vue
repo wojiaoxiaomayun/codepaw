@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { call, callWith } from 'mygo-runtime'
-import { Cloud, GitBranch, LoaderCircle } from 'lucide-vue-next'
+import { ChevronDown, Cloud, GitBranch, LoaderCircle } from 'lucide-vue-next'
 import { message, normalize, sessions } from './board'
 import ChoiceMenu, { type Choice } from './ChoiceMenu.vue'
 import { branchRevision } from './git'
+import { checkGitBadge } from './gitPending'
 
 type Branch = { ref: string; name: string; remote?: string }
 type Checkout = {
@@ -15,8 +16,12 @@ type Checkout = {
   blocked: boolean
   branches: Branch[]
 }
-const props = defineProps<{ cwd: string }>()
+// Pane headers already share a lightweight status poll. Enumerate refs only
+// when their menu opens, even when many panes share this project.
+const props = defineProps<{ cwd: string; headerBranch?: string }>()
 const checkout = shallowRef<Checkout>()
+const current = computed(() => props.headerBranch || checkout.value?.current)
+const reading = ref(false)
 const selection = shallowRef<Branch>()
 const dialog = ref<HTMLDialogElement>()
 const working = ref(false)
@@ -25,15 +30,17 @@ let job: AbortController | undefined
 
 const options = computed<Choice[]>(() => {
   const s = checkout.value
-  if (!s) return []
-  const items: Choice[] = [{ value: 'current', label: s.current, icon: GitBranch, tag: '当前' }]
-  if (!s.blocked)
+  const name = (!reading.value && s?.current) || current.value
+  if (!name) return []
+  const items: Choice[] = [{ value: 'current', label: name, icon: GitBranch, tag: '当前' }]
+  if (s && !reading.value && !s.blocked)
     for (const b of s.branches) {
       items.push({
         value: b.ref,
         label: b.remote ? b.remote + '/' + b.name : b.name,
         icon: b.remote ? Cloud : GitBranch,
         tag: b.remote ? '远程' : '',
+        disabled: s.dirty,
       })
     }
   return items
@@ -45,36 +52,47 @@ const running = computed(() => {
 })
 const status = computed(() => {
   const s = checkout.value
-  if (s?.blocked) return '请先完成当前 Git 操作或解决冲突'
-  if (!s?.branches.length) return '没有其他可切换的分支'
-  return s.dirty ? '工作区有未提交的更改，切换前会请你确认' : ''
+  if (reading.value) return '正在检查工作区…'
+  if (!s) return '无法读取分支，请重新打开菜单'
+  if (s.blocked) return '请先完成当前 Git 操作或解决冲突'
+  if (s.dirty) return '请先提交全部更改，再切换分支'
+  return s.branches.length ? '' : '没有其他可切换的分支'
 })
 async function load() {
   if (!props.cwd || selection.value) return
   job?.abort()
   const pending = (job = new AbortController())
+  reading.value = true
   try {
     const next = await callWith<Checkout>('Board.GitBranches', [props.cwd], { signal: pending.signal })
-    if (!pending.signal.aborted) checkout.value = next?.root ? next : undefined
+    if (pending.signal.aborted) return
+    checkout.value = next?.root ? next : undefined
+    if (checkout.value) checkGitBadge(props.cwd, next.current, next.dirty)
   } catch {
     // Git is optional. An inaccessible project must not block composing.
     if (!pending.signal.aborted) checkout.value = undefined
+  } finally {
+    if (!pending.signal.aborted) reading.value = false
   }
+}
+function preload() {
+  if (!props.headerBranch) void load()
 }
 watch(
   () => props.cwd,
   () => {
     job?.abort()
+    reading.value = false
     checkout.value = selection.value = undefined
-    void load()
+    preload()
   },
   { immediate: true },
 )
-watch(branchRevision, load)
-onMounted(() => window.addEventListener('focus', load))
+watch(branchRevision, preload)
+onMounted(() => window.addEventListener('focus', preload))
 onUnmounted(() => {
   job?.abort()
-  window.removeEventListener('focus', load)
+  window.removeEventListener('focus', preload)
 })
 function close() {
   dialog.value?.close()
@@ -84,17 +102,17 @@ function close() {
 async function pick(ref: string) {
   const s = checkout.value
   const target = s?.branches.find((b) => b.ref === ref)
-  if (!s || !target || s.blocked || working.value) return
+  if (!s || !target || s.blocked || s.dirty || reading.value || working.value) return
   job?.abort()
   selection.value = target
   await nextTick()
   dialog.value?.showModal()
-  if (!s.dirty && !target.remote && !running.value && !s.current.startsWith('HEAD · ')) void switchBranch()
+  if (!target.remote && !running.value && !s.current.startsWith('HEAD · ')) void switchBranch()
 }
 async function switchBranch() {
   const s = checkout.value
   const target = selection.value
-  if (!s || !target || working.value) return
+  if (!s || !target || s.blocked || s.dirty || working.value) return
   working.value = true
   try {
     await call('Board.GitSwitch', props.cwd, s.version, target.ref)
@@ -116,16 +134,24 @@ function dismiss() {
 
 <template>
   <ChoiceMenu
-    v-if="checkout"
+    v-if="current"
     :key="cwd"
     kind="branch"
+    :trigger-class="headerBranch ? 'git-branch-control' : undefined"
+    :caption="current"
     label="切换 Git 分支"
     value="current"
     :options="options"
     :disabled="working"
     :status="status"
+    @open="load"
     @change="pick"
-  />
+  >
+    <template v-if="headerBranch" #default>
+      <GitBranch :size="13" /><bdi class="git-branch truncate">{{ current }}</bdi>
+      <ChevronDown :size="12" />
+    </template>
+  </ChoiceMenu>
   <dialog
     v-if="selection && checkout"
     ref="dialog"
@@ -147,8 +173,7 @@ function dismiss() {
           将从 {{ selection.remote }}/{{ selection.name }} 创建同名本地分支并跟踪它。
         </p>
         <p v-if="running" class="warning">该项目有任务正在运行，切换分支也会影响这些任务。</p>
-        <p v-if="checkout.dirty">将保留本地修改。如果切换会覆盖文件，Git 会停止操作。</p>
-        <p v-else>切换将立即更新项目工作区，使用该目录的会话都会受到影响。</p>
+        <p>切换将立即更新项目工作区，使用该目录的会话都会受到影响。</p>
       </template>
       <div v-if="!working" class="dialog-actions row">
         <button class="secondary ml" autofocus @click="dismiss">{{ error ? '关闭' : '取消' }}</button>

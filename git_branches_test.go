@@ -30,21 +30,44 @@ func TestGitBranches(t *testing.T) {
 	if err := change("HEAD~1"); err == nil {
 		t.Fatal("unlisted input accepted")
 	}
+	requireBlocked := func(ref string) {
+		t.Helper()
+		if err := change(ref); err != errGitSwitchDirty {
+			t.Fatalf("expected uncommitted changes to block %s, got %v", ref, err)
+		}
+	}
+	// New file after opening a clean menu, then the same untracked file
+	// after reopening it. Neither local nor remote branches may be switched.
 	p.write(p.local, "draft.txt", "staged\n")
+	requireBlocked("refs/heads/feature/中文")
+	s = list()
+	requireBlocked("refs/remotes/team/release/test")
 	p.git(p.local, "add", "draft.txt")
+	s = list()
+	requireBlocked("refs/heads/feature/中文")
 	p.write(p.local, "draft.txt", "working\n")
+	s = list()
+	requireBlocked("refs/heads/feature/中文")
+	if !s.Dirty || s.Current != "topic" || p.git(p.local, "show", ":draft.txt") != "staged" {
+		t.Fatal("branch or index changed", s)
+	}
+	// Commit only the index. The remaining unstaged edit must still block.
+	p.git(p.local, "commit", "-qm", "stage only")
+	s = list()
+	requireBlocked("refs/heads/feature/中文")
+	if got, err := os.ReadFile(filepath.Join(p.local, "draft.txt")); err != nil || string(got) != "working\n" {
+		t.Fatal("lost working file", err)
+	}
+	p.git(p.local, "commit", "-qam", "complete")
 	if err := change("refs/heads/feature/中文"); err == nil {
 		t.Fatal("stale status accepted")
 	}
 	s = list()
-	if !s.Dirty {
-		t.Fatal("lost dirty status")
-	}
 	if err := change("refs/heads/feature/中文"); err != nil {
 		t.Fatal(err)
 	}
 	s = list()
-	if s.Current != "feature/中文" || p.git(p.local, "show", ":draft.txt") != "staged" {
+	if s.Current != "feature/中文" || s.Dirty {
 		t.Fatal("incorrect checkout", s)
 	}
 	if err := change("refs/remotes/team/release/test"); err != nil {
@@ -53,8 +76,8 @@ func TestGitBranches(t *testing.T) {
 	if s = list(); s.Current != "release/test" || len(s.Branches) != 2 || p.status().Upstream != "team/release/test" {
 		t.Fatal(s)
 	}
-	if got, err := os.ReadFile(filepath.Join(p.local, "draft.txt")); err != nil || string(got) != "working\n" {
-		t.Fatal("lost working file", err)
+	if p.git(p.local, "show", "topic:draft.txt") != "working" {
+		t.Fatal("lost committed work")
 	}
 }
 
@@ -71,8 +94,8 @@ func TestGitSwitchKeepsFiles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := p.GitSwitch(t.Context(), p.local, s.Version, "refs/heads/base"); err == nil {
-		t.Fatal("overwrote local edits")
+	if err := p.GitSwitch(t.Context(), p.local, s.Version, "refs/heads/base"); err != errGitSwitchDirty {
+		t.Fatal("expected a clean-worktree check before invoking Git", err)
 	}
 	if got, err := os.ReadFile(filepath.Join(p.local, "file.txt")); err != nil || string(got) != "work\n" || p.status().Branch != "topic" {
 		t.Fatal("lost work", err)

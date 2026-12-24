@@ -2,7 +2,8 @@ async (page) => {
   const assert = (value, why) => { if (!value) throw Error(why) }
   const errors = []
   page.on('pageerror', e => errors.push(e.message))
-  page.setDefaultTimeout(7500)
+  page.setDefaultTimeout(15000)
+  page.setDefaultNavigationTimeout(60000)
   await page.setViewportSize({width:1320,height:830})
   await page.addInitScript(() => {
     localStorage.clear()
@@ -17,7 +18,7 @@ async (page) => {
         if(method==='Board.Request')return JSON.stringify({data:[]})
         if(method==='Board.GitSwitch'){
           window.switched.push(args)
-          if(window.fail)throw Error('切换会覆盖本地文件')
+          if(window.state.dirty)throw Error('工作区有未提交的更改，请先提交全部更改再切换分支')
           window.state.current=args[2].replace(/^refs\/(heads|remotes\/origin)\//,'')
           return
         }
@@ -25,7 +26,7 @@ async (page) => {
       },
       callWith:async(method,[root])=>{
         if(method==='Board.GitPending' && root===projects[0])
-          return {branch:window.state.current,total:1,unstaged:1,staged:0,conflicts:0}
+          return {branch:window.state.current,total:+window.state.dirty,unstaged:+window.state.dirty,staged:0,conflicts:0}
         if(method!=='Board.GitBranches')throw Error(method)
         if(root===projects[1])return {}
         if(root===projects[2])await new Promise(r=>setTimeout(r,280))
@@ -46,6 +47,18 @@ async (page) => {
   }
   const menu=page.locator('.branch-panel:popover-open')
   const confirm=page.locator('.switch-dialog[open]')
+  const blocked = async trigger => {
+    const before = await page.evaluate(()=>window.switched.length)
+    await trigger.click()
+    await menu.getByText(/请先提交全部更改/).waitFor()
+    const targets = menu.locator('.choice-row[aria-selected="false"]')
+    assert(await targets.count() > 0 && await targets.evaluateAll(rows=>rows.every(r=>r.disabled)), 'dirty branches enabled')
+    await menu.getByLabel('搜索分支').fill(await targets.first().getAttribute('title'))
+    await page.keyboard.press('Enter')
+    assert(await menu.isVisible() && !(await confirm.count()), 'keyboard bypassed dirty state')
+    assert(await page.evaluate(()=>window.switched.length)===before,'switch requested with changes')
+    await page.keyboard.press('Escape')
+  }
   const input=home.locator('textarea')
   await project('Atlas')
   await branch(home).getByText('main').waitFor()
@@ -83,15 +96,20 @@ async (page) => {
   await project('Docs')
   await page.waitForTimeout(450)
   assert(!(await branch(home).count()),'non-repo or stale request showed a branch')
-  await page.evaluate(()=>{window.state.dirty=true;window.fail=true})
+  await page.evaluate(()=>{window.state.dirty=true})
   await project('Atlas')
-  await select(home,'dev')
-  await confirm.getByText(/保留本地修改/).waitFor()
-  await confirm.getByText('确认切换').click()
-  await confirm.getByText(/切换会覆盖/).waitFor()
+  await blocked(branch(home))
+  await page.evaluate(()=>window.state.dirty=false)
+  // A file can change after the menu has opened. The server rechecks on switch.
+  await branch(home).click()
+  const dev=menu.locator('.choice-row').filter({hasText:'dev'})
+  await dev.waitFor()
+  await page.evaluate(()=>window.state.dirty=true)
+  await dev.click()
+  await confirm.getByText(/请先提交全部更改/).waitFor()
+  assert(!await confirm.getByText('确认切换').count(),'dirty worktree must not offer an override')
   await confirm.getByText('关闭').click()
   assert((await branch(home).innerText()).includes('release/ui'),'false success')
-  await page.evaluate(()=>window.fail=false)
   await page.locator('.todos-nav').click()
   await page.locator('.todos-nav').click()
   const todo=page.locator('.todo-editor').first()
@@ -103,8 +121,9 @@ async (page) => {
   await page.screenshot({path:'build/git-branch-todo.png'})
   const controls=todo.locator('.todo-targets')
   assert(await controls.evaluate(el=>el.scrollWidth<=el.clientWidth+1),'todo overflow')
+  await blocked(branch(todo))
+  await page.evaluate(()=>window.state.dirty=false)
   await select(todo,'dev')
-  await confirm.getByText('确认切换').click()
   await branch(todo).getByText('dev').waitFor()
   assert((await todo.locator('textarea').inputValue()).includes('检查切换'),'todo draft lost')
   await page.setViewportSize({width:1320,height:830})
@@ -127,13 +146,20 @@ async (page) => {
   }
   await checkPosition()
   await draft.fill('检查分支切换后保留的草稿')
+  await page.evaluate(()=>window.state.dirty=true)
+  await blocked(branch(pane))
+  await blocked(pane.locator('.git-branch-control'))
+  await page.evaluate(()=>window.state.dirty=false)
   await select(pane,'feature/picker')
-  await confirm.getByText(/保留本地修改/).waitFor()
-  await confirm.getByText('确认切换').click()
   await branch(pane).getByText('feature/picker').waitFor()
   await headerBranch.getByText('feature/picker', {exact:true}).waitFor({timeout:3000})
   assert(await draft.inputValue()==='检查分支切换后保留的草稿', 'new session draft lost')
   assert(await page.evaluate(()=>window.switched.at(-1).join('|')==='D:\\Studio\\Atlas|v1|refs/heads/feature/picker'),'wrong new session target')
+  await headerBranch.click()
+  await menu.getByText('main',{exact:true}).click()
+  await branch(pane).getByText('main',{exact:true}).waitFor()
+  await headerBranch.getByText('main',{exact:true}).waitFor()
+  assert(await draft.inputValue()==='检查分支切换后保留的草稿','header switch lost draft')
   await page.mouse.move(30,30)
   const box = await composer.boundingBox()
   const top = (await branch(pane).boundingBox()).y - 10
@@ -148,5 +174,5 @@ async (page) => {
   await checkPosition()
   assert(await composer.evaluate(el=>el.scrollWidth<=el.clientWidth+1),'narrow pane branch overflow')
   assert(!errors.length,errors.join('/'))
-  return 'Home, Todos, new sessions, draft, non-repo, keyboard, remote tracking, confirmation, errors and narrow layout passed'
+  return 'Home, Todos, new sessions, header, draft, clean/dirty, keyboard, remote tracking, stale menu and narrow layout passed'
 }

@@ -13,6 +13,7 @@ export type Preferences = SessionConfig & {
   accent: keyof typeof accents
   composerGlow: boolean
   markdownTheme: keyof typeof markdownThemes
+  gitFetchMinutes: number
   proxyMode: ProxyMode
   proxyAddress: string
   restoreSessions: boolean
@@ -22,6 +23,11 @@ export type Preferences = SessionConfig & {
 }
 
 export class ProxyAddressError extends Error {}
+
+export const maxGitFetchMinutes = 24 * 60
+export function validGitFetchMinutes(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= maxGitFetchMinutes
+}
 
 export function proxyAddress(mode: ProxyMode, input: string) {
   if (mode !== 'manual') return ''
@@ -51,6 +57,7 @@ export function factoryDefaults(): Preferences {
     accent: 'violet',
     composerGlow: true,
     markdownTheme: 'codepaw',
+    gitFetchMinutes: 2,
     proxyMode: 'auto',
     proxyAddress: '',
     restoreSessions: true,
@@ -85,6 +92,7 @@ function read(): Preferences {
       }
       if (typeof data.markdownTheme === 'string' && Object.hasOwn(markdownThemes, data.markdownTheme))
         settings.markdownTheme = data.markdownTheme
+      if (validGitFetchMinutes(data.gitFetchMinutes)) settings.gitFetchMinutes = data.gitFetchMinutes
       if (data.proxyMode === 'direct') settings.proxyMode = 'direct'
       if (data.proxyMode === 'manual' && typeof data.proxyAddress === 'string') {
         try {

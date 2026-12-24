@@ -46,7 +46,7 @@ onBeforeUnmount(() => window.removeEventListener('resize', syncState))
 .window-buttons {
   position: absolute;
   right: 8px;
-  gap: 3px;
+  gap: var(--item-gap);
 }
 button {
   width: 36px;

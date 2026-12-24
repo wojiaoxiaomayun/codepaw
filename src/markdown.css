@@ -74,6 +74,11 @@
   border-top: 1px solid var(--md-rule);
   margin: 1.3em 0;
 }
+.markdown button.source-link {
+  max-width: 100%;
+  line-height: 1.45;
+  margin-block: 2px;
+}
 .markdown .web-link {
   color: var(--md-link);
   cursor: pointer;
@@ -115,6 +120,41 @@
 }
 .markdown .code-block pre {
   margin: 0;
+}
+.markdown .reply-details {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  margin: 12px 0;
+  padding: 5px;
+  color: var(--normal);
+  background: var(--surface);
+  overflow-wrap: anywhere;
+}
+.reply-details > summary {
+  cursor: pointer;
+  border-radius: 8px;
+  padding: 6px 10px;
+  font-size: 14px;
+  font-weight: 550;
+  color: var(--muted);
+}
+.reply-details > summary::marker {
+  color: var(--accent);
+}
+.reply-details > summary:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+.reply-details > summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.markdown .reply-details > :not(summary) {
+  margin-inline: 10px;
+}
+.markdown .reply-details[open] > summary {
+  margin-bottom: 8px;
+  color: var(--text);
 }
 
 /* Keep the native table layout and Markdown alignment inside a local scroll area. */

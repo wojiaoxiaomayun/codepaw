@@ -64,16 +64,20 @@ async (page) => {
     'swap left a transform on the grid',
   )
 
-  await page.locator('.todos-nav').click()
-  await settle()
-  check(
-    await page.locator('nav').evaluate((nav) => {
-      const marker = getComputedStyle(nav, '::before')
-      const selected = nav.querySelector('.picked')
-      return parseFloat(marker.height) === selected.offsetHeight && marker.pointerEvents === 'none'
-    }),
-    'navigation indicator has wrong height or intercepts clicks',
-  )
+  for (const target of ['.git-nav', 'nav button:last-child', '.todos-nav']) {
+    await page.locator(target).click()
+    await settle()
+    check(
+      await page.locator('nav').evaluate((nav) => {
+        const marker = getComputedStyle(nav, '::before')
+        const selected = nav.querySelector('.picked')
+        const offset = new DOMMatrix(marker.transform).m42
+        return Math.abs(offset - selected.offsetTop) < 1 &&
+          parseFloat(marker.height) === selected.offsetHeight && marker.pointerEvents === 'none'
+      }),
+      'navigation indicator misplaced or intercepts clicks for ' + target,
+    )
+  }
   const todo = page.getByLabel('新待办内容')
   for (const name of ['项目列表', '检查侧栏']) {
     await todo.fill(name)

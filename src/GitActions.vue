@@ -1,5 +1,31 @@
+<script lang="ts">
+// GitView is remounted on navigation. Share only remote state, never a
+// component, timer or draft, across visits to the same tracked branch.
+type Counts = { ahead: number; behind: number }
+type Remote = {
+  counts: Counts
+  checkedAt?: number
+  error: string
+  job?: AbortController
+}
+const remotes = new Map<string, Remote>()
+
+function remoteFor(repo: GitStatus) {
+  const key = JSON.stringify([normalize(repo.root), repo.branch, repo.upstream])
+  let entry = remotes.get(key)
+  if (!entry) {
+    entry = shallowReactive<Remote>({
+      counts: { ahead: repo.ahead || 0, behind: repo.behind || 0 },
+      error: '',
+    })
+    if (repo.upstream && !repo.operation) remotes.set(key, entry)
+  }
+  return entry
+}
+</script>
+
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, shallowReactive, watch } from 'vue'
 import { callWith } from 'mygo-runtime'
 import {
   AlertTriangle,
@@ -14,7 +40,8 @@ import {
   RefreshCw,
   RotateCcw,
 } from 'lucide-vue-next'
-import { message, toast } from './board'
+import { message, normalize, toast } from './board'
+import { savedSettings } from './defaults'
 import type { GitAction, GitStatus } from './git'
 
 const props = defineProps<{ repo: GitStatus; busy: boolean; draft: string; running?: GitAction }>()
@@ -26,70 +53,83 @@ const staged = computed(() => props.repo.files.filter((f) => f.staged))
 const conflicts = computed(() => props.repo.files.filter((f) => f.kind === 'U'))
 const merging = computed(() => props.repo.operation === 'MERGE_HEAD')
 const tracking = computed(() => !!props.repo.upstream && !props.repo.operation)
-const counts = ref({ ahead: 0, behind: 0 })
-const remoteError = ref('')
+// The parent keys this component by repository, branch, upstream and operation.
+const remote = remoteFor(props.repo)
+const counts = computed(() => remote.counts)
+const remoteError = computed(() => remote.error)
 const checking = ref(false)
-let checked = 0
-let job: AbortController | undefined
 let timer: number
 
-// A remote check runs independently of the local diff and draft. Only
-// update counts for the checkout that requested it.
+// Git status reads the tracking ref locally, including any commits or
+// fetches performed outside CodePaw. Don't replace newer counts with a preview.
 watch(
   () => props.repo,
-  (s) => {
-    counts.value = { ahead: s.ahead || 0, behind: s.behind || 0 }
-    if (!tracking.value) remoteError.value = ''
+  (s, previous) => {
+    if (previous || !props.busy) remote.counts = { ahead: s.ahead || 0, behind: s.behind || 0 }
   },
   { immediate: true },
 )
-async function checkRemote(force = false) {
-  if (
-    !tracking.value ||
-    checking.value ||
-    dialog.value?.open ||
-    document.hidden ||
-    (!force && (props.busy || Date.now() - checked < 30000))
-  )
-    return
+function canCheck() {
+  return tracking.value && !remote.job && !document.hidden && !props.busy && !dialog.value?.open
+}
+function schedule() {
+  window.clearTimeout(timer)
+  if (!canCheck()) return
+  // A saved interval applies to the last completed check, even if the
+  // preference changed while this checkout had no mounted Git view.
+  const next = remote.checkedAt == null ? 0 : remote.checkedAt + savedSettings.gitFetchMinutes * 60_000
+  timer = window.setTimeout(() => void checkRemote(), Math.max(0, next - Date.now()))
+}
+async function checkRemote(manual = false) {
+  if (!canCheck()) return
   const { root, branch, upstream } = props.repo
-  const task = (job = new AbortController())
-  checking.value = true
+  const task = (remote.job = new AbortController())
+  checking.value = manual
   try {
-    const answer = await callWith<{ ahead: number; behind: number }>(
+    const answer = await callWith<Counts>(
       'Board.GitCheckRemote',
       [root, branch, upstream],
       { signal: task.signal },
     )
     if (!task.signal.aborted) {
-      counts.value = answer
-      remoteError.value = ''
+      remote.counts = answer
+      remote.error = ''
     }
   } catch (e) {
-    if (!task.signal.aborted) remoteError.value = message(e)
+    if (!task.signal.aborted) remote.error = message(e)
   } finally {
-    if (job === task) {
-      checked = Date.now()
+    if (remote.job === task) {
+      remote.checkedAt = Date.now()
+      remote.job = undefined
       checking.value = false
     }
   }
 }
 watch(
   () => props.running,
-  (action) => {
-    if (!action) return
-    job?.abort()
-    checking.value = false
-    remoteError.value = ''
+  (action, previous) => {
+    if (action) {
+      remote.job?.abort()
+      remote.job = undefined
+      checking.value = false
+    }
+    // GitSync performs its own fresh fetch. Start the next interval when it
+    // finishes so a slow push doesn't immediately trigger a second fetch.
+    if (previous && ['commitUpdate', 'commitPush', 'commitSync', 'pull', 'sync'].includes(previous)) {
+      remote.checkedAt = Date.now()
+      remote.error = ''
+    }
   },
 )
+watch([() => props.busy, () => remote.job, () => remote.checkedAt, () => savedSettings.gitFetchMinutes], schedule)
 onMounted(() => {
-  void checkRemote(true)
-  timer = window.setInterval(() => void checkRemote(), 120000)
+  document.addEventListener('visibilitychange', schedule)
+  schedule()
 })
 onUnmounted(() => {
-  job?.abort()
-  window.clearInterval(timer)
+  // A fetch already started can finish for its own checkout while away.
+  document.removeEventListener('visibilitychange', schedule)
+  window.clearTimeout(timer)
 })
 
 const labels: Record<GitAction, string> = {
@@ -246,7 +286,7 @@ defineExpose({ activate, checkRemote })
     v-if="remoteError"
     class="plain remote-error"
     :title="remoteError"
-    :disabled="busy || checking"
+    :disabled="busy || !!remote.job"
     @click="checkRemote(true)"
   >
     <CloudOff :size="14" />{{ checking ? '正在重试…' : '远程检查失败 · 重试' }}
@@ -257,7 +297,7 @@ defineExpose({ activate, checkRemote })
       <component :is="opt.icon" :size="15" />{{ opt.label }}
     </button>
   </div>
-  <dialog ref="dialog" @click.self="dialog?.close()">
+  <dialog ref="dialog" @click.self="dialog?.close()" @close="schedule">
     <div class="modal">
       <div class="row modal-title">
         <GitCommitHorizontal :size="20" />

@@ -26,7 +26,32 @@
         refs: ['details'],
         favorite: true,
       },
-      { ...common, id: 'details', name: '格式要求', text: '列出来源', credential: 'private-binding-id' },
+      {
+        ...common,
+        id: 'details',
+        name: '格式要求',
+        text: '列出来源',
+        credential: 'private-binding-id',
+        refs: ['check', 'files'],
+      },
+      {
+        ...common,
+        id: 'check',
+        kind: 'Skill',
+        name: '核对',
+        text: '检查引用来源',
+        skill: { description: '核对格式', hash: 'rev', dir: 'D:\\Skills', files: [] },
+        refs: ['catalog'],
+        mcpTools: { catalog: ['read'] },
+      },
+      ...['catalog', 'files'].map((id) => ({
+        ...common,
+        id,
+        name: id,
+        kind: 'MCP',
+        text: '',
+        mcp: { transport: 'stdio', command: 'private-command', global: false, tools: ['read', 'write'] },
+      })),
     ]
     const workspace = 'C:\\Users\\Example\\AppData\\Local\\CodePaw\\Tasks\\每周总结'
     const task = {
@@ -175,12 +200,14 @@
             ],
           })
         }
-        if (method === 'thread/start')
+        if (method === 'thread/start') {
+          window.taskMcp = params.codePawMcp
           return JSON.stringify({
             thread: { id: 'new', cwd: workspace },
             sandbox: { type: 'workspaceWrite' },
             approvalPolicy: 'on-request',
           })
+        }
         if (method === 'turn/start') {
           window.sent = params.input[0].text
           const turn = { id: 'turn', status: 'completed' }
@@ -270,7 +297,13 @@
     sent.includes('已完成迁移') && sent.includes('列出来源') && sent.includes('outputs\\new'),
     'missing task context',
   )
-  check(!/截止后|过程消息|统计前|private-binding-id/.test(sent), 'unexpected data in task context')
+  const config = await page.evaluate(() => window.taskMcp)
+  check(config.catalog.tools.join() === 'read' && config.files.enabled, 'inherited task MCP tools')
+  check(sent.split('检查引用来源').length === 2, 'inherited task skill missing or repeated')
+  check(
+    !/截止后|过程消息|统计前|private-binding-id|private-command/.test(sent),
+    'unexpected data in task context',
+  )
   await page.getByTitle('任务记忆').click()
   await page.getByLabel('任务记忆').fill('按当地日期统计')
   await button('保存记忆').click()

@@ -180,6 +180,7 @@ onBeforeUnmount(() => {
       </button>
     </div>
     <DraftInput
+      no-app-skill
       v-if="!loading"
       :draft="entry.draft"
       :cwd="target"
@@ -257,7 +258,7 @@ onBeforeUnmount(() => {
 }
 @container (max-width:710px) {
   .todo-editor :deep(.entry-tools) {
-    column-gap: 2px;
+    column-gap: var(--item-gap);
   }
   .todo-editor :deep(.control) {
     font-size: 12px;

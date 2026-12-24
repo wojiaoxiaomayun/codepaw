@@ -85,7 +85,7 @@
   #board-sidebar nav {
     position: relative;
     isolation: isolate;
-    --step: calc(100% + 4px);
+    --step: calc(100% + var(--item-gap));
   }
   #board-sidebar nav::before {
     content: '';
@@ -97,21 +97,28 @@
     border-radius: 12px;
     background: var(--selected);
     opacity: 0;
+    transform: translateY(calc(var(--nav-index, 0) * var(--step)));
     transition:
-      translate 260ms var(--ease-move),
+      transform 260ms var(--ease-move),
       opacity 130ms;
   }
   #board-sidebar nav:has(.picked)::before {
     opacity: 1;
   }
   #board-sidebar nav:has(.picked:nth-child(2))::before {
-    translate: 0 var(--step);
+    --nav-index: 1;
   }
   #board-sidebar nav:has(.picked:nth-child(3))::before {
-    translate: 0 calc(2 * var(--step));
+    --nav-index: 2;
   }
   #board-sidebar nav:has(.picked:nth-child(4))::before {
-    translate: 0 calc(3 * var(--step));
+    --nav-index: 3;
+  }
+  #board-sidebar nav:has(.picked:nth-child(5))::before {
+    --nav-index: 4;
+  }
+  #board-sidebar nav:has(.picked:nth-child(6))::before {
+    --nav-index: 5;
   }
   #board-sidebar nav button.picked {
     background: transparent;
@@ -126,8 +133,10 @@
     transition: background-color 150ms;
   }
   .has-groups .branch,
-  .settings [role='tabpanel'],
   main > :is(.todo-view, .git-view, .history-view, .blank) {
+    animation: fade-in 180ms ease-out;
+  }
+  .settings [role='tabpanel'] {
     animation: surface-in 230ms var(--ease-out);
   }
 

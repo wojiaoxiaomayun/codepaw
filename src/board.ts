@@ -1,13 +1,33 @@
 import { computed, markRaw, nextTick, reactive, ref, watch } from 'vue'
+import {
+  appGrant,
+  appInChat,
+  selectsApp,
+  beginAppTurn,
+  closeAppCall,
+  endAppTurn,
+  type AppScope,
+  type TaskAccess,
+} from './codepaw'
 import { timeZone } from './timeZone'
 import { isDocument, summarizeChanges, type EditSummary, type FileChange } from './turnChanges'
-import { isExecution, recordStep, settleStep } from './execution'
+import { imagePending, isExecution, recordStep, settleStep } from './execution'
 import { makeTurnTime, type TurnTimes } from './turnTiming'
-import { draftPreview, emptyDraft, hasDraft, inputs, reading, restoreDraft, type Draft, type Content } from './draft'
+import {
+  draftPreview,
+  emptyDraft,
+  hasDraft,
+  inputs,
+  reading,
+  restoreDraft,
+  type Draft,
+  type Content,
+} from './draft'
 import { savedDefaults, savedSettings, type Access, type SessionConfig } from './defaults'
 import { createQuota } from './quota'
 import { todoProjects } from './todos'
-import { collection } from './store'
+import { collection, library, writeStore } from './store'
+import { resolveMcp, type McpSelection } from './mcp'
 import { answerText, asyncPrompt, type AsyncQuestion } from './asyncQuestions'
 import { call, isMyGo, on } from 'mygo-runtime'
 import { libraryPaths, normalize, owners, projectGroups, ungrouped, type ProjectGroup } from './groups'
@@ -62,6 +82,8 @@ export type Item = {
   server?: string
   query?: string
   result?: unknown
+  generatedUrl?: string
+  failure?: { type: string } | null
   contentItems?: { type: string; text?: string }[]
   success?: boolean
   error?: unknown
@@ -105,6 +127,9 @@ export type Prompt = {
 }
 export type QueuedMessage = { id: string; draft: Draft }
 export type Session = SessionConfig & {
+  mcp?: McpSelection
+  mcpKey?: string
+  mcpClosing?: Promise<void>
   taskRun?: string
   key: string
   threadId: string
@@ -157,7 +182,10 @@ export const notice = ref(''),
 export const groupFilter = ref('')
 export const projectFilter = ref('')
 export const sections = computed<ProjectGroup[]>(() => [
-  ...projectGroups.value,
+  ...projectGroups.value.map((group) => ({
+    ...group,
+    paths: group.paths.filter((path) => !inTemporaryRoot(path)),
+  })),
   {
     id: ungrouped,
     name: '未分组',
@@ -170,12 +198,48 @@ export const selectedGroup = computed(() => sections.value.find((g) => g.id === 
 // The filter never supplies a working directory for a Codex request.
 const inGroup = (s: Session) =>
   !groupFilter.value ||
-  (s.draftScope?.group ?? owners.value.get(normalize(s.cwd))?.id ?? ungrouped) === groupFilter.value
+  (!isTemporary(s.cwd) &&
+    (s.draftScope?.group ?? owners.value.get(normalize(s.cwd))?.id ?? ungrouped) === groupFilter.value)
 const inProject = (s: Session) =>
   !projectFilter.value || same(s.draftScope?.project ?? s.cwd, projectFilter.value)
 export const scopedSessions = computed(() => sessions.value.filter(inGroup))
 // The preview rail follows the windows, independent of project filters and zoom.
 export const previewSessions = computed(() => sessions.value.filter((s) => s.visibility !== 'closed'))
+// Drop an obsolete MCP connection while the thread is idle. A subsequent send
+// waits for thread/closed and resumes the same conversation with the new tools.
+watch(
+  () =>
+    sessions.value.filter(
+      (s) =>
+        s.loaded &&
+        s.threadId &&
+        !s.active &&
+        !s.starting &&
+        !s.sending &&
+        !s.mcpClosing &&
+        ((s.visibility === 'closed' && !!s.mcpKey) ||
+          resolveMcp(s.mcp, undefined, appInChat(s.threadId)).key !== (s.mcpKey ?? '')),
+    ),
+  (list) => list.forEach(releaseServices),
+)
+function releaseServices(s: Session) {
+  if (!s.loaded || s.mcpClosing) return
+  s.loaded = false
+  s.mcpClosing = call<void>('Board.ReleaseMCP', s.threadId)
+    .catch((e) => toast(message(e)))
+    .finally(() => {
+      s.mcpClosing = undefined
+    })
+}
+// Finished background tasks can leave the board in the same tick as closing.
+watch(
+  () => sessions.value.slice(),
+  (current, previous) => {
+    for (const s of previous) {
+      if (s.mcpKey && !s.active && !current.some((next) => next.threadId === s.threadId)) releaseServices(s)
+    }
+  },
+)
 export const current = computed(() =>
   scopedSessions.value.filter((s) => s.visibility === 'open' && inProject(s)),
 )
@@ -216,7 +280,27 @@ export function message(e: unknown) {
 export function same(a: string, b: string) {
   return normalize(a) === normalize(b)
 }
+// Codex may return the same directory with a Windows extended path prefix.
+// Resolve its role from the workspace root even after a cold history reload.
+const temporaryRoot = computed(() => normalize(library.value.temporaryRoot || ''))
+function inTemporaryRoot(path: string) {
+  const root = temporaryRoot.value
+  if (!path || !root) return false
+  const key = normalize(path)
+  return key === root || key.startsWith(root + '\\')
+}
+export function isTemporary(path: string) {
+  if (!path || !temporaryRoot.value) return false
+  const key = normalize(path)
+  return key.slice(0, key.lastIndexOf('\\')) === temporaryRoot.value
+}
+export async function newTemporaryWorkspace() {
+  const cwd = await call<string>('Board.NewTemporaryWorkspace')
+  if (!isTemporary(cwd)) throw Error('未能创建独立的临时会话目录')
+  return cwd
+}
 export function nameOf(path: string) {
+  if (isTemporary(path)) return '临时会话'
   return (
     path
       ?.replace(/[\\/]+$/, '')
@@ -294,17 +378,22 @@ export const projects = computed(() => {
     ...libraryPaths.value,
     ...todoProjects.value,
   ]) {
-    if (p && !unique.has(normalize(p))) unique.set(normalize(p), p)
+    if (p && !inTemporaryRoot(p) && !unique.has(normalize(p))) unique.set(normalize(p), p)
   }
   return [...unique.values()]
 })
 function remember(path: string) {
+  if (inTemporaryRoot(path)) return
   saved.value = [path, ...saved.value.filter((p) => !same(p, path))].slice(0, 60)
   localStorage.setItem('codepaw.projects', JSON.stringify(saved.value))
 }
 export async function chooseFolder() {
   try {
     const path = await call<string>('Board.ChooseFolder')
+    if (path && inTemporaryRoot(path)) {
+      toast('临时会话目录不加入项目列表，请从历史会话继续使用')
+      return ''
+    }
     if (path) remember(path)
     return path
   } catch (e) {
@@ -507,7 +596,7 @@ export async function refresh(more = false) {
       ...new Map([...(more ? history.value : marked), ...page.data].map((x) => [x.id, x])).values(),
     ]
     discovered.value = Array.from(
-      new Set([...discovered.value, ...page.data.map((t) => t.cwd).filter(Boolean)]),
+      new Set([...discovered.value, ...page.data.map((t) => t.cwd).filter((p) => p && !inTemporaryRoot(p))]),
     )
     next.value = page.nextCursor || ''
   } catch (e) {
@@ -562,7 +651,8 @@ export function openTask(s: Session) {
   nextTick(() => {
     const pane = document.getElementById(s.key)
     const target =
-      pane?.querySelector<HTMLElement>('.question-card:not(.folded)') ?? pane?.querySelector<HTMLElement>('textarea, .ProseMirror')
+      pane?.querySelector<HTMLElement>('.question-card:not(.folded)') ??
+      pane?.querySelector<HTMLElement>('textarea, .ProseMirror')
     target?.focus({ preventScroll: true })
   })
 }
@@ -671,7 +761,10 @@ export async function loadTurns(s: Session) {
       const applied = new Map<string, FileChange[]>()
       for (const item of items) {
         item.turnId = turn.id
-        if (isExecution(item) && item.status === 'inProgress' && turn.status !== 'inProgress')
+        if (imagePending(item)) {
+          item.live = turn.status === 'inProgress'
+          item.status = item.live ? 'inProgress' : turn.status === 'failed' ? 'failed' : 'interrupted'
+        } else if (isExecution(item) && item.status === 'inProgress' && turn.status !== 'inProgress')
           item.status = 'interrupted'
         collectEdit(applied, item)
       }
@@ -768,7 +861,7 @@ function upsert(s: Session, item: Item, turnId: string, started = false) {
     const original = old?.content ?? s.pending?.content
     for (const part of item.content || []) {
       if (part.type !== 'text' || part.text_elements?.length) continue
-      const match = original?.find(p => p.type === 'text' && p.text === part.text)
+      const match = original?.find((p) => p.type === 'text' && p.text === part.text)
       if (match?.text_elements?.length) part.text_elements = match.text_elements
     }
     s.pending = undefined
@@ -777,11 +870,17 @@ function upsert(s: Session, item: Item, turnId: string, started = false) {
   if (!old) s.items.push(item)
   else {
     const output = old.aggregatedOutput
+    // A turn summary can repeat the same image with only its status.
+    if (item.type === 'imageGeneration') {
+      if (item.generatedUrl) delete old.result
+      else if (!item.result && old.result) item.result = old.result
+    }
     Object.assign(old, item)
     if (output && !item.aggregatedOutput) old.aggregatedOutput = output
   }
 }
 function finish(s: Session, status: Session['status'], err = '', keepQuestions = false, turn?: Turn) {
+  endAppTurn(s.threadId)
   for (const item of s.items) if (item.live) settleStep(item, status)
   if (status !== 'done' && s.queue.length) s.queuePaused = true
   const turnId = turn?.id || s.turnId
@@ -800,8 +899,9 @@ function finish(s: Session, status: Session['status'], err = '', keepQuestions =
   if (status === 'failed' || (status === 'done' && !s.prompts.length)) notifySession(s, states[status])
   if (!current.value.length) void refresh()
 }
-// A question reply, queued message or todo can start a turn without consuming the composer's draft.
-export async function send(s: Session, source?: string | Draft) {
+// Jobs can target an existing chat, but never inherit its interactive permissions.
+type Job = 'todo' | { appAccess?: TaskAccess; paths: string[] }
+export async function send(s: Session, source?: string | Draft, job?: Job) {
   if (!s.cwd) return
   const answer = typeof source === 'string'
   if (!answer && s.prompts.length) return
@@ -812,9 +912,19 @@ export async function send(s: Session, source?: string | Draft) {
     return
   }
   let input: Content[]
+  let mcp: ReturnType<typeof resolveMcp>
+  const before = s.mcp
+  const skillHashes: Record<string, string> = {}
+  const selected = selectsApp(draft)
+  const remembered = appInChat(s.threadId)
+  let app: AppScope | undefined
+  if (job && job !== 'todo' && job.appAccess) app = { role: job.appAccess, paths: job.paths }
+  else if (!job && !s.taskRun && (selected || remembered)) app = { role: 'chat' }
   try {
-    input = inputs(draft)
-  } catch(e) {
+    input = inputs(draft, skillHashes)
+    mcp = resolveMcp(s.mcp, draft, !!app)
+    if (mcp.error) throw Error(mcp.error)
+  } catch (e) {
     toast(message(e))
     return
   }
@@ -837,10 +947,14 @@ export async function send(s: Session, source?: string | Draft) {
   s.status = 'idle'
   if (!s.threadId) s.title = draftPreview(draft).replace(/\s+/g, ' ').slice(0, 64)
   try {
-    if (!s.loaded) {
+    if (Object.keys(skillHashes).length) await call('Board.ValidateSkills', skillHashes)
+    if (s.mcpClosing) await s.mcpClosing
+    if (!s.loaded || (s.mcpKey ?? '') !== mcp.key) {
       const res = await request<Start>(s.threadId ? 'thread/resume' : 'thread/start', {
         threadId: s.threadId || undefined,
         excludeTurns: s.threadId ? true : undefined,
+        codePawMcp: mcp.config,
+        codePawApp: app ? true : undefined,
         cwd: s.cwd,
         access: s.access,
         model: s.model || undefined,
@@ -849,6 +963,7 @@ export async function send(s: Session, source?: string | Draft) {
         throw new Error('恢复的会话或项目与选择不一致，消息未发送')
       s.threadId = res.thread.id
       s.loaded = true
+      s.mcpKey = mcp.key
       s.model = res.model || s.model
       if (!s.effort) s.effort = res.reasoningEffort || ''
       const modes: Record<string, Access> = {
@@ -875,15 +990,26 @@ export async function send(s: Session, source?: string | Draft) {
       finish(s, 'failed', '此模型不支持图片，请切换模型或移除图片。')
       return
     }
+    // Keep changes made in the picker while the app-server was connecting.
+    if (s.mcp === before) s.mcp = mcp.selection
     const result = await request<{ turn: Turn }>('turn/start', {
       threadId: s.threadId,
       codePawReferenceIds: codePawReferenceIds.length ? codePawReferenceIds : undefined,
+      codePawAppGrant: app ? beginAppTurn(s.threadId, s.title, app) : undefined,
+      codePawAppContinue: app?.role === 'chat' && !selected ? true : undefined,
       access: s.access,
       input,
       model: s.model || undefined,
       effort: s.effort || undefined,
     })
     if (s.active) s.turnId = result.turn.id
+    if (app?.role === 'chat' && selected && !remembered) {
+      // A failed send should not enable the service. A failed settings write
+      // must not restore or resubmit a message Codex already accepted.
+      await writeStore('SetCodePawChat', s.threadId, true).catch((e) =>
+        toast('消息已发送，但未能记住此会话的 CodePaw 授权 · ' + message(e)),
+      )
+    }
     return true
   } catch (e) {
     restore()
@@ -914,10 +1040,13 @@ export function removeQueued(s: Session, item: QueuedMessage) {
 }
 
 export function steerBlock(s: Session, draft: Draft) {
+  if (selectsApp(draft) && !appInChat(s.threadId)) return '使用 CodePaw 技能需要新一轮对话，请排队发送'
   if (!connected.value || !s.active || !s.threadId || !s.turnId) return '请等待本轮启动'
   if (s.prompts.length) return '请先处理会话中的问题或审批'
   if (s.sending) return '消息正在发送'
   if (draft.files.some((f) => f.kind === 'thread')) return '引用其他会话需要新一轮对话，请排队发送'
+  const mcp = resolveMcp(s.mcp, draft, appInChat(s.threadId))
+  if (mcp.error || mcp.key !== (s.mcpKey ?? '')) return mcp.error || '切换 MCP 需要新一轮对话，请排队发送'
   if (draft.files.some((f) => f.kind === 'skill' && f.cwd && !same(f.cwd, s.cwd)))
     return '请移除其他项目的技能后重新选择'
   if (unsupportedImage(s, draft)) return '此模型不支持图片'
@@ -933,7 +1062,10 @@ export async function steer(s: Session, item?: QueuedMessage) {
   s.sending = item?.id ?? 'steer'
   if (!item) s.draft = emptyDraft()
   try {
-    await request('turn/steer', { threadId: s.threadId, expectedTurnId, input: inputs(draft) })
+    const hashes: Record<string, string> = {}
+    const input = inputs(draft, hashes)
+    if (Object.keys(hashes).length) await call('Board.ValidateSkills', hashes)
+    await request('turn/steer', { threadId: s.threadId, expectedTurnId, input })
     if (item) s.queue = s.queue.filter((q) => q.id !== item.id)
     toast('已发送引导')
   } catch (e) {
@@ -986,6 +1118,7 @@ export async function interrupt(s: Session) {
   if (s.queue.length) s.queuePaused = true
   try {
     await request('turn/interrupt', { threadId: s.threadId, turnId: s.turnId })
+    endAppTurn(s.threadId)
   } catch (e) {
     toast('停止失败 · ' + message(e))
   }
@@ -1038,6 +1171,11 @@ function disconnect(reason: string) {
 }
 function update(raw: string) {
   const { id, method, params: p, codePawUndo } = JSON.parse(raw)
+  if (method === 'codepaw/app/closed') return closeAppCall(p?.id)
+  if (method === 'codepaw/app') {
+    if (appGrant(p?.grant)) void import('./appActions').then((m) => m.handleAppCall(p)).catch(console.warn)
+    return
+  }
   if (method === 'codepaw/todos') {
     navigate('todos', { group: '' })
     return
@@ -1085,7 +1223,9 @@ function update(raw: string) {
     case 'turn/completed':
       if (!s.active || (p.turn.id && s.turnId && p.turn.id !== s.turnId)) break
       for (const item of p.turn.items || []) {
-        if (isExecution(item)) upsert(s, item, p.turn.id || s.turnId)
+        // An interrupted turn can still contain a pending image. Let finish()
+        // settle it with the turn's outcome instead of marking it complete.
+        if (isExecution(item)) upsert(s, item, p.turn.id || s.turnId, imagePending(item))
       }
       updateEdits(s, p.turn.id || s.turnId, p.turn.items || [], p.turn.diff)
       if (codePawUndo?.id && s.editCard) s.editCard.undo = { ...codePawUndo, done: [], busy: false }

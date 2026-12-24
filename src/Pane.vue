@@ -9,7 +9,6 @@ import {
   FileDiff,
   Folder,
   FolderOpen,
-  GitBranch,
   GitCommitHorizontal,
   GripVertical,
   LoaderCircle,
@@ -28,10 +27,12 @@ import {
   enqueue,
   focus,
   interrupt,
+  isTemporary,
   loadTurns,
   nameOf,
   navigate,
   now,
+  openProjectFolder,
   send,
   state,
   stateLabel,
@@ -55,18 +56,20 @@ import MessageQueue from './MessageQueue.vue'
 import { hasDraft, reading } from './draft'
 const composer = ref<InstanceType<typeof DraftInput>>()
 const project = ref<InstanceType<typeof ProjectPicker>>()
-const emit = defineEmits<{ new: []; actions: [event: MouseEvent]; project: [path: string] }>()
+const emit = defineEmits<{ new: []; temporary: []; actions: [event: MouseEvent]; project: [path: string] }>()
 import SessionOptions from './SessionOptions.vue'
 import Approval from './Approval.vue'
 const props = defineProps<{ s: Session; solo: boolean; canZoom: boolean; compact: boolean }>()
 const stream = ref<InstanceType<typeof MessageStream>>(),
   dragging = ref(false)
 const changes = computed(() => turnReviewEdits(props.s))
+const temporary = computed(() => isTemporary(props.s.cwd))
 const pendingGit = useGitPending(() => props.s)
 const progressLabel = computed(() => {
   if (!props.s.turnId) return '正在连接会话…'
-  const step = props.compact && props.s.items.findLast((i) => i.live && i.turnId === props.s.turnId)
-  return step ? stepTitle(step) : '正在执行…'
+  const step = props.s.items.findLast((i) => i.live && i.turnId === props.s.turnId)
+  if (step?.type === 'imageGeneration') return ''
+  return props.compact && step ? stepTitle(step) : '正在执行…'
 })
 function zoom() {
   if (props.canZoom) focus.value = props.solo ? '' : props.s.key
@@ -137,27 +140,40 @@ function drop(event: DragEvent) {
       </div>
       <div class="pane-heading">
         <strong class="truncate" :title="s.title">{{ s.title }}</strong>
-        <small class="row" :title="s.cwd"
+        <button
+          v-if="temporary"
+          class="temporary-folder"
+          :title="'打开临时会话目录 · ' + s.cwd"
+          aria-label="打开临时会话目录"
+          @dblclick.stop
+          @click="openProjectFolder(s.cwd)"
+        >
+          <FolderOpen :size="14" /><span class="truncate">临时会话</span>
+        </button>
+        <small v-else class="row" :title="s.cwd"
           ><Folder :size="12" style="color: var(--project)" /><span class="truncate">{{
             nameOf(s.cwd)
           }}</span></small
         >
       </div>
       <div class="pane-state row ml">
-        <button
+        <div
           v-if="pendingGit"
-          class="git-pending"
+          class="git-pending row"
           :class="{ clean: !pendingGit.total, conflicts: pendingGit.conflicts }"
-          :title="pendingGit.title"
-          :aria-label="'打开项目 Git，' + pendingGit.summary"
           @dblclick.stop
-          @click="navigate('git', { project: s.cwd })"
         >
-          <span v-if="pendingGit.total" class="git-count row">
-            <GitCommitHorizontal :size="15" />{{ pendingGit.total }}
-          </span>
-          <GitBranch :size="13" /><bdi class="git-branch truncate">{{ pendingGit.branch }}</bdi>
-        </button>
+          <button
+            class="git-open"
+            :title="pendingGit.title"
+            :aria-label="'打开项目 Git，' + pendingGit.summary"
+            @click="navigate('git', { project: s.cwd })"
+          >
+            <GitCommitHorizontal :size="15" />
+            <span v-if="pendingGit.total" class="git-count">{{ pendingGit.total }}</span>
+          </button>
+          <GitBranchPicker :cwd="s.cwd" :header-branch="pendingGit.branch" />
+        </div>
         <span class="row status" :class="state(s)"><i class="dot" />{{ stateLabel(s) }}</span>
       </div>
       <span v-if="s.started" class="elapsed">{{ duration(s) }}</span>
@@ -200,7 +216,7 @@ function drop(event: DragEvent) {
         >
           <MessageCircleQuestion :size="15" />回复这个问题
         </button>
-        <div class="progress row" v-if="s.active && !s.prompts.length">
+        <div class="progress row" v-if="s.active && !s.prompts.length && progressLabel">
           <WorkingCat />
           <span class="progress-copy row">
             <span class="truncate">{{ progressLabel }}</span>
@@ -216,20 +232,21 @@ function drop(event: DragEvent) {
           </button>
         </div>
       </MessageStream>
-      <CommandRail v-if="s.cwd" :key="s.cwd" :cwd="s.cwd" />
+      <CommandRail v-if="s.cwd && !temporary" :key="s.cwd" :cwd="s.cwd" />
     </div>
     <ReplySelection @add="addQuote" />
     <Approval v-if="s.prompts.length" :p="s.prompts[0]" :key="s.prompts[0].id" :s="s" />
     <ProjectPicker
-      v-if="!s.threadId"
+      v-if="!s.threadId && !temporary"
       ref="project"
       class="pane-targets"
       :cwd="s.cwd"
       :disabled="s.active || s.starting || reading(s.draft)"
       @change="emit('project', $event)"
+      @temporary="emit('temporary')"
     />
     <GitBranchPicker
-      v-else-if="s.cwd && !s.items.length && !s.active && !s.loading && !s.turnTime"
+      v-else-if="!temporary && s.cwd && !s.items.length && !s.active && !s.loading && !s.turnTime"
       :cwd="s.cwd"
     />
     <DraftInput

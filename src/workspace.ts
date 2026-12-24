@@ -35,6 +35,7 @@ async function storage(mode: IDBTransactionMode, action: (store: IDBObjectStore)
 function draft(d: Draft): Draft {
   return {
     text: d.text,
+    mcp: d.mcp && JSON.parse(JSON.stringify(d.mcp)),
     quotes: d.quotes?.map(({ text, comment }) => ({ text, comment })),
     pastes: d.pastes?.map(({ from, to }) => ({ from, to })),
     mentions: d.mentions?.map(({ from, to }) => ({ from, to })),
@@ -71,6 +72,7 @@ function snapshot(layout: Layout) {
       model: s.model,
       effort: s.effort,
       access: s.access,
+      mcp: s.mcp && JSON.parse(JSON.stringify(s.mcp)),
       draft: draft(s.draft),
       queue: s.queue.filter((q) => q.id !== s.sending).map((q) => draft(q.draft)),
     })),
@@ -137,6 +139,7 @@ export async function restoreWorkspace(layout: Layout) {
         s.title = p.title
         s.visibility = p.visibility === 'open' ? 'open' : 'background'
         s.draft = p.draft
+        s.mcp = p.mcp
         s.queue = p.queue.map((draft) => ({ id: crypto.randomUUID(), draft }))
         s.queuePaused = !!s.queue.length
         if (i === data.focus) focus.value = s.key

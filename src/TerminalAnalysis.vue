@@ -14,8 +14,11 @@ import {
 import {
   connected,
   enqueue,
+  isTemporary,
   make,
+  message,
   nameOf,
+  newTemporaryWorkspace,
   openTask,
   previewSessions,
   same,
@@ -45,7 +48,7 @@ const matches = computed(() => previewSessions.value.filter((s) => same(s.cwd, p
 const options = computed<Choice[]>(() => {
   const search = query.value.trim().toLowerCase()
   return [
-    { value: '', label: '新建会话', icon: MessageSquarePlus },
+    { value: '', label: isTemporary(props.cwd) ? '新建临时会话' : '新建会话', icon: MessageSquarePlus },
     ...matches.value.map((s) => ({
       value: s.key,
       label: s.title,
@@ -67,10 +70,23 @@ const queued = computed(() => {
   return s && (s.active || s.loading || s.starting || s.sending || s.queue.length || s.prompts.length)
 })
 
-function deliver(text: string) {
-  if (!text.trim() || missing.value || !connected.value) return
+const creating = ref(false)
+async function deliver(text: string) {
+  if (creating.value || !text.trim() || missing.value || !connected.value) return
   const waiting = queued.value
-  const s = chosen.value ?? make(props.cwd, sessionDefaults.value, undefined, false)
+  const existing = chosen.value
+  let cwd = props.cwd
+  if (!existing && isTemporary(cwd)) {
+    creating.value = true
+    try {
+      cwd = await newTemporaryWorkspace()
+    } catch (e) {
+      return toast(message(e))
+    } finally {
+      creating.value = false
+    }
+  }
+  const s = existing ?? make(cwd, sessionDefaults.value, undefined, false)
   target.value = s.key
   // Reuse normal queue dispatch, including retry on failure and approval waits.
   // The user's draft and its attachments belong to a different message.
@@ -202,7 +218,9 @@ defineExpose({ open })
           form
           :options="options"
           :value="destination"
-          :caption="destination ? chosen?.title || '请重新选择会话' : '新建会话'"
+          :caption="
+            destination ? chosen?.title || '请重新选择会话' : isTemporary(cwd) ? '新建临时会话' : '新建会话'
+          "
           @change="destination = $event"
           @search="query = $event"
           @dismiss="query = ''"
@@ -226,7 +244,7 @@ defineExpose({ open })
         <button class="secondary ml" @click="dialog?.close()">取消</button>
         <button
           class="primary"
-          :disabled="!connected || missing || !preview.trim()"
+          :disabled="creating || !connected || missing || !preview.trim()"
           @click="deliver(preview)"
         >
           {{ queued ? '排队分析' : '发送给 AI' }}

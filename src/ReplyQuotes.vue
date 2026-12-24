@@ -226,7 +226,7 @@ function key(event: KeyboardEvent) {
   font-size: 12px;
 }
 .quote-row .row {
-  gap: 2px;
+  gap: var(--item-gap);
 }
 .quote-row .icon {
   width: 24px;

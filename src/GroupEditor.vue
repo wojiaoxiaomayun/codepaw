@@ -131,7 +131,7 @@ defineExpose({ open })
           >
             <X /></button
         ></label>
-        <div class="members scroll">
+        <div class="members item-list scroll">
           <button
             v-for="p in matches"
             :key="p"

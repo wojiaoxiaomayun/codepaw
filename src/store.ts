@@ -2,6 +2,7 @@ import { call } from 'mygo-runtime'
 import { shallowRef, ref } from 'vue'
 
 export type Snapshot = {
+  temporaryRoot?: string
   version: number
   schedulerError?: string
   state: Record<string, string>

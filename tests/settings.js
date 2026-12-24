@@ -135,7 +135,7 @@ async (page) => {
   await has(entry, 'access', '项目编辑')
   await gear.click()
   await has(settings, 'model', '跟随 Codex 设置')
-  assert((await settings.getByRole('tab').count()) === 7, 'expected seven categories')
+  assert((await settings.getByRole('tab').count()) === 8, 'expected eight categories')
   assert(await tab('时间与时区').isVisible(), 'missing time zone settings')
   await checkPanel('模型与权限')
   await tab('模型与权限').press('ArrowUp')
@@ -157,6 +157,9 @@ async (page) => {
   await tab('窗口与通知').click()
   assert(await tray.isChecked(), 'tray cancel')
   await tray.uncheck()
+  const minutes = settings.getByRole('textbox', { name: '自动获取间隔' })
+  await tab('Git 同步').click()
+  await minutes.fill('17')
   await tab('模型与权限').click()
   await settings.locator('button.model').click()
   const gaps = await menu.getByRole('listbox').evaluate((list) => {
@@ -176,6 +179,8 @@ async (page) => {
   await page.locator('.history-item').first().waitFor()
   await verify(entry)
   await gear.click()
+  await tab('Git 同步').click()
+  assert((await minutes.inputValue()) === '17', 'Git interval did not survive reload')
   await tab('窗口与通知').click()
   assert(!(await tray.isChecked()), 'tray setting persisted')
   await settings.getByText('取消').click()
@@ -234,7 +239,7 @@ async (page) => {
   await page.screenshot({ animations: 'disabled', path: 'build/settings-small.png' })
   await page.keyboard.press('Control+b')
   await gear.click()
-  for (const name of ['模型与权限', '外观', '外部编辑器', '网络代理', '关于与更新', '窗口与通知']) {
+  for (const name of ['模型与权限', '外观', '外部编辑器', 'Git 同步', '网络代理', '关于与更新', '窗口与通知']) {
     await tab(name).click()
     await checkPanel(name)
   }
@@ -261,6 +266,9 @@ async (page) => {
   await has(entry, 'access', '只读')
   await gear.click()
   await settings.locator('.warning').filter({ hasText: 'retired' }).waitFor()
+  await tab('Git 同步').click()
+  assert((await minutes.inputValue()) === '2', 'missing Git interval did not use factory default')
+  await tab('模型与权限').click()
   await pick(settings, 'access', '项目编辑')
   await save()
   assert(

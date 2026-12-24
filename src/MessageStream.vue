@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { ArrowDown, LoaderCircle } from 'lucide-vue-next'
-import { loadTurns, message, nameOf, toast, type Item, type Session } from './board'
+import { isTemporary, loadTurns, message, nameOf, toast, type Item, type Session } from './board'
 import Message from './Message.vue'
 import EditMessage from './EditMessage.vue'
 import { forkReply } from './messageActions'
 import ExecutionLog from './ExecutionLog.vue'
+import GeneratedImage from './GeneratedImage.vue'
 import { isExecution } from './execution'
 import type { EditSummary } from './turnChanges'
 import TurnRail from './TurnRail.vue'
@@ -33,7 +34,7 @@ async function fork(turnId: string) {
   }
 }
 const review = shallowRef<'current' | { item: Item; path: string }>()
-const reviewedEdits = computed(() => review.value === 'current' ? props.changes : review.value?.item.edits)
+const reviewedEdits = computed(() => (review.value === 'current' ? props.changes : review.value?.item.edits))
 function reviewCurrent() {
   if (props.changes) review.value = 'current'
 }
@@ -79,7 +80,8 @@ const records = computed(() => {
     }
     if (item.type === 'turnTime') pairTime(item)
     if (item.edits && item.turnId) editsByTurn.set(item.turnId, item.edits)
-    if (isExecution(item)) {
+    // An image is part of the reply, even when execution logs are hidden.
+    if (isExecution(item) && item.type !== 'imageGeneration') {
       if (props.compact) continue
       if (!steps) {
         steps = []
@@ -128,6 +130,7 @@ let flashTimer: ReturnType<typeof setTimeout>
 
 function estimate(item: Item) {
   if (item.type === 'turnTime') return 33
+  if (item.type === 'imageGeneration') return Math.min(310, width * 0.7)
   if (item.edits)
     return 81 + Math.min(item.edits.files.length, 3) * 34 + (item.edits.files.length > 3 ? 34 : 0)
   if (item.type === 'reasoning') return 30
@@ -312,7 +315,8 @@ defineExpose({ toBottom, reviewCurrent })
       <div v-if="!s.items.length && !s.turnTime && !s.active && !s.loading && !s.problem" class="blank mini">
         <img src="./crew.webp" alt="" draggable="false" />
         <h3>{{ s.cwd ? nameOf(s.cwd) : '开始新会话' }}</h3>
-        <p>{{ s.cwd ? '输入任务，开始这个项目的会话' : '可以先写任务，发送前选择项目' }}</p>
+        <p v-if="isTemporary(s.cwd)">文件保存在独立目录，关闭后可从历史会话继续。</p>
+        <p v-else>{{ s.cwd ? '输入任务，开始这个项目的会话' : '可以先写任务，再选择项目或临时会话' }}</p>
       </div>
       <div class="message-list" ref="list" :style="{ height: total + 'px' }">
         <div
@@ -331,6 +335,7 @@ defineExpose({ toBottom, reviewCurrent })
             :forking="forking || s.loading"
             @fork="fork"
           />
+          <GeneratedImage v-else-if="row.item.type === 'imageGeneration'" :item="row.item" />
           <ExecutionLog v-else-if="records.groups.has(row.item)" :steps="records.groups.get(row.item)!" />
           <Message
             v-else

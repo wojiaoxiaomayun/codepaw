@@ -1,4 +1,5 @@
 import { computed, ref, watch } from 'vue'
+import { appInstructions, appEnabled, type TaskAccess } from './codepaw'
 import { call } from 'mygo-runtime'
 import { timeZone } from './timeZone'
 import { collection, nativeStore, writeStore, refreshStore, schedulerError } from './store'
@@ -22,6 +23,7 @@ import { savedSettings, type SessionConfig } from './defaults'
 import { busyThreads, destination, followTurn, withExecution } from './todoRuns'
 import type { Todo } from './todos'
 import { resourceText, type Resource } from './resources'
+import { taskMcp } from './mcp'
 
 export type Schedule = {
   kind: '' | 'once' | 'interval' | 'daily' | 'weekdays' | 'weekly'
@@ -32,6 +34,7 @@ export type Schedule = {
   paused: boolean
 }
 export type Task = SessionConfig & {
+  appAccess?: TaskAccess
   id: string
   revision: string
   name: string
@@ -281,6 +284,10 @@ async function prompt(t: Task, c: Claim, signal: AbortSignal) {
   const context = c.resources.map(resourceText)
   return [
     c.text,
+    t.appAccess
+      ? appInstructions +
+        (t.appAccess === 'todos' ? '\n本次任务仅可查询元数据与新增待办。' : '\n本次任务仅可查询元数据。')
+      : '',
     ...context,
     await historyFor(t, r, signal, zone),
     '任务触发时间为 ' +
@@ -337,6 +344,7 @@ async function launch(t: Task, r: Run, target: Todo) {
   try {
     const c = await writeStore<Claim>('ClaimTask', r.id, t.revision)
     claimed = true
+    if (t.appAccess && !appEnabled.value) throw Error('CodePaw 技能已停用，请在资源库启用后再执行')
     signal.throwIfAborted()
     const text = await prompt(t, c, signal)
     signal.throwIfAborted()
@@ -349,7 +357,11 @@ async function launch(t: Task, r: Run, target: Todo) {
     s.taskRun = r.id
     const startTokens = s.tokens
     Object.assign(s, { model: t.model || (s.loaded ? s.model : ''), access: t.access, effort: t.effort })
-    const sending = send(s, { text, files: [] })
+    const sending = send(
+      s,
+      { text, files: [], mcp: taskMcp(t.refs, c.resources) },
+      { appAccess: t.appAccess, paths: t.paths },
+    )
     if (!s.active && !s.starting && s.status === 'idle') throw Error('任务未能启动，请检查连接或目标会话')
     const tracking = followTurn(s, async (progress) => {
       const settled = !['running', 'waiting'].includes(progress.status)

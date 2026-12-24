@@ -101,11 +101,17 @@ async (page) => {
   const row = (name, i = 0) => page.locator('.project-row').filter({ hasText: name }).nth(i)
   const chip = page.locator('.group-chip')
   const menu = page.locator('.project-menu:popover-open')
+  const checkRows = async items => {
+    assert(await items.evaluateAll(rows => rows.length > 1 && rows.every((row, i) =>
+      !i || row.getBoundingClientRect().top - rows[i - 1].getBoundingClientRect().bottom >= 4
+    )), 'adjacent items touch in ' + items)
+  }
   const create = async (name, items, swatch) => {
     await page.locator('.create-group').click()
     await dialog.getByLabel('分组名称').fill(name)
     await dialog.locator('.palette button').nth(swatch).click()
     for (const i of items) await dialog.locator('.member').nth(i).click()
+    await checkRows(dialog.locator('.member'))
     if (name === '产品研发') await dialog.screenshot({ path: 'build/group-editor.png' })
     await dialog.locator('.primary').click()
     await section(name).waitFor({ timeout: 3000 })
@@ -122,6 +128,7 @@ async (page) => {
   await create('产品研发', [0, 1, 2], 0)
   await create('设计系统', [3], 2)
   await create('个人项目', [], 3)
+  await checkRows(page.locator('.bucket-head, .project-row, .empty-group'))
   assert((await section('产品研发').locator('.project-label').count()) === 3, 'incorrect membership')
   await section('个人项目').locator('.bucket-label').click()
   await page.locator('.blank h3').waitFor({ timeout: 2500 })
@@ -266,6 +273,7 @@ async (page) => {
   assert(await dialog.locator('.member[aria-pressed="true"]').filter({ hasText: 'studio-tools' }).isVisible(), 'project not preselected')
   assert(await dialog.locator('.primary').isVisible(), 'small screen')
   await page.waitForTimeout(300)
+  await checkRows(dialog.locator('.member'))
   await dialog.screenshot({ path: 'build/group-editor-light.png' })
   assert(errors.length === 0, errors.join(','))
   return 'Passed group management, storage, drag, same-name folders, group history, picker, running sessions and deletion'

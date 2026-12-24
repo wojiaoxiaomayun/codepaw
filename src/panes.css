@@ -104,6 +104,19 @@ main:has(.terminal-panel.expanded) .workspace {
   font-weight: 550;
   display: block;
 }
+.pane-heading .temporary-folder {
+  width: max-content;
+  max-width: 100%;
+  color: var(--accent);
+  font-size: 12px;
+  gap: 6px;
+  padding: 2px 5px;
+  margin: 2px 0 0;
+  border-radius: 5px;
+}
+.pane-heading:has(.temporary-folder) {
+  min-width: 84px;
+}
 .pane-heading small {
   font-size: 11.5px;
   color: var(--muted);
@@ -114,14 +127,20 @@ main:has(.terminal-panel.expanded) .workspace {
   fill: color-mix(in srgb, currentColor 25%, transparent);
 }
 .pane-actions {
-  gap: 2px;
+  gap: 4px;
 }
 .pane-state {
   flex: none;
-  gap: 6px;
+  gap: 8px;
 }
 .pane-state .git-pending {
   color: var(--amber);
+  gap: 6px;
+  min-width: 0;
+}
+.git-pending :is(.git-open, .git-branch-control) {
+  min-width: 0;
+  color: inherit;
   font-size: 12px;
   font-weight: 550;
   font-variant-numeric: tabular-nums;
@@ -131,15 +150,11 @@ main:has(.terminal-panel.expanded) .workspace {
   border-radius: 99px;
   background: color-mix(in srgb, currentColor 10%, transparent);
 }
-.git-pending .git-count {
-  gap: 4px;
-  padding-right: 6px;
-  margin-right: 2px;
-  border-right: 1px solid color-mix(in srgb, currentColor 28%, transparent);
-  line-height: 14px;
+.git-pending .git-open {
+  flex: none;
 }
 .git-pending .git-branch {
-  max-width: min(20cqw, 160px);
+  max-width: min(17cqw, 160px);
 }
 .pane-state .git-pending.clean {
   color: var(--muted);
@@ -147,8 +162,11 @@ main:has(.terminal-panel.expanded) .workspace {
 .pane-state .git-pending.conflicts {
   color: var(--red);
 }
-.pane-state .git-pending:hover {
+.git-pending :is(.git-open, .git-branch-control):is(:hover, :focus-visible, [aria-expanded='true']) {
   background: color-mix(in srgb, currentColor 20%, transparent);
+}
+.git-branch-control[aria-expanded='true'] > :last-child {
+  transform: rotate(180deg);
 }
 .status {
   font-size: 12px;
@@ -259,12 +277,13 @@ main:has(.terminal-panel.expanded) .workspace {
 }
 .turn-more {
   padding-block: 2px;
-  margin-bottom: 3px;
+  margin-bottom: var(--item-gap);
   color: var(--muted);
   pointer-events: auto;
 }
 .turn-tick {
   width: 100%;
+  height: calc(var(--turn-step) - var(--item-gap));
   color: color-mix(in srgb, var(--dim) 45%, var(--surface));
 }
 .turn-tick::before {
@@ -424,8 +443,8 @@ main:has(.terminal-panel.expanded) .workspace {
   display: none;
 }
 .message-actions {
-  gap: 2px;
-  margin-top: 3px;
+  gap: var(--item-gap);
+  margin-top: 6px;
   color: var(--muted);
   opacity: 0.68;
 }
@@ -757,10 +776,10 @@ main:has(.terminal-panel.expanded) .workspace {
     gap: 4px;
   }
   .tools {
-    gap: 2px;
+    gap: var(--item-gap);
   }
   .status,
-  .pane-state .git-pending {
+  .git-pending :is(.git-open, .git-branch-control) {
     font-size: 11px;
     padding: 2px 5px;
     gap: 4px;
@@ -790,8 +809,8 @@ main:has(.terminal-panel.expanded) .workspace {
   .pane .pane-head {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto auto;
-    gap: 0 4px;
-    height: 54px;
+    gap: var(--item-gap);
+    height: 58px;
     padding: 3px 6px;
   }
   .pane-heading {
@@ -800,22 +819,32 @@ main:has(.terminal-panel.expanded) .workspace {
   .pane-heading strong {
     grid-area: 1 / 1 / 2 / 3;
   }
-  .pane-heading small {
+  .pane-heading small,
+  .pane-heading .temporary-folder {
     grid-area: 2 / 1;
     min-width: 0;
+  }
+  .pane-heading .temporary-folder {
+    padding: 2px;
+    margin: 0;
+    gap: 4px;
   }
   .pane-actions {
     grid-area: 2 / 2 / 3 / 4;
     justify-self: end;
-    gap: 0;
   }
   .pane-actions .icon {
     width: 22px;
   }
 }
 @container (max-width: 255px) {
+  .pane-heading .temporary-folder svg {
+    display: none;
+  }
+}
+@container (max-width: 300px) {
   .pane .pane-head:has(.git-pending) {
-    height: 76px;
+    height: 84px;
   }
   .pane-state:has(.git-pending) {
     display: contents;
@@ -867,12 +896,17 @@ main:has(.terminal-panel.expanded) .workspace {
     gap: 8px;
   }
 }
-@container toolbar (max-width: 745px) {
+@container toolbar (max-width: 920px) {
+  .topbar .actions:has(.ports-trigger) {
+    gap: 8px;
+  }
+}
+@container toolbar (max-width: 800px) {
   .topbar .actions:has(.ports-trigger) .segments span {
     display: none;
   }
 }
-@container toolbar (max-width: 520px) {
+@container toolbar (max-width: 700px) {
   .topbar:has(.ports-trigger) > .count,
   .topbar:has(.ports-trigger) > h2:has(+ .group-chip) {
     display: none;
@@ -891,6 +925,6 @@ main:has(.terminal-panel.expanded) .workspace {
     padding: 6px 9px;
   }
   .tools {
-    margin-top: 2px;
+    margin-top: var(--item-gap);
   }
 }

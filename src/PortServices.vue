@@ -158,7 +158,7 @@ onUnmounted(() => {
       </div>
       <div v-for="port in service.ports" :key="port.number" class="port">
         <div class="endpoint row">
-          <div class="addresses">
+          <div class="addresses item-list">
             <div v-for="address in port.addresses" :key="address" class="row">
               <button
                 class="address mono"

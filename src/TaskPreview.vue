@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { Session } from './board'
-import { promptOnly, userImages } from './messageContent'
+import { generationIssue, promptOnly, userImages } from './messageContent'
 import { draftPreview } from './draft'
 
 const props = defineProps<{ s: Session }>()
@@ -31,8 +31,17 @@ const answer = computed(() => {
   for (let i = s.items.length - 1; i >= 0; i--) {
     const item = s.items[i]
     if (item.type === 'userMessage') break
+    if (item.type === 'imageGeneration') {
+      if (item.live) return '正在生成图片'
+      return generationIssue(item) || (item.generatedUrl || item.result ? '图片已生成' : '图片暂时无法显示')
+    }
     if ((item.type === 'agentMessage' || item.type === 'plan') && item.text) {
-      const snippet = s.active ? item.text.slice(-150) : item.text.slice(0, 150)
+      // Keep collapsed content out of the sidebar, including during streaming.
+      const text = item.text
+        .replace(/(?:^|\n)[ \t]*<details>\s*<summary>[\s\S]*?(?:<\/details>|$)/gi, '')
+        .trim()
+      if (!text) continue
+      const snippet = s.active ? text.slice(-150) : text.slice(0, 150)
       return snippet
         .replace(/^(?:#{1,6}|[-*])\s+|\*\*|`+/gm, '')
         .replace(/\s+/g, ' ')

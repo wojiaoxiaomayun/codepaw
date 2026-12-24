@@ -25,6 +25,7 @@ import {
   chooseFolder,
   color,
   groupFilter,
+  isTemporary,
   message,
   nameOf,
   navigate,
@@ -290,7 +291,7 @@ defineExpose({ reveal, edit, openSessionMenu })
           <Ellipsis />
         </button>
       </div>
-      <div v-if="!grouped || !folded(section.id)" class="branch">
+      <div v-if="!grouped || !folded(section.id)" class="branch item-list">
         <div v-if="!entries.length && !grouped" class="no-projects">
           选择本地文件夹，或从历史会话中打开项目。
         </div>
@@ -363,10 +364,12 @@ defineExpose({ reveal, edit, openSessionMenu })
         <div class="move-title truncate" :title="menuProject">{{ nameOf(menuProject) }}</div>
         <button @click="openFolder"><FolderOpen />在文件夹中打开</button>
         <button @click="openTerminal"><SquareTerminal />在终端中打开</button>
-        <button @click="commandSettings"><Zap />快捷指令管理</button>
-        <hr />
-        <button @click="openProjectView('git')"><GitBranch />打开 Git</button>
-        <button @click="openProjectView('todos')"><ListTodo />打开 Todos</button>
+        <template v-if="!isTemporary(menuProject)">
+          <button @click="commandSettings"><Zap />快捷指令管理</button>
+          <hr />
+          <button @click="openProjectView('git')"><GitBranch />打开 Git</button>
+          <button @click="openProjectView('todos')"><ListTodo />打开 Todos</button>
+        </template>
         <hr />
         <button v-for="app in savedEditors" :key="app.path" :title="app.path" @click="launchEditor(app)">
           <EditorIcon :icon="app.icon" :size="16" /><span class="truncate">用 {{ app.name }} 打开</span>
@@ -456,7 +459,7 @@ defineExpose({ reveal, edit, openSessionMenu })
   border-radius: 9px;
 }
 .bucket-head {
-  gap: 0;
+  gap: var(--item-gap);
   min-height: 34px;
   border-radius: 7px;
   padding: 0 3px;
@@ -515,7 +518,7 @@ defineExpose({ reveal, edit, openSessionMenu })
   width: 5px;
 }
 .has-groups .branch {
-  margin: 2px 0 3px 13px;
+  margin: var(--item-gap) 0 0 13px;
   border-left: 1px solid var(--border);
   padding-left: 5px;
 }

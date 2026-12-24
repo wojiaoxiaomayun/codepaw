@@ -25,7 +25,8 @@ const tooltip = computed(() => {
 
 // A very long thread can have more turns than fit in the pane. Keep the
 // ticks at a usable size and let this strip scroll independently.
-const step = 11
+// One virtual row includes the gap after its button.
+const step = 15
 const start = ref(0),
   count = ref(40)
 const ticks = computed(() => props.turns.slice(start.value, start.value + count.value))
@@ -88,12 +89,18 @@ onBeforeUnmount(() => resize.disconnect())
       <Ellipsis v-else :size="14" />
     </button>
     <div class="turn-marks" ref="marks" @scroll.passive="update" @keydown.esc.stop="hovered = -1">
-      <div :style="{ height: turns.length * step + 'px', paddingTop: start * step + 'px' }">
+      <div
+        class="item-list"
+        :style="{
+          height: turns.length * step + 'px',
+          paddingTop: start * step + 'px',
+          '--turn-step': step + 'px',
+        }"
+      >
         <button
           v-for="(turn, n) in ticks"
           :key="turn.item.id"
           class="turn-tick"
-          :style="{ height: step + 'px' }"
           :data-turn="start + n"
           :tabindex="start + n === current ? 0 : -1"
           :aria-current="start + n === current ? 'location' : undefined"

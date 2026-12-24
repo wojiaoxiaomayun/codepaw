@@ -91,3 +91,49 @@ func TestImageAttachments(t *testing.T) {
 		}
 	}
 }
+
+func TestImageGeneration(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("CODEX_HOME", home)
+	dir := filepath.Join(home, "generated_images", "thread")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	png, err := fs.ReadFile(web, "dist/codepaw.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "exec-image.png")
+	outside := filepath.Join(home, "outside.png")
+	fake := filepath.Join(dir, "fake.png")
+	for file, data := range map[string][]byte{path: png, outside: png, fake: []byte("invalid")} {
+		if err := os.WriteFile(file, data, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	images := &imageFiles{}
+	item := object{"type": "imageGeneration", "id": "image", "status": "completed", "savedPath": path, "result": "inline"}
+	turn := object{"id": "turn", "items": []object{item}}
+	history := object{"data": []object{turn}}
+	url := images.register(path)
+	for _, event := range []object{
+		history,
+		{"method": "item/completed", "params": object{"item": item}},
+		{"method": "turn/completed", "params": object{"turn": turn}},
+	} {
+		raw, _ := json.Marshal(event)
+		out := string(images.link(raw))
+		if !strings.Contains(out, `"generatedUrl":"`+url+`"`) || strings.Contains(out, "inline") {
+			t.Fatalf("missing or duplicated generated image: %s", out)
+		}
+	}
+	for _, file := range []string{"", outside, fake, filepath.Join(dir, "missing.png"), "https://example.invalid/x.png"} {
+		item["savedPath"] = file
+		item["generatedUrl"] = "/_attachments/forged.png"
+		raw, _ := json.Marshal(history)
+		out := string(images.link(raw))
+		if strings.Contains(out, "generatedUrl") || !strings.Contains(out, "inline") {
+			t.Fatalf("didn't preserve inline fallback for %q", file)
+		}
+	}
+}

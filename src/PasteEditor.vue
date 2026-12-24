@@ -332,6 +332,7 @@ onBeforeUnmount(() => view.destroy())
 }
 .paste-block {
   display: inline-flex;
+  gap: var(--item-gap);
   max-width: calc(100% - 6px);
   align-items: center;
   vertical-align: middle;

@@ -14,6 +14,7 @@ import {
   Library,
   CalendarClock,
   ListTodo,
+  MessageCircleDashed,
   Minimize,
   Moon,
   PanelLeft,
@@ -32,9 +33,12 @@ import {
   current,
   focus,
   history,
+  isTemporary,
   make,
+  message,
   nameOf,
   navigate,
+  newTemporaryWorkspace,
   normalize,
   notice,
   offline,
@@ -70,6 +74,7 @@ import CommandManager from './CommandManager.vue'
 import { commandDialog } from './projectCommands'
 import WindowButtons from './WindowButtons.vue'
 import DraftInput from './DraftInput.vue'
+import AppApproval from './AppApproval.vue'
 import FilePreview from './FilePreview.vue'
 import { emptyDraft, hasDraft, preview, reading } from './draft'
 import SessionOptions from './SessionOptions.vue'
@@ -86,7 +91,14 @@ import { animatePaneLayout } from './paneMotion'
 import { ungrouped } from './groups'
 const sidebar = ref<InstanceType<typeof Projects>>()
 const terminalPanel = ref<InstanceType<typeof TerminalPanel>>()
-const titles = { all: '会话面板', todos: 'Todos', git: 'Git', history: '历史会话', resources: '资源库', tasks: '任务' }
+const titles = {
+  all: '会话面板',
+  todos: 'Todos',
+  git: 'Git',
+  history: '历史会话',
+  resources: '资源库',
+  tasks: '任务',
+}
 const windows = window.mygo?.platform === 'win32'
 const customButtons = windows && !!window.mygo?.window
 if (customButtons) {
@@ -152,7 +164,7 @@ const groups = computed(() => {
   if (!groupedByProject.value) return [{ path: '', list: visible.value }]
   const map = new Map<string, { path: string; list: Session[] }>()
   for (const s of visible.value) {
-    const key = normalize(s.cwd)
+    const key = isTemporary(s.cwd) ? 'temporary' : normalize(s.cwd)
     if (!map.has(key)) map.set(key, { path: s.cwd, list: [] })
     map.get(key)!.list.push(s)
   }
@@ -180,24 +192,45 @@ function focusDraft(s: Session) {
 }
 function chooseProject(s: Session, path: string) {
   if (!setSessionProject(s, path)) return
-  sidebar.value?.reveal(path)
+  if (!isTemporary(path)) sidebar.value?.reveal(path)
   focusDraft(s)
+}
+function takeIntro(s: Session) {
+  s.draft = initial.value
+  initial.value = emptyDraft()
+  draftProject.value = ''
+  intro.value = { ...sessionDefaults.value }
+}
+const creatingTemporary = ref(false)
+async function newTemporary(target?: Session | 'intro') {
+  if (creatingTemporary.value) return
+  creatingTemporary.value = true
+  try {
+    const cwd = await newTemporaryWorkspace()
+    if (target && target !== 'intro') {
+      if (!target.cwd && sessions.value.includes(target)) chooseProject(target, cwd)
+      return
+    }
+    const s = make(cwd, target === 'intro' ? intro.value : sessionDefaults.value)
+    if (target === 'intro') takeIntro(s)
+    focusDraft(s)
+  } catch (e) {
+    toast(message(e))
+  } finally {
+    creatingTemporary.value = false
+  }
 }
 function newSession(path = '', useDraft = false) {
   if (useDraft && reading(initial.value)) return
+  if (isTemporary(path)) return void newTemporary()
   const s = make(path, useDraft ? intro.value : sessionDefaults.value)
   if (path) sidebar.value?.reveal(path)
-  if (useDraft) {
-    s.draft = initial.value
-    initial.value = emptyDraft()
-    draftProject.value = ''
-    intro.value = { ...sessionDefaults.value }
-  }
+  if (useDraft) takeIntro(s)
   if (hasDraft(s.draft)) void send(s)
   else focusDraft(s)
 }
 function submitIntro() {
-  if (!connected.value || reading(initial.value)) return
+  if (creatingTemporary.value || !connected.value || reading(initial.value)) return
   if (introCwd.value) newSession(introCwd.value, true)
   else void introProject.value?.open()
 }
@@ -226,7 +259,9 @@ function key(e: KeyboardEvent) {
       break
     case 'n':
       e.preventDefault()
-      newSession()
+      if (e.shiftKey) {
+        if (!e.repeat) void newTemporary()
+      } else newSession()
       break
     case 'k':
       e.preventDefault()
@@ -269,9 +304,21 @@ onUnmounted(() => window.removeEventListener('keydown', key))
           v{{ appVersion }}
         </button>
       </div>
-      <button class="primary new" title="新建会话" @click="newSession()">
-        <Plus :size="18" />新建会话 <kbd class="ml">Ctrl N</kbd>
-      </button>
+      <div class="new-actions row">
+        <button class="primary new" title="新建会话" aria-keyshortcuts="Control+N" @click="newSession()">
+          <Plus :size="17" />新建会话
+        </button>
+        <button
+          class="temporary-new secondary"
+          title="新建临时会话 · 独立目录，不加入项目  Ctrl + Shift + N"
+          aria-label="新建临时会话"
+          aria-keyshortcuts="Control+Shift+N"
+          :disabled="creatingTemporary"
+          @click="newTemporary()"
+        >
+          <MessageCircleDashed :size="16" />临时会话
+        </button>
+      </div>
       <nav>
         <button :class="{ picked: view === 'all' && !projectFilter }" @click="navigate('all')">
           <LayoutDashboard />会话面板<span class="count ml">{{
@@ -286,9 +333,15 @@ onUnmounted(() => window.removeEventListener('keydown', key))
           <ListTodo />Todos<span class="count ml" title="全部未完成待办">{{ incomplete.total }}</span>
         </button>
         <button class="tasks-nav" :class="{ picked: view === 'tasks' }" @click="navigate('tasks')">
-          <CalendarClock />任务<span class="count ml" v-if="runs.some((r) => r.status === 'waiting')">待回复</span>
+          <CalendarClock />任务<span class="count ml" v-if="runs.some((r) => r.status === 'waiting')"
+            >待回复</span
+          >
         </button>
-        <button class="resources-nav" :class="{ picked: view === 'resources' }" @click="navigate('resources')">
+        <button
+          class="resources-nav"
+          :class="{ picked: view === 'resources' }"
+          @click="navigate('resources')"
+        >
           <Library />资源库
         </button>
         <button
@@ -403,6 +456,16 @@ onUnmounted(() => window.removeEventListener('keydown', key))
           </button>
           <button
             v-if="collapsed"
+            class="icon"
+            title="新建临时会话  Ctrl + Shift + N"
+            aria-label="新建临时会话"
+            :disabled="creatingTemporary"
+            @click="newTemporary()"
+          >
+            <MessageCircleDashed :size="17" />
+          </button>
+          <button
+            v-if="collapsed"
             class="primary"
             title="新建会话"
             aria-label="新建会话"
@@ -451,6 +514,7 @@ onUnmounted(() => window.removeEventListener('keydown', key))
               :key="s.key"
               :s="s"
               @new="newSession(s.cwd)"
+              @temporary="newTemporary(s)"
               @project="chooseProject(s, $event)"
               @actions="sidebar?.openSessionMenu($event, s.cwd, s.key)"
               :solo="!!focus"
@@ -491,8 +555,9 @@ onUnmounted(() => window.removeEventListener('keydown', key))
               ref="introProject"
               class="intro-targets"
               :cwd="introCwd"
-              :disabled="reading(initial)"
+              :disabled="reading(initial) || creatingTemporary"
               @change="selectProject"
+              @temporary="newTemporary('intro')"
             />
             <DraftInput
               ref="composer"
@@ -532,6 +597,7 @@ onUnmounted(() => window.removeEventListener('keydown', key))
       @close="settings = undefined"
     />
     <FilePreview :light="light" />
+    <AppApproval />
     <CommandManager v-if="commandDialog" :request="commandDialog" />
     <dialog ref="lightbox" class="lightbox" @click="lightbox?.close()" @close="preview = ''">
       <img v-if="preview" :src="preview" alt="图片预览" />

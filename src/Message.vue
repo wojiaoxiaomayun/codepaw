@@ -1,8 +1,9 @@
 <script lang="ts">
-import { copyIcon, copyTable, createMarkdown } from './markdown'
+import { copyIcon, copyTable, createMarkdown, installReplyDetails } from './markdown'
 import { isDiagram } from './diagrams'
 const md = createMarkdown(true)
 md.disable('image')
+installReplyDetails(md)
 // Keep conversation content from navigating the privileged desktop webview.
 const validateLink = md.validateLink
 md.validateLink = (url) => validateLink(url) || /^file:\/\/\/[a-z]:\//i.test(url)
@@ -127,6 +128,19 @@ watch(
 )
 // Mount Vue controls in place, including inside Markdown lists and blockquotes.
 const article = ref<HTMLElement>()
+function rememberDetails(event: Event) {
+  const el = event.target
+  if (el instanceof HTMLDetailsElement && el.matches('.reply-details')) toggle(event, Number(el.dataset.line))
+}
+watch(
+  () => article.value && body.value.html,
+  () => {
+    article.value?.querySelectorAll<HTMLDetailsElement>('details.reply-details').forEach((el) => {
+      if (open.value.has(Number(el.dataset.line))) el.open = true
+    })
+  },
+  { flush: 'post' },
+)
 const diagrams = shallowRef<{ target: Element; source: string }[]>([])
 watchPostEffect(() => {
   const root = article.value
@@ -244,6 +258,7 @@ function markdownAction(event: MouseEvent | KeyboardEvent) {
       v-if="text"
       ref="article"
       v-html="body.html"
+      @toggle.capture="rememberDetails"
       class="markdown"
       :data-quotable="it.type === 'agentMessage' ? '' : undefined"
       :data-source-root="cwd"

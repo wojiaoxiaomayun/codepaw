@@ -301,7 +301,7 @@ async function change(remove = false) {
 }
 .foot {
   margin-top: 10px;
-  gap: 0;
+  gap: var(--item-gap);
   margin-left: -4px;
   min-height: 27px;
   flex-wrap: wrap;

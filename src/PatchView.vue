@@ -48,7 +48,7 @@ async function jump(direction: number) {
   <section class="git-diff" aria-label="文件差异">
     <div class="diff-tools row">
       <FileCode2 :size="16" class="subtle" />
-      <strong class="truncate" :title="file.path">{{ file.path }}</strong>
+      <strong class="truncate" dir="rtl" :title="file.path"><bdi>{{ file.path }}</bdi></strong>
       <template v-if="diff.hunks">
         <span class="plus">+{{ diff.additions }}</span
         ><span class="minus">−{{ diff.deletions }}</span>
@@ -126,16 +126,14 @@ async function jump(direction: number) {
 }
 .diff-tools strong {
   font-weight: 550;
-  direction: rtl;
   text-align: left;
-  unicode-bidi: plaintext;
 }
 .diff-tools span {
   font-variant-numeric: tabular-nums;
   font-size: 12px;
 }
 .diff-actions {
-  gap: 2px;
+  gap: var(--item-gap);
   color: var(--muted);
   flex-shrink: 0;
 }

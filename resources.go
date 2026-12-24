@@ -41,27 +41,36 @@ UPDATE tasks SET body=json_remove(body,'$.fetch') WHERE json_type(body,'$.fetch'
 DROP TABLE IF EXISTS credentials;
 `
 
-func init() { snapshotQueries["resources"] = "SELECT body FROM resources ORDER BY rowid" }
+func init() {
+	snapshotQueries["resources"] = "SELECT json_remove(body, '$.mcp.protected') FROM resources ORDER BY rowid"
+}
 
 type resourceField struct {
 	Name  string `json:"name"`
 	Value string `json:"value"`
 }
 type resource struct {
-	ID          string          `json:"id"`
-	Revision    string          `json:"revision"`
-	Parent      string          `json:"parent"`
-	Name        string          `json:"name"`
-	Kind        string          `json:"kind"`
-	Text        string          `json:"text"`
-	Environment string          `json:"environment,omitempty"` // Kept for records created with the old templates.
-	Fields      []resourceField `json:"fields"`
-	Refs        []string        `json:"refs"`
-	Tags        string          `json:"tags"`
-	Favorite    bool            `json:"favorite"`
+	ID          string              `json:"id"`
+	Revision    string              `json:"revision"`
+	Parent      string              `json:"parent"`
+	Name        string              `json:"name"`
+	Kind        string              `json:"kind"`
+	Text        string              `json:"text"`
+	Environment string              `json:"environment,omitempty"` // Kept for records created with the old templates.
+	Fields      []resourceField     `json:"fields"`
+	Refs        []string            `json:"refs"`
+	Tags        string              `json:"tags"`
+	Favorite    bool                `json:"favorite"`
+	Skill       *skillInfo          `json:"skill,omitempty"`
+	MCP         *mcpSpec            `json:"mcp,omitempty"`
+	MCPTools    map[string][]string `json:"mcpTools,omitempty"`
+	Edits       *skillEdits         `json:"skillEdits,omitempty"` // Consumed before storing the resource.
 }
 
 func (b *Board) SaveResource(item resource) error {
+	if item.ID == "codepaw:skill" || item.ID == "codepaw:mcp" {
+		return errors.New("内置资源不可修改")
+	}
 	s, err := b.library()
 	if err != nil {
 		return err
@@ -79,7 +88,8 @@ func (b *Board) SaveResource(item resource) error {
 	if item.Name == "" || item.ID == "" || len(item.Text) > 500000 {
 		return errors.New("请填写资源名称，正文不能超过 500 KB")
 	}
-	return s.write(func(tx *sql.Tx) error {
+	var files skillSwap
+	err = s.write(func(tx *sql.Tx) error {
 		prev := item.Revision
 		item.Revision = uuid.NewString()
 		var old resource
@@ -90,6 +100,12 @@ func (b *Board) SaveResource(item resource) error {
 			}
 			if (old.Kind == "分组") != (item.Kind == "分组") {
 				return errors.New("分组类型不能更改")
+			}
+			if (old.Kind == "Skill") != (item.Kind == "Skill") {
+				return errors.New("已保存的技能不能转换类型")
+			}
+			if (old.Kind == "MCP") != (item.Kind == "MCP") || (old.MCP != nil && (item.MCP == nil || item.MCP.Source != old.MCP.Source)) {
+				return errors.New("不能更改已保存的 MCP 来源")
 			}
 		}
 		if item.Kind == "分组" && len(item.Refs) > 0 {
@@ -104,6 +120,16 @@ func (b *Board) SaveResource(item resource) error {
 			if n != 1 || item.Parent == item.ID {
 				return errors.New("分组不存在或产生了循环")
 			}
+		}
+		if err := validateMCPResource(tx, &item, old); err != nil {
+			return err
+		}
+		if item.Kind == "Skill" {
+			if err := b.prepareSkill(s, &item, old, &files); err != nil {
+				return err
+			}
+		} else if item.Skill != nil || item.Edits != nil {
+			return errors.New("普通资源不能附带技能包")
 		}
 		raw, err := json.Marshal(item)
 		if err != nil {
@@ -122,7 +148,7 @@ func (b *Board) SaveResource(item resource) error {
 		}
 		for _, id := range item.Refs {
 			var kind string
-			if tx.QueryRow("SELECT body->>'kind' FROM resources WHERE id=?", id).Scan(&kind) != nil || kind == "分组" {
+			if tx.QueryRow("SELECT body->>'kind' FROM resources WHERE id=?", id).Scan(&kind) != nil || kind == "分组" || (item.Kind == "Skill" && kind != "MCP") {
 				return errors.New("关联资源已失效，请移除或替换")
 			}
 			var cycle int
@@ -136,8 +162,9 @@ func (b *Board) SaveResource(item resource) error {
 				return err
 			}
 		}
-		return nil
+		return files.apply()
 	})
+	return files.finish(err)
 }
 
 func (b *Board) DeleteResource(id, revision string) error {
@@ -145,13 +172,18 @@ func (b *Board) DeleteResource(id, revision string) error {
 	if err != nil {
 		return err
 	}
-	return s.write(func(tx *sql.Tx) error {
+	var files skillSwap
+	err = s.write(func(tx *sql.Tx) error {
 		var used bool
 		if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM todos t, json_each(t.body,'$.resourceIds') r WHERE r.value=?)`, id).Scan(&used); err != nil {
 			return err
 		}
 		if used {
 			return errors.New("资源仍被待办引用，请先移除关联")
+		}
+		var kind, skillHash string
+		if err := tx.QueryRow("SELECT body->>'kind', coalesce(body->>'$.skill.hash','') FROM resources WHERE id=? AND revision=?", id, revision).Scan(&kind, &skillHash); err != nil {
+			return errConflict
 		}
 		result, err := tx.Exec("DELETE FROM resources WHERE id=? AND revision=?", id, revision)
 		if err != nil {
@@ -160,6 +192,16 @@ func (b *Board) DeleteResource(id, revision string) error {
 		if err = changed(result, nil); err != nil {
 			return err
 		}
+		if kind == "Skill" {
+			dir, err := s.skillDirectory(id)
+			if err != nil {
+				return err
+			}
+			files.dest = dir
+			files.expected = skillHash
+			return files.apply()
+		}
 		return nil
 	})
+	return files.finish(err)
 }

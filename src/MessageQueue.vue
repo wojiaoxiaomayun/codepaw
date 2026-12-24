@@ -84,7 +84,7 @@ function edit(item: QueuedMessage) {
         <Pause :size="12" />暂停
       </button>
     </div>
-    <div v-if="open" class="queue-items scroll">
+    <div v-if="open" class="queue-items item-list scroll">
       <div
         v-for="(item, i) in s.queue"
         :key="item.id"
@@ -154,7 +154,7 @@ function edit(item: QueuedMessage) {
   margin-bottom: 8px;
 }
 .queue-head {
-  gap: 2px;
+  gap: var(--item-gap);
 }
 .plain {
   padding: 3px;
@@ -164,12 +164,13 @@ function edit(item: QueuedMessage) {
   transform: rotate(90deg);
 }
 .queue-items {
-  max-height: min(84px, 12vh);
+  margin-top: var(--item-gap);
+  max-height: min(92px, 12vh);
   overscroll-behavior: contain;
 }
 .queued {
   position: relative;
-  gap: 3px;
+  gap: var(--item-gap);
   min-height: 28px;
   padding-left: 3px;
 }
@@ -216,7 +217,7 @@ function edit(item: QueuedMessage) {
 }
 @container (max-width: 450px) {
   .queue-items {
-    max-height: 56px;
+    max-height: 60px;
   }
 }
 </style>

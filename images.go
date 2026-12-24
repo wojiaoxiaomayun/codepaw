@@ -13,7 +13,7 @@ import (
 	"sync"
 )
 
-// Only structured user attachments from Codex get a local app URL. The
+// Only structured attachments and generated images get a local app URL. The
 // webview cannot pass an arbitrary disk path or request a remote image.
 type imageFiles struct {
 	fs.FS
@@ -67,10 +67,42 @@ func (a *imageFiles) Open(name string) (fs.File, error) {
 	return file, nil
 }
 
+// Codex normally returns both a local file and its full base64 payload.
+// Prefer the file after validating it, keeping the inline fallback for
+// histories with missing files or images from a different computer.
+func (a *imageFiles) generatedURL(path string) string {
+	if path == "" {
+		return ""
+	}
+	root := filepath.Join(codexHome(), "generated_images")
+	path = filepath.Clean(strings.TrimPrefix(path, `\\?\`))
+	rel, err := filepath.Rel(root, path)
+	if err != nil || !filepath.IsLocal(rel) {
+		return ""
+	}
+	resolved, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return ""
+	}
+	if rel, err = filepath.Rel(root, resolved); err != nil || !filepath.IsLocal(rel) {
+		return ""
+	}
+	url := a.register(resolved)
+	if url == "" {
+		return ""
+	}
+	f, err := a.Open(strings.TrimPrefix(url, "/"))
+	if err != nil {
+		return ""
+	}
+	f.Close()
+	return url
+}
+
 // Add display URLs only to the copy going to the board. Never interpret
 // filenames in free text, tool output or assistant messages as local images.
 func (a *imageFiles) link(raw []byte) []byte {
-	if !bytes.Contains(raw, []byte(`"localImage"`)) {
+	if !bytes.Contains(raw, []byte(`"localImage"`)) && !bytes.Contains(raw, []byte(`"imageGeneration"`)) {
 		return raw
 	}
 	var payload object
@@ -82,6 +114,16 @@ func (a *imageFiles) link(raw []byte) []byte {
 	changed := false
 	attach := func(value any) {
 		item, _ := value.(object)
+		if item["type"] == "imageGeneration" {
+			path, _ := item["savedPath"].(string)
+			delete(item, "generatedUrl")
+			if url := a.generatedURL(path); url != "" {
+				item["generatedUrl"] = url
+				delete(item, "result")
+			}
+			changed = true
+			return
+		}
 		if item["type"] != "userMessage" {
 			return
 		}
@@ -95,17 +137,23 @@ func (a *imageFiles) link(raw []byte) []byte {
 			}
 		}
 	}
-	turns, _ := payload["data"].([]any)
-	for _, v := range turns {
+	attachTurn := func(v any) {
 		turn, _ := v.(object)
 		items, _ := turn["items"].([]any)
 		for _, item := range items {
 			attach(item)
 		}
 	}
-	if payload["method"] == "item/started" || payload["method"] == "item/completed" {
-		params, _ := payload["params"].(object)
+	turns, _ := payload["data"].([]any)
+	for _, turn := range turns {
+		attachTurn(turn)
+	}
+	params, _ := payload["params"].(object)
+	switch payload["method"] {
+	case "item/started", "item/completed":
 		attach(params["item"])
+	case "turn/completed":
+		attachTurn(params["turn"])
 	}
 	if !changed {
 		return raw

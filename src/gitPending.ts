@@ -1,6 +1,6 @@
 import { computed, shallowRef, watch } from 'vue'
 import { callWith } from 'mygo-runtime'
-import { normalize, type Session } from './board'
+import { isTemporary, normalize, type Session } from './board'
 import { branchRevision } from './git'
 
 type Pending = { branch: string; total: number; staged: number; unstaged: number; conflicts: number }
@@ -8,6 +8,15 @@ type Pending = { branch: string; total: number; staged: number; unstaged: number
 // Only mounted session panes subscribe. A project has one timer and one
 // in-flight status check even when it is open in several tiles.
 const projects = new Map<string, ReturnType<typeof track>>()
+
+// Opening a picker can discover an external commit or edit before the next
+// poll. Refresh the shared file counts only when the badge is out of date.
+export function checkGitBadge(cwd: string, current: string, dirty: boolean) {
+  const project = projects.get(normalize(cwd))
+  if (!project) return
+  const counts = project.counts.value
+  if (counts && (current !== counts.branch || dirty !== !!counts.total)) project.refresh()
+}
 
 function track(cwd: string) {
   const counts = shallowRef<Pending>()
@@ -62,7 +71,7 @@ export function useGitPending(session: () => Session) {
     () => session().cwd,
     (cwd, _, cleanup) => {
       project.value = undefined
-      if (!cwd) return
+      if (!cwd || isTemporary(cwd)) return
       const key = normalize(cwd)
       const entry = projects.get(key) ?? track(cwd)
       projects.set(key, entry)

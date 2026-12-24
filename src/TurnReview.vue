@@ -43,7 +43,7 @@ watch(
       <button class="icon ml" title="关闭变更" autofocus @click="dialog?.close()"><X /></button>
     </header>
     <div class="review-content">
-      <div class="file-nav scroll" aria-label="已编辑的文件">
+      <div class="file-nav item-list scroll" aria-label="已编辑的文件">
         <button
           v-for="f in files"
           :key="f.path"
@@ -51,7 +51,7 @@ watch(
           :title="f.from ? f.from + ' → ' + f.path : f.path"
           @click="path = f.path"
         >
-          <bdi class="truncate">{{ f.path }}</bdi>
+          <span class="truncate" dir="rtl"><bdi>{{ f.path }}</bdi></span>
           <span class="row">
             {{ changeNames[f.kind] }}
             <span class="plus">+{{ f.additions }}</span>
@@ -94,6 +94,8 @@ header {
   min-height: 0;
 }
 .file-nav {
+  gap: 6px;
+  scroll-padding: 8px;
   padding: 8px;
   border-right: 1px solid var(--border);
 }
@@ -109,9 +111,8 @@ header {
   background: var(--highlight);
   color: var(--text);
 }
-.file-nav bdi {
-  direction: rtl;
-  unicode-bidi: plaintext;
+.file-nav .truncate {
+  text-align: left;
   max-width: 100%;
 }
 .file-nav .row {
@@ -126,10 +127,9 @@ header {
   }
   .file-nav {
     display: flex;
-    gap: 3px;
     border-right: none;
     border-bottom: 1px solid var(--border);
-    padding: 4px;
+    padding: 6px 8px;
   }
   .file-nav button {
     width: auto;

@@ -181,6 +181,11 @@ var errConfirmTask = errors.New("任务说明或引用内容已变化，请核�
 var errReviewTask = errors.New("此任务原先会自动读取外部数据，请核对任务说明和引用资源后重新保存")
 
 func (s *workspaceStore) prepare(ctx context.Context, t taskDefinition, out *claim) error {
+	if t.AppAccess != "" {
+		if err := s.checkCodePawSkill(); err != nil {
+			return err
+		}
+	}
 	if t.Approval == "" {
 		return errReviewTask
 	}
@@ -217,6 +222,13 @@ func (s *workspaceStore) prepare(ctx context.Context, t taskDefinition, out *cla
 		return err
 	}
 	out.Text = doc.Text
+	// Task snapshots describe the service and its policy, never the launch
+	// arguments or connection settings. Dispatch resolves the saved revision.
+	for i, r := range refs {
+		if m := r.MCP; m != nil {
+			refs[i].MCP = &mcpSpec{Source: m.Source, Transport: m.Transport, Allowed: m.Allowed}
+		}
+	}
 	out.Resources = refs
 	snapshot, err := json.Marshal(struct {
 		Text      string         `json:"text"`

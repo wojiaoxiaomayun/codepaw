@@ -209,6 +209,9 @@ async (page) => {
   const menu = page.locator('.suggest:popover-open')
   const eye = menu.getByRole('button', { name: '预览文件 src/services/submit.ts' })
   await eye.hover()
+  check(await eye.evaluate(button =>
+    button.getBoundingClientRect().left - button.previousElementSibling.getBoundingClientRect().right >= 4
+  ), 'preview button overlaps the file option')
   await colored(popup)
   check((await input.inputValue()) === '请检查 @sub' && (await menu.isVisible()), 'hover selected a file')
   await page.screenshot({ path: 'build/file-eye.png', animations: 'disabled' })

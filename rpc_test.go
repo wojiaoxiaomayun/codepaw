@@ -505,7 +505,10 @@ func TestLocalStream(t *testing.T) {
 					t.Fatalf("follow-up delivered=%t, status=%s", gotSteer.Load(), ev.Params.Turn.Status)
 				}
 				checkPatchUndo(t, board, root, ids[0], events)
-				checkLocalHistoryActions(t, board, ids[0], root)
+				// A fork from a temporary chat must be able to use an independent cwd.
+				workspace, err := testBoard(t, t.TempDir()).NewTemporaryWorkspace()
+				mustOK(t, err)
+				checkLocalHistoryActions(t, board, ids[0], workspace)
 				return
 			}
 		case <-timeout:

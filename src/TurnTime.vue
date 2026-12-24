@@ -57,7 +57,7 @@ const range = computed(() => {
 .time-line {
   min-height: 23px;
   flex-wrap: wrap;
-  gap: 2px 6px;
+  gap: var(--item-gap) 6px;
 }
 .time-line > button {
   gap: 4px;

@@ -80,7 +80,13 @@ async (page) => {
   check((await bottom()) < 2, 'not at bottom')
   check((await page.locator('.turn-tick').count()) < 80, 'too many ticks')
   check((await page.locator('.turn-tick[aria-current]').getAttribute('data-turn')) === '499', 'active tick')
-  await page.locator('.turn-marks').evaluate((el) => (el.scrollTop = 225 * 11))
+  const scrollRail = () => page.locator('.turn-marks').evaluate((el) => {
+    const [first, second] = el.querySelectorAll('.turn-tick')
+    const step = second.offsetTop - first.offsetTop
+    if (step - first.offsetHeight < 4) throw Error('turn buttons touch')
+    el.scrollTop = 225 * step
+  })
+  await scrollRail()
   const tick = page.locator('[data-turn="237"]')
   await tick.hover()
   await page.locator('.turn-preview').waitFor()
@@ -140,7 +146,7 @@ async (page) => {
   await stream.getByText('批次11', { exact: true }).waitFor()
   await settle()
   check((await bottom()) < 2, 'long Markdown stream lost bottom')
-  await page.locator('.turn-marks').evaluate((el) => (el.scrollTop = 225 * 11))
+  await scrollRail()
   await page.locator('[data-turn="242"]').click()
   await settle()
   await page.locator('.trace[open] .markdown').waitFor()

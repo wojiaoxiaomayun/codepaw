@@ -21,6 +21,7 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 .app {
+  --item-gap: 4px;
   --bg: #0d0b16;
   --side: #13111f;
   --surface: #1a1727;
@@ -139,9 +140,48 @@ button:disabled {
   opacity: 0.4;
   cursor: default;
 }
-button:focus-visible {
+input.ui-switch {
+  appearance: none;
+  width: 34px;
+  height: 20px;
+  margin: 0;
+  padding: 3px;
+  background: var(--dim);
+  border-radius: 12px;
+  cursor: pointer;
+}
+input.ui-switch::before {
+  content: '';
+  display: block;
+  width: 14px;
+  height: 14px;
+  background: white;
+  border-radius: 50%;
+}
+input.ui-switch:checked {
+  background: var(--accent);
+}
+input.ui-switch:checked::before {
+  background: var(--ink);
+  transform: translateX(14px);
+}
+input.ui-switch:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
+}
+button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+button:is(.primary, .send):focus-visible {
+  outline-color: var(--ink);
+  outline-offset: -4px;
+}
+.item-list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: var(--item-gap);
 }
 .context-menu {
   inset: auto;
@@ -177,8 +217,8 @@ button:focus-visible {
   border-top: 1px solid var(--border);
   margin: 4px;
 }
-.menu-list > button + button {
-  margin-block-start: 4px;
+.menu-list > :is(button, .menu-branch) + :is(button, .menu-branch) {
+  margin-block-start: var(--item-gap);
 }
 svg {
   flex-shrink: 0;
@@ -361,19 +401,31 @@ aside.narrow .version {
   margin-right: 0;
   padding-inline: 1px;
 }
-aside.narrow .new {
-  padding-inline: 8px;
+.new-actions {
+  gap: 8px;
+  flex: none;
 }
-.new {
+.new-actions button {
+  flex: 1;
+  min-width: 0;
+  gap: 6px;
+  padding: 0 6px;
   height: 41px;
-  padding: 0 15px;
-  flex-shrink: 0;
   font-size: 14px;
+}
+.new-actions .new {
   box-shadow: 0 4px 18px color-mix(in srgb, var(--accent) 11%, transparent);
 }
-.new kbd {
-  color: inherit;
-  opacity: 0.8;
+.new-actions .temporary-new {
+  color: var(--accent);
+}
+aside.narrow .new-actions button {
+  font-size: 13px;
+  padding: 0 3px;
+  gap: 4px;
+}
+aside.narrow .new-actions svg {
+  display: none;
 }
 aside kbd {
   padding: 2px 5px;
@@ -383,7 +435,8 @@ aside kbd {
 }
 nav {
   display: grid;
-  gap: 4px;
+  grid-auto-rows: 1fr;
+  gap: var(--item-gap);
   margin: 17px 0;
   padding-bottom: 18px;
   border-bottom: 1px solid var(--border);
@@ -430,18 +483,19 @@ nav .picked > svg {
 }
 .projects {
   flex: 1;
+  margin-bottom: var(--item-gap);
   padding: 0 2px 20px 0;
 }
-.projects .project {
-  margin-bottom: 3px;
-}
 .project-row {
-  gap: 0;
+  gap: var(--item-gap);
   border-radius: 10px;
   padding-right: 4px;
 }
 .project-row:hover {
   background: var(--hover);
+}
+.project-row .project-label:hover {
+  background: transparent;
 }
 .project-label {
   min-width: 0;
@@ -483,6 +537,24 @@ footer.row {
   padding: 0 3px 0 12px;
   gap: 5px;
   border-top: 1px solid var(--border);
+}
+@media (max-height: 690px) {
+  .brand {
+    height: 56px;
+  }
+  .new-actions button {
+    height: 36px;
+  }
+  nav {
+    margin: 11px 0 10px;
+    padding-bottom: 10px;
+  }
+  nav button {
+    padding-block: 6px;
+  }
+  footer.row {
+    height: 46px;
+  }
 }
 .connection {
   margin-right: auto;
@@ -595,7 +667,7 @@ main > :is(.workspace, .history-view, .todo-view, .git-view, .start, .blank) {
 .segments {
   border-radius: 999px;
   padding: 3px;
-  gap: 2px;
+  gap: var(--item-gap);
   background: var(--side);
   border: 1px solid var(--border);
 }
@@ -1138,6 +1210,9 @@ dialog::backdrop {
   font-size: 12px;
   color: var(--normal);
 }
+.sent-file + .sent-file {
+  margin-top: var(--item-gap);
+}
 .sent-file summary {
   cursor: pointer;
   padding: 2px 0;
@@ -1188,7 +1263,7 @@ dialog::backdrop {
 }
 @media (max-width: 940px) {
   .entry-tools {
-    gap: 3px;
+    gap: var(--item-gap);
     flex-wrap: wrap;
   }
 }

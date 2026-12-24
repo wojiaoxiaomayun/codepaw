@@ -13,10 +13,19 @@ const labels: Record<string, string> = {
 }
 export const isExecution = (i: Item) => Object.hasOwn(labels, i.type)
 
+// ImageGenerationItem.status comes from the image backend, unlike the
+// camelCase status shared by the other app-server tools.
+export function imagePending(item: Item) {
+  return (
+    item.type === 'imageGeneration' &&
+    ['inProgress', 'in_progress', 'generating', 'queued', 'pending'].includes(item.status || '')
+  )
+}
+
 // Older versions of the server omit lifecycle timestamps on some tools.
 export function recordStep(item: Item, old: Item | undefined, started: boolean) {
   const now = Date.now()
-  item.live = started && (!item.status || item.status === 'inProgress')
+  item.live = started && (!item.status || item.status === 'inProgress' || imagePending(item))
   item.startedAtMs ??= old?.startedAtMs ?? (item.live ? now : undefined)
   if (item.live) item.status = 'inProgress'
   else {

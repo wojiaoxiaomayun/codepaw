@@ -178,7 +178,11 @@ async (page) => {
   }), 'recent conversations clipped in minimum window')
   await page.setViewportSize({ width: 1512, height: 1060 })
   await page.locator('#board-sidebar:not(.narrow)').waitFor()
-  assert((await page.locator('nav button').count()) === 4 && (await page.locator('nav button').nth(2).innerText()) === 'Git' && !(await page.locator('nav').innerText()).includes('正在运行'), 'unexpected navigation')
+  const navigation = page.locator('nav button')
+  assert((await navigation.count()) === 6 && (await navigation.nth(4).innerText()) === 'Git' && !(await page.locator('nav').innerText()).includes('正在运行'), 'unexpected navigation')
+  assert(await navigation.evaluateAll(items => items.every((item, i) =>
+    !i || item.getBoundingClientRect().top - items[i - 1].getBoundingClientRect().bottom >= 4
+  )), 'sidebar buttons touch')
   assert(!(await page.locator('.task-cards').count()), 'empty preview rail')
   const project = page.locator('.project-label').filter({ hasText: 'Atlas' }).first()
   const otherProject = page.locator('.project-label').filter({ hasText: 'northwind-api' }).first()

@@ -49,6 +49,8 @@ var web embed.FS
 var updates = mygo.NewEvent[string]("codex")
 
 type Board struct {
+	skillPicks    sync.Map
+	skillImports  sync.Map
 	storeMu       sync.Mutex
 	store         *workspaceStore
 	mu            sync.Mutex
@@ -88,7 +90,7 @@ func codexCommand(ctx context.Context, proxy networkProxy) (*exec.Cmd, error) {
 		return nil, err
 	}
 	// Enable interactive questions only for the server started by Board.
-	cmd := exec.CommandContext(ctx, path, "app-server", "--stdio", "-c", "features.default_mode_request_user_input=true")
+	cmd := exec.CommandContext(ctx, path, "app-server", "--stdio", "-c", "features.default_mode_request_user_input=true", "-c", "thread_unload_delay_secs=1")
 	cmd.Dir, _ = os.UserHomeDir()
 	cmd.Env = proxy.environment(codexEnv())
 	return cmd, nil
@@ -137,7 +139,7 @@ func (b *Board) Connect(mode, address string) error {
 	}
 	c, err := launchTracked(cmd, &b.ports, func(line string) {
 		line = b.undo.observe(line)
-		if strings.Contains(line, `"localImage"`) {
+		if strings.Contains(line, `"localImage"`) || strings.Contains(line, `"imageGeneration"`) {
 			line = string(b.images.link([]byte(line)))
 		}
 		_ = updates.Broadcast(line)
@@ -286,6 +288,8 @@ func (b *Board) Request(ctx context.Context, method, body string) (string, error
 		return "", errors.New("参数格式无效")
 	}
 	timeout := 90 * time.Second
+	mcpSelection := params["codePawMcp"]
+	delete(params, "codePawMcp")
 	switch method {
 	case "account/rateLimits/read":
 		// Only the default provider's usage. Don't request individual reset credit IDs.
@@ -363,7 +367,25 @@ func (b *Board) Request(ctx context.Context, method, body string) (string, error
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	if method == "thread/start" || method == "thread/resume" || method == "thread/fork" || method == "turn/start" {
-		result, err := c.referenceRequest(ctx, method, params)
+		if params["codePawApp"] == true || params["codePawAppGrant"] != nil {
+			if err := b.checkCodePawSkill(); err != nil {
+				return "", err
+			}
+		}
+		if params["codePawAppContinue"] == true {
+			thread, _ := params["threadId"].(string)
+			if err := b.checkCodePawChat(thread); err != nil {
+				return "", err
+			}
+		}
+		delete(params, "codePawAppContinue")
+		var result json.RawMessage
+		var err error
+		if method == "turn/start" {
+			result, err = c.referenceRequest(ctx, method, params)
+		} else {
+			result, err = b.mcpThread(ctx, c, method, params, mcpSelection)
+		}
 		if err == nil && method != "turn/start" {
 			var res struct{ Thread struct{ ID, Cwd string } }
 			if json.Unmarshal(result, &res) == nil {
@@ -425,20 +447,24 @@ func (b *Board) Notify(id, status, title string) error {
 	}).Show()
 }
 
-// An optional read-only hint. History and the native picker work independently.
-func (b *Board) Projects() []string {
+func codexHome() string {
 	home := os.Getenv("CODEX_HOME")
 	if home == "" {
 		base, _ := os.UserHomeDir()
 		home = filepath.Join(base, ".codex")
 	}
+	return home
+}
+
+// An optional read-only hint. History and the native picker work independently.
+func (b *Board) Projects() []string {
 	var state struct {
 		Local map[string]struct {
 			Paths []string `json:"rootPaths"`
 		} `json:"local-projects"`
 		Roots []string `json:"electron-saved-workspace-roots"`
 	}
-	if data, err := os.ReadFile(filepath.Join(home, ".codex-global-state.json")); err == nil {
+	if data, err := os.ReadFile(filepath.Join(codexHome(), ".codex-global-state.json")); err == nil {
 		_ = json.Unmarshal(data, &state)
 	}
 	roots := []string{}
@@ -516,6 +542,10 @@ func main() {
 		log.Print(err)
 	}
 	board.updater.shutdown()
+	board.skillImports.Range(func(id, _ any) bool {
+		board.ReleaseSkillImport(id.(string))
+		return true
+	})
 	board.closeTerminals()
 	if c := board.current(); c != nil {
 		c.stop()

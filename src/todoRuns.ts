@@ -159,7 +159,7 @@ async function launch(todo: Todo) {
   }
   try {
     if (!todo.target) s.draft = draft
-    const started = send(s, todo.target ? draft : undefined)
+    const started = send(s, todo.target ? draft : undefined, 'todo')
     await Promise.all([
       started,
       followTurn(s, async (run) => {

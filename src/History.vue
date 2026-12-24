@@ -204,6 +204,7 @@ async function save() {
   border-radius: 10px;
 }
 .history:not(.compact) .history-row {
+  padding-block: 3px;
   border-bottom: 1px solid var(--border);
 }
 .history-item small {
@@ -212,7 +213,7 @@ async function save() {
   color: var(--muted);
 }
 .manage {
-  gap: 2px;
+  gap: var(--item-gap);
 }
 .manage svg {
   width: 15px;
