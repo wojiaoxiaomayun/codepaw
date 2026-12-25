@@ -1,5 +1,9 @@
 <script setup lang="ts">
 import InfoHint from './InfoHint.vue'
+import OpenDocumentButton from './OpenDocumentButton.vue'
+import { openExternalFile, ruleFor } from './fileRules'
+import { isPreviewImage } from './fileRefs'
+import { isDocument } from './turnChanges'
 import { computed, ref, watch, nextTick, onMounted } from 'vue'
 import {
   ArrowLeft,
@@ -47,7 +51,7 @@ import {
   type Task,
   type Run,
 } from './tasks'
-import { writeStore, schedulerError, nativeStore } from './store'
+import { library, writeStore, schedulerError, nativeStore } from './store'
 import TaskEditor from './TaskEditor.vue'
 import ChoiceMenu from './ChoiceMenu.vue'
 import DatePicker from './DatePicker.vue'
@@ -60,6 +64,12 @@ const edit = ref<{ task?: Task; duplicate: boolean }>()
 const remove = ref('')
 const confirm = ref<HTMLDialogElement>()
 const folder = ref('')
+watch(
+  () => library.value.state.taskRoot,
+  (path) => {
+    if (path) folder.value = path
+  },
+)
 const showRoot = ref(false)
 const expanded = ref('')
 const tab = ref('执行记录')
@@ -247,7 +257,21 @@ async function stop(r: Run) {
   else if (s?.active) await interrupt(s)
   else toast('请进入对应会话处理或停止执行')
 }
+function outputDir(r: Run) {
+  return r.workspace + '\\' + r.output
+}
 async function viewFile(r: Run, path: string) {
+  // Image buttons use FilePreview via data-source. Office files and PDFs
+  // cannot be read by the task's UTF-8 text preview.
+  if (isPreviewImage(path)) return
+  if (isDocument(path)) {
+    try {
+      await openExternalFile(outputDir(r), path)
+    } catch (e) {
+      toast('无法打开文档 · ' + message(e))
+    }
+    return
+  }
   try {
     let data = await call<string>('Board.TaskPreview', r.id, path)
     fileName.value = path || '本次输入快照'
@@ -552,6 +576,8 @@ function ask(t: Task) {
                       Codex 本次仅允许只读。请在会话中查看结果，部分文件可能未写入。任务仍保留项目编辑设置。
                     </p>
                     <p v-if="runError(r)" :class="{ failed: r.status === 'failed' }">{{ r.error }}</p>
+                    <p v-if="r.learningError" class="warning">任务经验未更新 · {{ r.learningError }}</p>
+                    <p v-if="r.learned?.length">已更新任务经验 · {{ r.learned.join('、') }}</p>
                     <dl class="stats">
                       <div>
                         <dt>开始时间</dt>
@@ -588,16 +614,23 @@ function ask(t: Task) {
                         >{{ k }} · {{ v ?? '—' }}</span
                       >
                     </div>
-                    <div v-if="r.files.length">
-                      <button
+                    <div v-if="r.files.length" :data-source-root="outputDir(r)">
+                      <div
                         v-for="f of r.files"
                         :key="f.path"
-                        class="plain file"
-                        @click="viewFile(r, f.path)"
+                        class="row output-file"
+                        :data-open-file="f.path"
                       >
-                        <FileText :size="16" /><span class="truncate">{{ f.path }}</span
-                        ><small class="ml">{{ f.size.toLocaleString() }} B</small>
-                      </button>
+                        <button
+                          class="plain file"
+                          :data-source="isPreviewImage(f.path) ? f.path : undefined"
+                          @click="viewFile(r, f.path)"
+                        >
+                          <FileText :size="16" /><span class="truncate">{{ f.path }}</span
+                          ><small class="ml">{{ f.size.toLocaleString() }} B</small>
+                        </button>
+                        <OpenDocumentButton v-if="ruleFor(f.path)" :path="f.path" :cwd="outputDir(r)" />
+                      </div>
                     </div>
                     <div v-if="r.output || r.start || !live(r)" class="row wrap run-links">
                       <button
@@ -623,16 +656,27 @@ function ask(t: Task) {
         <div v-else-if="tab === '任务产出' && history.some((r) => r.files.length)">
           <div v-for="r in history.filter((r) => r.files.length)" :key="r.id" class="file-group">
             <small>{{ formatTime(r.created) }} · {{ r.output }}</small>
-            <div class="row" v-for="f in r.files" :key="f.path">
+            <div
+              class="row output-file"
+              v-for="f in r.files"
+              :key="f.path"
+              :data-source-root="outputDir(r)"
+              :data-open-file="f.path"
+            >
               <input
                 type="checkbox"
                 :aria-label="'选择 ' + f.path"
                 v-model="selectedFiles"
                 :value="r.workspace + '\\' + r.output + '\\' + f.path"
               />
-              <button class="plain file" @click="viewFile(r, f.path)">
-                <FileText :size="14" />{{ f.path }}
+              <button
+                class="plain file"
+                :data-source="isPreviewImage(f.path) ? f.path : undefined"
+                @click="viewFile(r, f.path)"
+              >
+                <FileText :size="14" /><span class="truncate">{{ f.path }}</span>
               </button>
+              <OpenDocumentButton v-if="ruleFor(f.path)" :path="f.path" :cwd="outputDir(r)" />
             </div>
           </div>
         </div>
@@ -681,18 +725,31 @@ function ask(t: Task) {
       </div>
     </dialog>
     <dialog ref="memoryDialog" class="lib-dialog scroll" @close="memoryTask = undefined">
-      <h2>任务记忆</h2>
+      <h2 class="hint-title">
+        任务记忆
+        <InfoHint
+          v-if="memoryTask"
+          label="任务记忆"
+          :text="
+            '后续执行可读取任务目录中的 MEMORY.md。' +
+            (memoryTask.autoLearn && memoryTask.access !== 'read-only'
+              ? '已开启自动积累，任务成功后可能更新记忆。'
+              : '当前不会自动更新记忆。') +
+            '请勿存放密码或密钥。'
+          "
+        />
+      </h2>
       <form class="lib-form" v-if="memoryTask" @submit.prevent="saveMemory">
         <label
           >MEMORY.md<textarea
             aria-label="任务记忆"
+            autofocus
             rows="10"
             v-model="memory.text"
             :readonly="!!start(memoryTask)"
             placeholder="记录下次执行需要了解的背景、偏好或进度"
           />
         </label>
-        <small>保存在任务目录，后续执行可读取和更新。请勿存放密码或密钥。</small>
         <p class="lib-error" v-if="memoryProblem">{{ memoryProblem }}</p>
         <div class="row footbar">
           <button class="plain" type="button" :disabled="!!start(memoryTask)" @click="memory.text = ''">
@@ -1021,10 +1078,14 @@ function ask(t: Task) {
 .stats .compact-tokens {
   display: none;
 }
-.file {
-  width: 100%;
-  justify-content: flex-start;
+.output-file {
+  gap: 8px;
   border-bottom: 1px solid var(--border);
+}
+.file {
+  flex: 1;
+  min-width: 0;
+  justify-content: flex-start;
   padding: 11px 5px;
   margin: 5px 0;
 }

@@ -1,3 +1,7 @@
+import { call } from 'mygo-runtime'
+import { attach, hasDraft, textExtensions, type Draft } from './draft'
+import { decodeFiles } from './localFiles'
+import { attachThread } from './threadReferences'
 import { connected, sessionDefaults } from './board'
 import { normalize } from './groups'
 import { byId } from './resources'
@@ -89,13 +93,13 @@ register(
         : undefined
     return page(
       todos.value
+        .filter((t) =>
+          [t.title, t.target?.title ?? '', t.cwd || '未关联项目', ...(t.files?.names ?? [])].some((s) =>
+            match(s, p),
+          ),
+        )
         .map(todoMeta)
-        .filter(
-          (t) =>
-            (!paths || paths.includes(normalize(t.path))) &&
-            (!p.status || p.status === t.status) &&
-            match(t.title, p),
-        ),
+        .filter((t) => (!paths || paths.includes(normalize(t.path))) && (!p.status || p.status === t.status)),
       p,
     )
   },
@@ -109,10 +113,17 @@ register(
   review,
   async (p, c) => {
     const t = find(todos.value, p)
-    checkText(t.title, ...(t.files?.names ?? []))
+    const draft = await todoDraft(t)
     const result = {
       ...todoMeta(t),
-      title: t.title,
+      title: safeText(t.title),
+      attachments: draft.files.map((f) => ({
+        name: safeText(f.name),
+        kind: f.kind,
+        size: f.size,
+        threadId: f.threadId,
+        resourceId: f.kind === 'resource' ? f.data : undefined,
+      })),
       target: t.target?.id,
       files: t.files?.names,
       resourceIds: t.resourceIds,
@@ -125,28 +136,45 @@ register(
     return result
   },
 )
-const options: Field[] = ['path', 'target', 'model', 'effort', 'access', 'refs']
+const options: Field[] = [
+  'title',
+  'path',
+  'target',
+  'model',
+  'effort',
+  'access',
+  'refs',
+  'filePaths',
+  'threadIds',
+]
 for (const update of [false, true]) {
   register(
     'todos',
     update ? 'update' : 'create',
     update ? '编辑待办并保留未修改的附件' : '新增待办，不执行',
-    update ? existing : ['title'],
-    update ? ['title', ...options] : options,
+    update ? existing : [],
+    update ? ['removeFiles', ...options] : options,
     review,
     async (p, c) => {
       if (update && Object.keys(p).length === 2) fail('请指定要更新的内容')
       const t = update ? idle(find(todos.value, p)) : undefined
-      const path = p.path === undefined ? (t?.cwd ?? '') : p.path ? project(p.path) : ''
+      const samePath = t && (p.path === undefined || normalize(p.path) === normalize(t.cwd))
+      const path = samePath ? t.cwd : p.path ? project(p.path) : ''
       if (path && c.grant.role !== 'chat' && !c.grant.paths?.some((x) => normalize(x) === normalize(path)))
         fail('未授权此项目，请创建无项目待办')
       const settings = config(t?.options ?? sessionDefaults.value, p)
-      const draft = t ? await todoDraft(t) : { text: p.title, files: [] }
-      if (p.title) {
+      const draft: Draft = t ? await todoDraft(t) : { text: '', files: [] }
+      if (p.title !== undefined) {
         draft.text = p.title
         draft.mentions = draft.pastes = undefined
       }
-      checkText(draft.text)
+      if (p.title !== undefined) checkText(p.title)
+      if (p.removeFiles) draft.files = draft.files.filter((f) => !p.removeFiles.includes(f.name))
+      if (p.filePaths) draft.files = draft.files.filter((f) => !['text', 'path', 'image'].includes(f.kind))
+      if (p.threadIds) {
+        draft.files = draft.files.filter((f) => f.kind !== 'thread')
+        for (const id of new Set(p.threadIds)) attachThread(draft, await thread(id))
+      }
       if (p.refs) {
         const ids = [...new Set(p.refs)]
         references(ids)
@@ -170,21 +198,38 @@ for (const update of [false, true]) {
       }
       if (target && draft.files.some((f) => f.kind === 'thread' && f.threadId === target?.id))
         fail('目标会话不能引用自身')
+      if (!hasDraft(draft) && !p.filePaths?.length) fail('请填写待办内容或添加附件')
       if (c.grant.role === 'chat') {
         await c.confirm({
           原待办: t ? safeText(t.title) : undefined,
-          待办: draft.text,
+          待办: safeText(draft.text),
+          附件: draft.files.map((f) => f.name),
+          本地文件: p.filePaths,
+          移除附件: p.removeFiles,
           项目: path || '无项目',
           目标会话: target?.id || '新建会话',
           ...configDetails(settings),
           引用: entries.map((r) => r.kind + ' · ' + r.name).join('、') || '无',
         })
         if (t) idle(find(todos.value, p))
-        if (path) project(path)
+        if (path && !samePath) project(path)
         checkDependencies(entries)
       } else await c.check()
+      if (p.filePaths?.length) {
+        const picked = await call<{ path: string; data?: string }[]>(
+          'Board.AppTodoAttachments',
+          c.notice.id,
+          c.notice.grant,
+          textExtensions,
+        )
+        const errors: string[] = []
+        await attach(draft, decodeFiles(picked), (error) => errors.push(error))
+        if (errors.length || picked.length !== p.filePaths.length)
+          fail(errors.join('、') || '未读取到全部附件')
+        await c.check()
+      }
       const next = await saveTodo(draft, path, settings, t, target)
-      return todoMeta(next)
+      return { ...todoMeta(next), ...(c.grant.role === 'chat' ? next.options : {}), files: next.files?.names }
     },
   )
 }
@@ -219,26 +264,41 @@ for (const batch of [false, true]) {
     batch ? 'run_many' : 'run',
     batch ? '按指定顺序批量执行待办' : '将待办加入执行队列',
     batch ? ['items'] : existing,
-    [],
+    batch ? [] : ['path'],
     review,
     async (p, c) => {
       const keys = batch ? p.items : [p]
+      const destination = !batch && p.path ? p.path : undefined
       const get = () =>
         keys.map((key) => {
           const t = idle(find(todos.value, key))
-          if (!t.cwd) fail('请先关联项目')
-          project(t.cwd)
+          if (!t.cwd && !destination) fail('请用 path 指定执行项目')
           return t
         })
       const items = get()
+      if (destination && normalize(destination) !== normalize(items[0].cwd)) project(destination)
       const entries = references(items.flatMap((t) => t.resourceIds ?? []))
       await c.confirm({
         执行顺序: items.map(details),
+        执行项目: destination,
         引用资源: entries.map((r) => r.name),
         队列: paused.value && queuedTodos.value.length ? '已暂停，等待继续' : '按并发上限调度',
       })
       checkDependencies(entries)
-      const queued = await enqueueTodos(get(), c.check)
+      const current = get()
+      const first = current[0]
+      if (destination && normalize(destination) !== normalize(first.cwd)) {
+        const draft = await todoDraft(first)
+        await c.check()
+        current[0] = await saveTodo(
+          draft,
+          project(destination),
+          first.options ?? sessionDefaults.value,
+          first,
+          undefined,
+        )
+      }
+      const queued = await enqueueTodos(current, c.check)
       return { queued, paused: paused.value }
     },
   )

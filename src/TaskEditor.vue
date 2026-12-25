@@ -3,6 +3,7 @@ import InfoHint from './InfoHint.vue'
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { call } from 'mygo-runtime'
 import {
+  BookOpen,
   CalendarClock,
   ChevronRight,
   Cpu,
@@ -17,6 +18,7 @@ import ChoiceMenu from './ChoiceMenu.vue'
 import DatePicker from './DatePicker.vue'
 import TimeField from './TimeField.vue'
 import SessionOptions from './SessionOptions.vue'
+import SettingSwitch from './SettingSwitch.vue'
 import ResourceLinks from './ResourceLinks.vue'
 import { completeParameters, resolveParameters } from './parameters'
 import TaskProjects from './TaskProjects.vue'
@@ -28,6 +30,7 @@ const props = defineProps<{ original?: Task; duplicate: boolean }>()
 const emit = defineEmits<{ close: []; saved: [string, boolean] }>()
 const dialog = ref<HTMLDialogElement>()
 const form = ref<Task>(props.original ? JSON.parse(JSON.stringify(props.original)) : newTask())
+form.value.autoLearn ??= false
 const links = computed({
   get: () => (form.value.appAccess ? [...form.value.refs, appSkillId] : form.value.refs),
   set: (ids: string[]) => {
@@ -146,6 +149,7 @@ if (props.duplicate) {
     workspace: '',
     name: form.value.name + ' 副本',
     appAccess: undefined,
+    autoLearn: false,
     session: 'new',
     target: '',
   })
@@ -448,9 +452,17 @@ async function save(start = false) {
           <p v-if="form.access === 'full'" class="lib-error">
             完全访问可读写工作目录外的文件且无需审批。请仅对可信任务启用。
           </p>
+          <SettingSwitch
+            class="setting learning"
+            v-model="form.autoLearn"
+            label="自动积累任务经验"
+            hint="成功后，Codex 会按需更新记忆、参考资料和可复用脚本，不改动 TASK.md。只读时暂停更新。关闭后保留已有内容。"
+          >
+            <BookOpen :size="17" />
+          </SettingSwitch>
           <label class="setting timer">
             <CalendarClock :size="17" />定时执行
-            <input type="checkbox" role="switch" v-model="enabled" />
+            <input type="checkbox" role="switch" class="ui-switch" v-model="enabled" />
           </label>
           <div v-if="enabled" ref="scheduleFields" class="lib-form setting-fields">
             <div class="pair">
@@ -650,31 +662,15 @@ async function save(start = false) {
   display: block;
   padding: 0 0 10px 26px;
 }
-.timer input[role='switch'] {
-  display: block;
-  justify-items: start;
-  width: 36px;
-  height: 21px;
+.learning :deep(label) {
+  display: inline-flex;
+  font: inherit;
+  gap: 10px;
+}
+.learning svg {
+  color: var(--muted);
+}
+.timer .ui-switch {
   margin-left: auto;
-  padding: 3px;
-  border: 0;
-  border-radius: var(--radius-switch);
-  background: var(--dim);
-}
-.settings-list .timer input[role='switch']::before {
-  content: '';
-  display: block;
-  width: 15px;
-  height: 15px;
-  background: white;
-  border: 0;
-  border-radius: 50%;
-}
-.timer input[role='switch']:checked {
-  background: var(--accent);
-}
-.timer input[role='switch']:checked::before {
-  background: var(--ink);
-  transform: translateX(15px);
 }
 </style>

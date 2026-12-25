@@ -182,7 +182,7 @@
   await tag.press(',')
   await tag.press('Backspace')
   check((await modal.locator('.tag-pill').count()) === 3, 'tag removal failed')
-  await modal.getByLabel(/正文/).fill('token: sample-value')
+  await modal.getByLabel(/正文/).fill('token: sample-value-for-testing')
   await modal
     .getByRole('alert')
     .filter({ hasText: /移除后再保存/ })
@@ -250,7 +250,7 @@
     const labels = await form
       .locator('.setting')
       .evaluateAll((nodes) => nodes.map((n) => n.getBoundingClientRect().height))
-    check(labels.length === 4 && labels.every((h) => h >= 44), 'settings rows too dense')
+    check(labels.length === 5 && labels.every((h) => h >= 44), 'settings rows too dense')
     const input = await modal.getByLabel('任务说明').boundingBox()
     const attach = await button('添加会话记录').boundingBox()
     check(attach.y >= input.y + input.height + 7, 'attachments touch task instructions')
@@ -290,7 +290,7 @@
   await page.waitForFunction(() => !!window.sent)
   const sent = await page.evaluate(() => window.sent)
   check(
-    sent.includes('分隔符 = -') && !/巡检|报告|统计|result\.json|授权会话资料/.test(sent),
+    sent.includes('分隔符 = -') && !/巡检|报告|统计|result\.json|授权会话资料|\.codepaw-updates/.test(sent),
     'unexpected task instructions',
   )
   await page.locator('.entry-row').getByText('已完成').waitFor()
@@ -360,7 +360,7 @@
     [simple, advanced].every((task) => !('zone' in task) && !('zone' in task.plan)),
     'task saved a private zone',
   )
-  check(!simple.history && !simple.structured && !simple.plan.kind, 'non-generic defaults')
+  check(!simple.history && !simple.structured && !simple.plan.kind && simple.autoLearn === false, 'non-generic defaults')
   check(
     [simple, advanced].every((t) => !('fetch' in t)),
     'retired fetch flag in task',

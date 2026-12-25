@@ -12,6 +12,7 @@ import {
   register,
   review,
   safeText,
+  textPage,
   type Field,
 } from './appRegistry'
 import {
@@ -184,7 +185,7 @@ async function manifest(path: string, dir: string) {
       reason: !task ? '请手动添加' : duplicate ? '已添加' : '',
     }
   })
-  return { manager, candidates }
+  return { manager, candidates, scripts }
 }
 register(
   'commands',
@@ -316,5 +317,42 @@ register(
     const run = startCommand(project(path), item, item.parallel)
     if (!(await run.ready)) fail('原实例已停止，新实例未启动')
     return runMeta(run)
+  },
+)
+register(
+  'commands',
+  'get_script',
+  '读取 package.json 指定脚本正文',
+  ['path', 'name'],
+  ['dir', 'offset', 'length'],
+  review,
+  async (p, c) => {
+    const path = project(p.path)
+    const { manager, scripts } = await manifest(path, p.dir?.trim() || '')
+    if (!scripts || !Object.hasOwn(scripts, p.name)) fail('脚本不存在，请重新查询 scripts')
+    const part = textPage(safeText(scripts[p.name]), p)
+    await c.confirm({ 项目: path, 脚本: p.name, 发送给当前会话: part.text })
+    return { manager, name: p.name, ...part }
+  },
+)
+register(
+  'commands',
+  'output',
+  '查看当前窗口缓存的快捷指令终端输出，默认最近一次',
+  commandKey,
+  ['runId', 'offset', 'length'],
+  review,
+  async (p, c) => {
+    const path = project(p.path),
+      item = currentCommand(path, p.id, p.revision)
+    const run = history(path, p.id).find((r) => !p.runId || r.key === p.runId) ?? fail('找不到运行实例')
+    const output = run.output
+      .snapshot()
+      .replace(/\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\))/g, '')
+      .replace(/\r\n?/g, '\n')
+    const part = textPage(output.split('\n').map(safeText).join('\n'), p, 16000)
+    await c.confirm({ 项目: path, 指令: item.name, 实例: run.key, 发送给当前会话: part.text })
+    currentCommand(project(path), p.id, p.revision)
+    return { ...runMeta(run), ...part }
   },
 )

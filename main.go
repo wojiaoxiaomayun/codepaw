@@ -66,6 +66,7 @@ type Board struct {
 	updater       appUpdater
 	editorMu      sync.Mutex
 	pickedEditors map[string]bool
+	fileApps      sync.Map
 }
 
 func (b *Board) current() *client {
@@ -434,8 +435,8 @@ func (b *Board) PickTaskFolder(ctx context.Context, read bool) (object, error) {
 	path := filepath.Clean(paths[0])
 	var doc taskDocument
 	if read {
-		doc, err = readTaskDocument(path)
-		if err != nil && !os.IsNotExist(err) {
+		doc, err = b.TaskFolderDocument(path)
+		if err != nil {
 			return nil, err
 		}
 	}

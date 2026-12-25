@@ -3,11 +3,10 @@ package main
 import (
 	"errors"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
-
-	"github.com/egoist/mygo"
 )
 
 // The project comes from the owning conversation. Markdown supplies only a
@@ -77,14 +76,12 @@ func documentPath(cwd, name string) (string, error) {
 	if rel == "" {
 		return "", errors.New("只能打开当前项目内的文档")
 	}
-	switch strings.ToLower(filepath.Ext(rel)) {
-	case ".doc", ".docx", ".xls", ".xlsx", ".pdf":
-	default:
-		return "", errors.New("仅支持 Word、Excel 和 PDF 文档")
-	}
 	path := filepath.Clean(cwd)
 	parts := strings.Split(rel, "/")
 	for i, part := range parts {
+		if strings.TrimRight(part, " .") != part {
+			return "", errors.New("无效的文件路径")
+		}
 		path = filepath.Join(path, part)
 		info, err := os.Lstat(path)
 		if err != nil {
@@ -101,7 +98,14 @@ func documentPath(cwd, name string) (string, error) {
 // document contents, and recheck the path when the user clicks Open.
 func (b *Board) ExistingDocuments(cwd string, names []string) []string {
 	found := []string{}
+	rules, err := b.fileRules()
+	if err != nil {
+		return found
+	}
 	for _, name := range names {
+		if _, ok := rules[fileExtension(name)]; !ok {
+			continue
+		}
 		if _, err := documentPath(cwd, name); err == nil {
 			found = append(found, name)
 		}
@@ -109,13 +113,25 @@ func (b *Board) ExistingDocuments(cwd string, names []string) []string {
 	return found
 }
 
+// Only construct file URLs from validated local paths. Keep literal spaces,
+// percent signs and hashes out of the URL syntax.
+func documentURL(path string) string {
+	u := url.URL{Scheme: "file", Path: "/" + strings.TrimPrefix(filepath.ToSlash(path), "/")}
+	return u.String()
+}
+
 func (b *Board) OpenDocument(cwd, name string) error {
 	path, err := documentPath(cwd, name)
 	if err != nil {
 		return err
 	}
-	if err := mygo.Shell.OpenPath(path); err != nil {
-		return errors.New("请检查系统是否已设置默认应用")
+	rules, err := b.fileRules()
+	if err != nil {
+		return err
 	}
-	return nil
+	rule, ok := rules[fileExtension(path)]
+	if !ok {
+		return errors.New("尚未设置此类型的打开规则")
+	}
+	return launchDocument(path, rule)
 }

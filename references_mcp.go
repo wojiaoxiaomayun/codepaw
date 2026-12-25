@@ -55,7 +55,7 @@ func (c *client) openReferenceTool(params object) (string, error) {
 		r.calls = make(map[string]*appCall)
 		r.server = &http.Server{
 			Addr: ln.Addr().String(), Handler: http.HandlerFunc(c.serveReferences),
-			ReadTimeout: 5 * time.Second, WriteTimeout: 90 * time.Second, IdleTimeout: time.Minute,
+			ReadTimeout: 5 * time.Second, WriteTimeout: appCallTimeout + 15*time.Second, IdleTimeout: time.Minute,
 		}
 		go r.server.Serve(ln)
 	}
@@ -81,7 +81,7 @@ func (c *client) openReferenceTool(params object) (string, error) {
 		config["mcp_servers.codepaw_app"] = object{
 			"url":              "http://" + r.server.Addr + "/app",
 			"http_headers":     object{appHeader: r.appTokens[token]},
-			"tool_timeout_sec": 85,
+			"tool_timeout_sec": int(appCallTimeout.Seconds()) + 10,
 		}
 	}
 	params["config"] = config
@@ -214,7 +214,17 @@ func (c *client) serveReferences(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req envelope
-	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&req) != nil {
+	limit := int64(64 << 10)
+	if app {
+		// The app also carries complete task documents, service definitions and batches.
+		limit = appPayloadLimit
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, limit)).Decode(&req); err != nil {
+		var tooLarge *http.MaxBytesError
+		if errors.As(err, &tooLarge) {
+			http.Error(w, "请求过长，请分批提交", http.StatusRequestEntityTooLarge)
+			return
+		}
 		w.WriteHeader(http.StatusBadRequest)
 		return
 	}

@@ -1,3 +1,5 @@
+import { call } from 'mygo-runtime'
+import { writeStore } from './store'
 import { byId, mcpServers, type Resource } from './resources'
 import type { Draft } from './draft'
 
@@ -94,4 +96,15 @@ export function resolveMcp(current?: McpSelection, draft?: Draft, app = false) {
   }
   const key = Object.keys(config).length ? JSON.stringify(config) : ''
   return { selection, deps, config: key ? config : undefined, key: app ? key + ':app' : key, error }
+}
+
+export async function probeService(item: Resource, check?: () => Promise<void>) {
+  const tools = await call<string[]>('Board.ProbeMCP', item.id, item.revision)
+  const missing = item.mcp!.allowed?.filter((name) => !tools.includes(name))
+  if (missing?.length)
+    throw Error('工具已不可用 · ' + missing.join('、') + '。保留原工具范围，请编辑服务并调整后重试。')
+  if (check) await check()
+  if (JSON.stringify(item.mcp!.tools) !== JSON.stringify(tools))
+    await writeStore('SaveResource', { ...item, mcp: { ...item.mcp!, tools } })
+  return tools
 }

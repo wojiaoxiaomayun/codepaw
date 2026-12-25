@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -93,7 +94,10 @@ func TestOutputDocuments(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	valid := []string{"文档/年度 预算.XLSX", "合同.docx", "记录.doc", "旧表.xls", "附件.Pdf"}
+	valid := []string{
+		"文档/年度 预算.XLSX", "合同.docx", "记录.doc", "旧表.xls", "附件.Pdf",
+		"演示.ppt", "文档/总结.PPTX", "文档/质量核查 100% #1.HTML", "主页.htm",
+	}
 	for _, name := range valid {
 		want := filepath.Join(project, name)
 		makeFile(want)
@@ -106,7 +110,7 @@ func TestOutputDocuments(t *testing.T) {
 	}
 	outside := filepath.Join(dir, "outside.pdf")
 	makeFile(outside)
-	blocked := []string{"file.pdf.exe", "report.docx.lnk", "data.csv", "demo.pptx", "setup.cmd", "a.xlsm"}
+	blocked := []string{"file.pdf.exe", "report.docx.lnk", "data.csv", "demo.pptm", "setup.cmd", "a.xlsm", "test.hta", "test.html.exe", "link.pptx.lnk"}
 	for _, name := range blocked {
 		makeFile(filepath.Join(project, name))
 	}
@@ -114,13 +118,14 @@ func TestOutputDocuments(t *testing.T) {
 		t.Fatal(err)
 	}
 	blocked = append(blocked, "../outside.pdf", outside, "missing.pdf", "folder.pdf", "https://host/test.docx", "setup.cmd:a.pdf")
+	blocked = append(blocked, "../outside.html", "missing.htm", "https://host/path.html", "setup.cmd:demo.html", "file:///outside.ppt")
 	if err := os.Symlink(outside, filepath.Join(project, "linked.pdf")); err == nil {
 		blocked = append(blocked, "linked.pdf")
 	}
 	if err := os.Symlink(dir, filepath.Join(project, "linked")); err == nil {
 		blocked = append(blocked, "linked/outside.pdf")
 	}
-	board := new(Board)
+	board := testBoard(t, t.TempDir())
 	if filepath.VolumeName(project) != "" {
 		extended := "//?/" + filepath.ToSlash(project)
 		if found := board.ExistingDocuments(extended, valid); !slices.Equal(found, valid) {
@@ -135,5 +140,20 @@ func TestOutputDocuments(t *testing.T) {
 	}
 	if err := board.OpenDocument(project, valid[0]); err == nil {
 		t.Fatal("a missing file should not reach the shell")
+	}
+	for _, name := range blocked {
+		if err := board.OpenDocument(project, name); err == nil {
+			t.Fatalf("unexpected open of %q", name)
+		}
+	}
+}
+
+func TestHTMLDocumentURL(t *testing.T) {
+	path := "D:/报告/质量核查 100% #1 & 2.html"
+	raw := documentURL(filepath.FromSlash(path))
+	u, err := url.Parse(raw)
+	if err != nil || !strings.HasPrefix(raw, "file:///D:/") || strings.ContainsAny(raw, " #") ||
+		u.Path != "/"+path || u.Fragment != "" || u.Host != "" || u.RawQuery != "" {
+		t.Fatalf("invalid local file URL %q: %v", raw, err)
 	}
 }

@@ -59,6 +59,25 @@ func (b *Board) PrepareSkillImport(ctx context.Context, id, mode, source, name s
 	default:
 		return nil, errors.New("未知的技能来源")
 	}
+	return b.prepareSkillImport(ctx, id, mode, source, name, archive)
+}
+
+func (b *Board) AppPrepareSkillZip(ctx context.Context, id, grant, job string) ([]skillCandidate, error) {
+	params, err := b.appInputs(id, grant, "resources", "import_skill", "preview_skill")
+	if err != nil {
+		return nil, err
+	}
+	path, _ := params["path"].(string)
+	if !filepath.IsAbs(path) || !strings.EqualFold(filepath.Ext(path), ".zip") {
+		return nil, errors.New("请提供 ZIP 压缩包完整路径")
+	}
+	if _, err = uuid.Parse(job); err != nil {
+		return nil, err
+	}
+	return b.prepareSkillImport(ctx, job, "zip", "", "", path)
+}
+
+func (b *Board) prepareSkillImport(ctx context.Context, id, mode, source, name, archive string) (items []skillCandidate, err error) {
 	dir, e := os.MkdirTemp("", "codepaw-skill-")
 	if e != nil {
 		return nil, e

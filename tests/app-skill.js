@@ -46,7 +46,7 @@ async (page) => {
       window.dispatchEvent(new Event('focus'))
       return run.id
     }
-    const documents = new Map()
+    const documents = (window.documents = new Map())
     const memories = new Map()
     const options = { concurrency: '3' }
     let archived = false,
@@ -191,8 +191,27 @@ async (page) => {
             manager: 'npm',
             scripts: { build: 'HIDDEN_BODY', publish: 'deploy', test: 'test', 'bad;cmd': 'no' },
           }
+        if (method === 'Board.AppSkillFiles')
+          return Object.fromEntries(
+            Object.keys(window.calls[a].args.params.addFilePaths).map((path) => [path, 'picked']),
+          )
+        if (method === 'Board.TaskFolderDocument') return { text: '目标中的新正文', hash: 'disk-version' }
+        if (method === 'Board.ReadSkill') return records.resources.find((r) => r.id === a)
+        if (method === 'Board.ProbeMCP') return ['sample', 'other']
+        if (method === 'Board.ListEditors') return window.testEditors || []
+        if (method === 'Board.AppSaveEditors')
+          return void (window.testEditors = window.calls[a].args.params.editors)
+        if (method === 'Board.AppTodoAttachments')
+          return window.calls[a].args.params.filePaths.map((path) => ({ path, data: btoa('attachment') }))
+        if (method === 'Board.GitDiff') return { text: '+测试', note: '' }
+        if (method === 'Board.GitStage') return void (window.lastStage = args)
         if (method === 'Board.GitStatus')
-          return { root: a, branch: 'main', files: [{ path: 'README.md', kind: 'M', staged: false }] }
+          return {
+            root: a,
+            version: 'git-v1',
+            branch: 'main',
+            files: [{ path: 'README.md', kind: 'M', staged: false }],
+          }
         if (method === 'Board.ListPortServices')
           return [
             {
@@ -209,6 +228,10 @@ async (page) => {
           window.lastStart = [a, b]
           return 'cmd-' + ++window.commandStarts
         }
+        if (method === 'Board.CommandRead' && !window.commandReads[a]) {
+          window.commandReads[a] = () => {}
+          return { data: btoa('abcdef') }
+        }
         if (method === 'Board.CommandRead')
           return new Promise((resolve) => (window.commandReads[a] = () => resolve({ data: '', exitCode: 0 })))
         if (method === 'Board.TerminalClose') {
@@ -223,7 +246,12 @@ async (page) => {
           version++
           return
         }
-        if (method === 'Board.TaskRoot') return 'D:\\Tasks'
+        if (method === 'Board.SetTaskRoot') {
+          options.taskRoot = a
+          version++
+          return
+        }
+        if (method === 'Board.TaskRoot') return options.taskRoot || 'D:\\Tasks'
         if (method === 'Board.TaskDocument') return documents.get(a)
         if (method === 'Board.DeleteResource' || (method === 'Board.ManageTask' && c === 'delete')) {
           const k = method === 'Board.DeleteResource' ? 'resources' : 'tasks'
@@ -370,6 +398,10 @@ async (page) => {
               'thread unsent is not materialized yet; thread/turns/list is unavailable before first user message',
             )
           }
+          if (a === 'thread/turns/list' && p.threadId === 'other')
+            return JSON.stringify({
+              data: [{ items: [{ id: 'match1', type: 'agentMessage', text: '包含匹配片段' }] }],
+            })
           if (a === 'thread/archive' || a === 'thread/unarchive') archived = a === 'thread/archive'
           if (a === 'thread/list' && !!p.archived !== archived) return JSON.stringify({ data: [] })
           if (a === 'thread/list')
@@ -659,6 +691,7 @@ async (page) => {
   const schema = async (module, action) =>
     (await result(await start(module, action, {}, 'describe_action'))).inputSchema
   const createTask = await schema('tasks', 'create')
+  check(createTask.properties.autoLearn.type === 'boolean', 'missing autoLearn setting')
   check(
     createTask.properties.history && createTask.examples[0].text.includes('{{时间段}}'),
     'missing template example',
@@ -797,8 +830,13 @@ async (page) => {
     return result(id)
   }
   const saved = await allow('tasks', 'get', key(weekly))
+  check(saved.autoLearn === false && weekly.autoLearn === false, 'task learning enabled by default')
   check(saved.params[0].preset === 'lastWeek' && saved.params[0].hasDefault, 'missing date preset')
-  const manual = await allow('tasks', 'update', { ...key(weekly), params: [period], kind: 'manual' })
+  const manual = await allow('tasks', 'update', {
+    ...key(weekly),
+    params: [{ ...period, value: '' }],
+    kind: 'manual',
+  })
   const ref = key(manual)
   const manualDoc = await allow('tasks', 'get', ref)
   check(
@@ -1060,6 +1098,7 @@ async (page) => {
   check((await allow('tasks', 'get_memory', ref)).text === '上次进度', 'memory lost')
   const advanced = await allow('tasks', 'update', {
     ...ref,
+    autoLearn: true,
     structured: true,
     notify: 'issue',
     session: 'target',
@@ -1075,6 +1114,7 @@ async (page) => {
       adv.target === 'other' &&
       adv.history === 'all' &&
       adv.appAccess === 'read' &&
+      adv.autoLearn &&
       adv.structured &&
       adv.notify === 'issue' &&
       adv.access === 'read-only',
@@ -1084,6 +1124,7 @@ async (page) => {
   const dup = await allow('tasks', 'get', key(duplicate))
   check(
     dup.appAccess === 'none' &&
+      !dup.autoLearn &&
       dup.session === 'new' &&
       dup.workspace !== target.path &&
       dup.status === 'manual',
@@ -1308,6 +1349,267 @@ async (page) => {
       actions.length && actions.every((a) => a.policy === '无需确认'),
       'stale tool list policy for ' + module,
     )
+  }
+
+  // UI parity regressions. All calls go through the bridge in this disposable page.
+  {
+    const task = await exec('tasks', 'create', {
+      name: '保留计划',
+      autoLearn: true,
+      text: 'token:count 输出 {{数量}} / {{范围}}',
+      params: [
+        { name: '数量', kind: 'number', required: false, value: '7', min: 1, max: 20 },
+        { name: '范围', kind: 'range', preset: 'lastWeek' },
+      ],
+      kind: 'interval',
+      minutes: 30,
+      paused: true,
+    })
+    const missingProject = 'D:\\Former'
+    await page.evaluate(
+      ([id, path]) => {
+        const task = window.records.tasks.find((x) => x.id === id)
+        Object.assign(task, { history: 'projects', paths: [path] })
+        window.syncConfirmation('disabled')
+      },
+      [task.id, missingProject],
+    )
+    const patched = await exec('tasks', 'update', {
+      ...key(task),
+      paths: [missingProject, target.path],
+      minutes: 45,
+      params: [
+        { name: '数量', max: 10 },
+        { name: '时间段', renameFrom: '范围' },
+      ],
+    })
+    const read = await exec('tasks', 'get', { ...key(patched), includeDefaults: true })
+    check(task.autoLearn && patched.autoLearn && read.autoLearn, 'partial update lost automatic learning')
+    check(
+      read.paths.includes(missingProject) && read.paths.includes(target.path),
+      'removed project lost from task history',
+    )
+    check(
+      patched.status === 'paused' &&
+        patched.plan.minutes === 45 &&
+        read.params[0].min === 1 &&
+        read.params[0].max === 10 &&
+        !read.params[0].required &&
+        read.params[0].value === '7' &&
+        read.params[1].preset === 'lastWeek' &&
+        read.text.includes('{{时间段}}'),
+      'partial updates lost plan or parameter attributes',
+    )
+    const renamed = await exec('tasks', 'update', {
+      ...key(patched),
+      autoLearn: false,
+      text: read.text.replace('时间段', '周期'),
+      params: [{ name: '数量', min: null }],
+    })
+    const changed = await exec('tasks', 'get', key(renamed))
+    check(changed.autoLearn === false, 'could not disable automatic learning')
+    check(
+      changed.params[1].kind === 'range' &&
+        changed.params[0].min === undefined &&
+        changed.status === 'paused',
+      'implicit rename or bound clearing',
+    )
+    await page.evaluate((id) => window.documents.set(id, { hash: 'external', text: '最新正文' }), task.id)
+    const external = await exec('tasks', 'get', key(renamed))
+    check(
+      external.external && external.documentHash === 'external' && external.text === '最新正文',
+      'stale external task read',
+    )
+    await exec('tasks', 'update', { ...key(renamed), text: '误覆盖' }, true)
+    const copied = await exec('tasks', 'duplicate', key(renamed))
+    check((await exec('tasks', 'get', key(copied))).text === '最新正文', 'external duplicate')
+    await exec('tasks', 'delete', key(copied))
+    const synced = await exec('tasks', 'update', {
+      ...key(renamed),
+      text: '中'.repeat(33000) + '🍎x',
+      documentHash: 'external',
+    })
+    const part = await exec('tasks', 'get', { ...key(synced), offset: 33000, length: 1 })
+    check(part.text === '🍎' && part.nextOffset === 33002, 'unicode pagination')
+    await exec('tasks', 'update_memory', { ...key(synced), hash: '', memory: 'a'.repeat(33000) })
+    check(
+      (await exec('tasks', 'get_memory', { ...key(synced), offset: 32995 })).text === 'aaaaa',
+      'long memory',
+    )
+    const workspacePath = 'D:\\Migrated'
+    const dest = await exec('tasks', 'inspect_workspace', { workspace: workspacePath })
+    await exec('tasks', 'update', { ...key(synced), workspace: workspacePath, text: 'replacement' }, true)
+    const moved = await exec('tasks', 'update', {
+      ...key(synced),
+      workspace: workspacePath,
+      documentHash: dest.documentHash,
+      text: 'replacement',
+    })
+    check(moved.workspace === workspacePath && moved.status === 'paused', 'workspace migration')
+    await exec('tasks', 'delete', key(moved))
+    const oldRoot = await exec('tasks', 'get_root', {})
+    check((await exec('tasks', 'set_root', { taskRoot: target.path })).taskRoot === target.path, 'task root')
+    await exec('tasks', 'set_root', oldRoot)
+    const empty = await exec('resources', 'create', { name: '仅名称' })
+    const duplicateFields = [
+      { name: '同名', value: '甲' },
+      { name: '同名', value: '乙' },
+    ]
+    const doc = await exec('resources', 'update', {
+      ...key(empty),
+      text: '蓝色小河 token:count',
+      fields: duplicateFields,
+      tags: Array.from({ length: 101 }, (_, i) => '标签' + i),
+    })
+    check(
+      (await exec('resources', 'list', { query: '蓝色小河' })).total === 1 &&
+        (await exec('resources', 'get', key(doc))).fields.length === 2,
+      'resource search or duplicate fields',
+    )
+    const attachment = await exec('todos', 'create', {
+      refs: [doc.id],
+      filePaths: ['D:\\sample.txt'],
+      threadIds: ['other'],
+    })
+    const details = await exec('todos', 'get', key(attachment))
+    check(
+      !details.title &&
+        details.attachments.some((f) => f.kind === 'text') &&
+        details.attachments.some((f) => f.threadId === 'other') &&
+        details.attachments.length === 3,
+      'attachment-only todo',
+    )
+    await page.evaluate(
+      ([id, path]) => {
+        Object.assign(window.records.todos.find((t) => t.id === id), { cwd: path, revision: 'moved' })
+        window.syncConfirmation('disabled')
+      },
+      [attachment.id, missingProject],
+    )
+    const updated = await exec('todos', 'update', {
+      id: attachment.id,
+      revision: 'moved',
+      title: '第一行\n深紫星空',
+      threadIds: [],
+      removeFiles: ['sample.txt'],
+    })
+    check(updated.path === missingProject, 'update lost original project')
+    check(
+      (await exec('todos', 'list', { query: '深紫星空' })).total === 1 &&
+        (await exec('todos', 'get', key(updated))).attachments.length === 1,
+      'todo search or attachment removal',
+    )
+    await exec('todos', 'delete', key(updated))
+    const cleared = await exec('resources', 'update', { ...key(doc), text: '', fields: [] })
+    await exec('resources', 'delete', key(cleared))
+    const otherRoot = { path: 'D:\\Unlisted' }
+    check((await exec('conversations', 'list', otherRoot)).items.length === 1, 'standalone workspace')
+    const hit = await exec('conversations', 'search', { ...otherRoot, query: '匹配片段' })
+    check(hit.items[0]?.snippet.includes('匹配片段'), 'search did not scan messages')
+    check(
+      (await exec('commands', 'get_script', { ...target, name: 'build' })).text === 'HIDDEN_BODY',
+      'script body',
+    )
+    const output = await exec('commands', 'output', {
+      ...commandRef(legacy),
+      runId: restarted.runId,
+      length: 3,
+    })
+    check(output.text === 'abc' && output.nextOffset === 3, 'command output')
+    const conn = await exec('resources', 'create_mcp', {
+      name: 'test-bridge',
+      command: 'demo',
+      args: ['', '--serve'],
+    })
+    const probed = await exec('resources', 'probe_mcp', key(conn))
+    const narrowed = await exec('resources', 'update_mcp', { ...key(probed), allowed: ['sample'] })
+    const actual = await exec('resources', 'get_mcp', key(narrowed))
+    check(
+      actual.command === 'demo' && actual.allowed[0] === 'sample' && actual.tools.length === 2,
+      'MCP service edit lost connection',
+    )
+    const skill = await exec('resources', 'create_skill', {
+      name: 'sample',
+      description: '说明',
+      text: '指令',
+      mcpTools: { [conn.id]: ['sample'] },
+      addFiles: { 'references/demo.md': '内容' },
+      addFilePaths: { 'assets/photo.png': 'D:\\photo.png' },
+    })
+    check(
+      await page.evaluate(
+        (id) =>
+          window.records.resources.find((r) => r.id === id).skillEdits.add['assets/photo.png'] === 'picked',
+        skill.id,
+      ),
+      'native asset not registered',
+    )
+    const edited = await exec('resources', 'update_skill', { ...key(skill), text: '新指令' })
+    const readSkill = await exec('resources', 'get_skill', key(edited))
+    check(
+      readSkill.text === '新指令' &&
+        readSkill.refs.includes(conn.id) &&
+        readSkill.mcpTools[conn.id][0] === 'sample',
+      'skill dependencies',
+    )
+    await exec('resources', 'delete', key(edited))
+    await exec('resources', 'delete', key(narrowed))
+    const built = (await exec('resources', 'list', { resourceKind: 'Skill' })).items.find((r) => r.builtin)
+    const clone = await exec('resources', 'duplicate_skill', key(built))
+    check(!clone.builtin && !clone.refs.length, 'builtin skill copy')
+    await exec('resources', 'delete', key(clone))
+    const status = await exec('projects', 'status', target)
+    const workspace = { ...target, revision: status.revision }
+    check(
+      (await exec('projects', 'diff', { ...workspace, file: 'README.md' })).text === '+测试',
+      'diff lookup',
+    )
+    await exec('projects', 'git_stage', { ...workspace, revision: 'outdated' }, true)
+    await exec('projects', 'git_stage', { ...workspace, file: 'README.md' })
+    check(
+      await page.evaluate(() => window.lastStage.join('|') === 'D:\\Example|README.md|true|git-v1'),
+      'stage bridge mismatch',
+    )
+    const editors = [{ name: 'Test', path: 'D:\\Test.exe' }]
+    check(
+      (await exec('settings', 'set_editors', { editors })).items[0]?.name === 'Test',
+      'editor configuration',
+    )
+    await exec('settings', 'set_editors', { editors: [] })
+    const originalProxy = await exec('settings', 'get_proxy', {})
+    const proxy = await exec('settings', 'set_proxy', { proxyMode: 'manual', proxyAddress: 'localhost:3128' })
+    check(proxy.proxyAddress === 'http://localhost:3128', 'proxy normalization')
+    await exec('settings', 'set_proxy', originalProxy)
+    const prev = await exec('settings', 'get', {})
+    const state = await exec('settings', 'update', {
+      autoUpdate: !prev.autoUpdate,
+      checkCodex: !prev.checkCodex,
+      restoreSessions: !prev.restoreSessions,
+    })
+    check(
+      state.autoUpdate !== prev.autoUpdate &&
+        state.checkCodex !== prev.checkCodex &&
+        state.restoreSessions !== prev.restoreSessions,
+      'settings parity',
+    )
+    await exec('settings', 'update', {
+      autoUpdate: prev.autoUpdate,
+      checkCodex: prev.checkCodex,
+      restoreSessions: prev.restoreSessions,
+    })
+    check(!(await approval.count()), 'extra approval with confirmation off')
+    await syncPreference('enabled')
+    const declined = await start('projects', 'git_stage', { ...workspace, file: 'other.md' })
+    await approval.getByText('other.md').waitFor()
+    await button('拒绝', approval).click()
+    await result(declined, true)
+    check(await page.evaluate(() => window.lastStage[1] === 'README.md'), 'declined git stage was sent')
+    await allow('projects', 'git_unstage', { ...workspace, file: 'README.md' })
+    check(
+      !(await approval.count()) && (await page.evaluate(() => !window.lastStage[2])),
+      'unexpected extra confirmation',
+    )
+    await syncPreference('disabled')
   }
   const newProject = 'D:\\Projects\\Second'
   check(

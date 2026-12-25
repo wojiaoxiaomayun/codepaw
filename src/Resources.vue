@@ -45,6 +45,7 @@ import ResourceTags from './ResourceTags.vue'
 import SkillFiles from './SkillFiles.vue'
 import SkillActions from './SkillActions.vue'
 import CodePawBuiltin from './CodePawBuiltin.vue'
+import { hasSecret } from './sensitiveText'
 import { appEnabled } from './codepaw'
 import SkillImport from './SkillImport.vue'
 import McpImport from './McpImport.vue'
@@ -299,15 +300,15 @@ function revealSection(e: Event) {
   if (panel.open && panel.contains(document.activeElement)) panel.scrollIntoView({ block: 'nearest' })
 }
 const suspicious = computed(() =>
-  /(?:api[_-]?key|密码|password|authorization|token|secret)\s*[:=：]\s*\S{4,}/i.test(
+  hasSecret(
     [
       draft.value.text,
       draft.value.skill?.description,
       draft.value.mcp?.url,
       draft.value.mcp?.command,
       ...(draft.value.mcp?.args || []),
-      ...draft.value.fields.map((f) => f.name + ':' + f.value),
-      ...(draft.value.params || []).map((p) => p.name + ':' + p.value),
+      ...draft.value.fields.map((f) => f.name + '=' + f.value),
+      ...(draft.value.params || []).map((p) => p.name + '=' + p.value),
     ].join('\n'),
   ),
 )

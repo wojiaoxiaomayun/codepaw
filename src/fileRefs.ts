@@ -1,5 +1,6 @@
 import type { MarkdownIt } from 'markdown-it'
 import { isDocument, relative } from './turnChanges'
+import { localDocumentPath } from './documents'
 import type { PasteRange } from './pastes'
 
 export type SourceRange = { line: number; column: number; end: number; endColumn: number }
@@ -163,7 +164,10 @@ export function installFileRefs(md: MarkdownIt) {
     const web = !partial && webLink(href)
     const file = !web && typeof env?.cwd === 'string' && sourceRef(href, env.cwd, caption)
     if (env) env.link = file ? 'button' : 'span'
-    return web || (file ? button(file) : '<span class="link" title="' + escape(href) + '">')
+    const path =
+      !web && !file && !!env?.reply && typeof env.cwd === 'string' && localDocumentPath(href, env.cwd, true)
+    const attr = path ? ' data-open-file="' + escape(path) + '"' : ''
+    return web || (file ? button(file) : '<span class="link"' + attr + ' title="' + escape(href) + '">')
   }
   md.renderer.rules.link_close = (_tokens, _i, _opts, env) => {
     const button = env?.link === 'button'
@@ -175,7 +179,10 @@ export function installFileRefs(md: MarkdownIt) {
     const web = !env?.link && webLink(value)
     if (web) return web + code_inline!(tokens, i, options, env, self) + '</span>'
     const file = typeof env?.cwd === 'string' && !env.link && sourceRef(value, env.cwd)
-    return file ? button(file) + escape(value) + '</button>' : code_inline!(tokens, i, options, env, self)
+    if (file) return button(file) + escape(value) + '</button>'
+    const path = !!env?.reply && !env.link && typeof env.cwd === 'string' && localDocumentPath(value, env.cwd)
+    const code = code_inline!(tokens, i, options, env, self)
+    return path ? '<span data-open-file="' + escape(path) + '">' + code + '</span>' : code
   }
   md.renderer.rules.text = (tokens, i, options, env, self) => {
     const value = tokens[i].content
@@ -189,9 +196,17 @@ export function installFileRefs(md: MarkdownIt) {
     for (const match of value.matchAll(pattern)) {
       const raw = match[1]
       const file = sourceRef(raw, env.cwd)
-      if (!file || !knownFile(file.path) || /^(?:node|vue|react|next|nuxt)\.js$/i.test(file.path)) continue
+      if (/^(?:node|vue|react|next|nuxt)\.js$/i.test(raw)) continue
+      let rendered: string
+      if (file && knownFile(file.path)) {
+        rendered = button(file) + escape(raw) + '</button>'
+      } else {
+        const path = env.reply ? localDocumentPath(raw, env.cwd) : undefined
+        if (!path) continue
+        rendered = '<span data-open-file="' + escape(path) + '">' + escape(raw) + '</span>'
+      }
       const end = match.index + match[0].length
-      html += escape(value.slice(pos, end - raw.length)) + button(file) + escape(raw) + '</button>'
+      html += escape(value.slice(pos, end - raw.length)) + rendered
       pos = end
     }
     return html + escape(value.slice(pos))

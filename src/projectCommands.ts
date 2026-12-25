@@ -192,6 +192,12 @@ class Output {
   blocks: Uint8Array[] = []
   used = 0
   listeners = new Set<Listener>()
+  snapshot() {
+    const decoder = new TextDecoder()
+    return this.blocks.map((block, i) =>
+      decoder.decode(i === this.blocks.length - 1 ? block.subarray(0, this.used) : block, { stream: true }),
+    ).join('') + decoder.decode()
+  }
   subscribe(write: Listener) {
     this.blocks.forEach(
       (block, i) => void write(i === this.blocks.length - 1 ? block.subarray(0, this.used) : block),

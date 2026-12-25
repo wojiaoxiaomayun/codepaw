@@ -1,14 +1,12 @@
 <script setup lang="ts">
 import InfoHint from './InfoHint.vue'
 import { computed, ref } from 'vue'
-import { call } from 'mygo-runtime'
 import { Cable, Globe, Terminal, Unplug } from 'lucide-vue-next'
 import ChoiceMenu from './ChoiceMenu.vue'
 import McpTools from './McpTools.vue'
 import { message } from './board'
-import { writeStore } from './store'
 import { type Resource } from './resources'
-import { countTools } from './mcp'
+import { countTools, probeService } from './mcp'
 const props = defineProps<{ item: Resource; editable?: boolean }>()
 const m = computed(() => props.item.mcp!)
 const transports = [
@@ -30,12 +28,7 @@ async function probe() {
   checking.value = true
   error.value = result.value = ''
   try {
-    const tools = await call<string[]>('Board.ProbeMCP', item.id, item.revision)
-    const missing = item.mcp!.allowed?.filter((t) => !tools.includes(t))
-    if (missing?.length)
-      throw Error('工具已不可用 · ' + missing.join('、') + '。保留原工具范围，请编辑服务并调整后重试。')
-    if (JSON.stringify(item.mcp!.tools) !== JSON.stringify(tools))
-      await writeStore('SaveResource', { ...item, mcp: { ...item.mcp, tools } })
+    const tools = await probeService(item)
     result.value = '连接成功，发现 ' + tools.length + ' 个工具'
   } catch (e) {
     error.value = message(e)

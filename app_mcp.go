@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"path/filepath"
 	"time"
 )
 
@@ -46,6 +47,9 @@ func appResult(text string, failed bool) object {
 	return object{"content": []object{{"type": "text", "text": text}}, "isError": failed}
 }
 
+const appCallTimeout = 5 * time.Minute
+const appPayloadLimit = 16 << 20
+
 // Events only wake the owning window. Never execute payloads from the event
 // stream, including notifications originating in Codex or another window.
 func (c *client) callApp(parent context.Context, token string, g *referenceGrant, raw json.RawMessage) object {
@@ -78,7 +82,8 @@ func (c *client) callApp(parent context.Context, token string, g *referenceGrant
 	if !valid {
 		return appResult("无效的 CodePaw 工具或参数", true)
 	}
-	ctx, cancel := context.WithTimeout(parent, 75*time.Second)
+	// A Git sync or SVN update can take three minutes after confirmation.
+	ctx, cancel := context.WithTimeout(parent, appCallTimeout)
 	defer cancel()
 	id := rand.Text()
 	pending := &appCall{ctx: ctx, token: token, grant: g, tool: p.Name, args: p.Arguments, reply: make(chan object, 1)}
@@ -151,6 +156,46 @@ func (b *Board) AppCallActive(id, grant string) bool {
 	return p != nil && p.taken
 }
 
+// Only paths submitted on the active MCP request can supply attachment data.
+func (b *Board) appInputs(id, grant, module string, actions ...string) (object, error) {
+	c := b.current()
+	expired := errors.New("操作已失效，请重新调用")
+	if c == nil {
+		return nil, expired
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	p := c.activeCall(id, grant)
+	if p == nil || !p.taken || p.tool != "execute_action" || p.args["module"] != module {
+		return nil, expired
+	}
+	for _, action := range actions {
+		if p.args["action"] == action {
+			if params, ok := p.args["params"].(object); ok {
+				return params, nil
+			}
+		}
+	}
+	return nil, expired
+}
+
+func (b *Board) AppTodoAttachments(id, grant string, extensions []string) ([]pickedAttachment, error) {
+	params, err := b.appInputs(id, grant, "todos", "create", "update")
+	if err != nil {
+		return nil, err
+	}
+	raw, _ := params["filePaths"].([]any)
+	paths := make([]string, 0, len(raw))
+	for _, item := range raw {
+		path, ok := item.(string)
+		if !ok || !filepath.IsAbs(path) {
+			return nil, errors.New("请提供本地文件绝对路径")
+		}
+		paths = append(paths, path)
+	}
+	return pickedAttachments(paths, extensions), nil
+}
+
 func (b *Board) ReplyAppCall(id, grant, text string, failed bool) {
 	c := b.current()
 	if c == nil {
@@ -159,7 +204,7 @@ func (b *Board) ReplyAppCall(id, grant, text string, failed bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if p := c.activeCall(id, grant); p != nil && p.taken {
-		if len(text) > 128<<10 {
+		if len(text) > appPayloadLimit {
 			text, failed = "结果过长，请缩小查询范围", true
 		}
 		delete(c.refs.calls, id)

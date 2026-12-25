@@ -11,8 +11,7 @@ import (
 	"github.com/egoist/mygo"
 )
 
-// Only the native picker can supply files to read. The WebView never passes
-// arbitrary paths for the app to open, including when editing message history.
+// The picker and granted Todo calls use the same attachment rules.
 type pickedAttachment struct {
 	Path string `json:"path"`
 	Data []byte `json:"data,omitempty"`

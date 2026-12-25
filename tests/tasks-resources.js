@@ -65,6 +65,8 @@
       paths: ['D:\\example'],
       plan: { kind: 'daily', time: '09:00' },
       session: 'new',
+      model: '',
+      effort: '',
       access: 'workspace',
       notify: 'silent',
       structured: true,
@@ -85,7 +87,12 @@
         end: from + 135000,
         tokens: 344972,
         output: 'outputs\\old',
-        files: [{ path: '上期结果.md', size: 2357 }],
+        files: [
+          { path: '上期结果.md', size: 2357 },
+          { path: '报表/上期 明细.XLSX', size: 3 << 20 },
+          { path: '旧表.xls', size: 4096 },
+          { path: '图表.png', size: 68 },
+        ],
         summary: '上期结果的完整 Markdown 回复',
         result: { metrics: { count: 0 } },
       },
@@ -107,11 +114,31 @@
         if (name === 'Board.SchedulePreview') return [until]
         if (name === 'Board.PickTaskFolder') return {}
         if (name === 'Board.SetTaskRoot') window.rootChanged = true
-        if (name === 'Board.TaskPreview') return body ? '文件预览内容' : '{"text":"本次输入"}'
+        if (name === 'Board.TaskPreview') {
+          if (/\.(?:xlsx?|png)$/i.test(body)) {
+            window.binaryTextPreview = body
+            throw Error('文件过大或非文本，无法预览')
+          }
+          return body ? '文件预览内容' : '{"text":"本次输入"}'
+        }
+        if (name === 'Board.PreviewImage')
+          return {
+            type: 'image/png',
+            size: 68,
+            data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=',
+          }
+        if (name === 'Board.OpenDocument') {
+          window.openedFile = [method, body]
+          return
+        }
+        if (name === 'Board.PreviewFile') return '内置预览 ' + body
         if (name === 'Board.TaskDocument') return structuredClone(window.doc)
         if (name === 'Board.SaveTask') {
           if (hash !== window.doc.hash) throw Error('wrong version')
           window.doc.text = body
+          task.autoLearn = method.autoLearn
+          task.hash = hash
+          version++
           return
         }
         if (name === 'Board.TaskMemory') return { text: memory, hash: '1' }
@@ -170,6 +197,7 @@
           if (['done', 'interrupted'].includes(r.status)) r.end = until + 12000
           if (r.status === 'done')
             Object.assign(r, { summary: '本期有提醒', level: 'warning', result: { metrics: { count: 2 } } })
+          if (r.status === 'done' && task.autoLearn) r.learned = ['MEMORY.md', 'scripts/count.py']
           version++
           return structuredClone(r)
         }
@@ -279,9 +307,53 @@
   await page.keyboard.press('Enter')
   const details = table.locator('.run-info')
   await details.getByText('count · 0').waitFor()
+  async function openSheet(scope, path) {
+    const row = scope.locator('.output-file').filter({ hasText: path })
+    const file = row.locator('.file')
+    await file.hover()
+    await file.focus()
+    check(
+      await row.evaluate((el) => {
+        const name = el.querySelector('.file').getBoundingClientRect()
+        const action = el.querySelector('.open-document').getBoundingClientRect()
+        return action.left - name.right >= 4 && el.scrollWidth <= el.clientWidth
+      }),
+      'task file actions overlap',
+    )
+    await file.click()
+    check(
+      await page.evaluate((path) =>
+        window.openedFile?.[0].endsWith('每周总结\\outputs\\old') &&
+        window.openedFile[1] === path && !window.binaryTextPreview, path),
+      'spreadsheet did not open directly: ' + path,
+    )
+    check(!(await page.locator('dialog[open]').count()), 'spreadsheet opened a text dialog')
+  }
+  await openSheet(details, '报表/上期 明细.XLSX')
+  await details.locator('.output-file').filter({hasText: '上期 明细'}).screenshot({path:'build/task-excel-history.png'})
+  await details.getByRole('button', { name: '打开 上期结果.md' }).click()
+  check(await page.evaluate(() => window.openedFile.join('/').endsWith('每周总结\\outputs\\old/上期结果.md')), 'task output folder')
   await details.getByText('上期结果.md').click()
   await page.locator('dialog[open]').getByText('文件预览内容').waitFor()
   await page.locator('dialog[open]').getByTitle('关闭预览').click()
+  await button('任务产出').click()
+  const outputs = page.locator('.file-group')
+  const originalSize = page.viewportSize()
+  await page.setViewportSize({ width: 700, height: 570 })
+  await openSheet(outputs, '旧表.xls')
+  await openSheet(outputs, '报表/上期 明细.XLSX')
+  check(!(await outputs.getByRole('checkbox', { name: '选择 报表/上期 明细.XLSX' }).isChecked()), 'click changed selection')
+  await outputs.screenshot({path: 'build/task-excel-outputs.png', animations:'disabled'})
+  await page.setViewportSize(originalSize)
+  await outputs.getByText('图表.png').click()
+  await page.locator('.source-full img').waitFor()
+  check(await page.evaluate(() => !window.binaryTextPreview), 'image was read as text')
+  await page.keyboard.press('Escape')
+  await page.locator('.file-group').getByText('上期结果.md').click({ button: 'right' })
+  await page.locator('.file-menu').getByText('用 CodePaw 预览').click()
+  await page.locator('.source-full').getByText('内置预览 上期结果.md').waitFor()
+  await page.keyboard.press('Escape')
+  await button('执行记录').click()
   await rows.first().click()
   await details.getByText('会话范围').waitFor()
   check(await details.getByText('count · 2').isVisible(), 'missing expanded metrics')
@@ -309,11 +381,16 @@
     'unexpected data in task context',
   )
   await page.getByTitle('任务记忆').click()
-  await page.getByLabel('任务记忆').fill('按当地日期统计')
+  const memoryField = page.getByRole('textbox', { name: '任务记忆' })
+  const memoryHint = page.getByRole('button', { name: '任务记忆说明' })
+  check(!(await page.locator('dialog[open]').innerText()).includes('当前不会自动更新记忆'), 'permanent memory help')
+  await memoryHint.hover()
+  await page.getByRole('tooltip').filter({ hasText: '当前不会自动更新记忆' }).waitFor()
+  await memoryField.fill('按当地日期统计')
   await button('保存记忆').click()
   await page.locator('dialog[open]').waitFor({ state: 'hidden' })
   await page.getByTitle('任务记忆').click()
-  check((await page.getByLabel('任务记忆').inputValue()) === '按当地日期统计', 'task memory not saved')
+  check((await memoryField.inputValue()) === '按当地日期统计', 'task memory not saved')
   await button('清空内容').click()
   await button('保存记忆').click()
   const date = page.getByRole('button', { name: /按执行日期筛选/ })
@@ -368,6 +445,9 @@
   const counts = await page.locator('tbody tr td:last-child').allInnerTexts()
   check(counts.join(',') === '2,0', 'missing metrics or zero treated as absent')
   await page.getByTitle('编辑任务').click()
+  const learning = page.getByRole('switch', { name: '自动积累任务经验' })
+  check(!(await learning.isChecked()) && !sent.includes('.codepaw-updates'), 'legacy task opted in')
+  await learning.check()
   await page.getByLabel('任务说明').fill('我的编辑')
   const path = page.locator('.task-directory .truncate')
   const previous = await path.innerText()
@@ -387,6 +467,27 @@
   await button('保存').click()
   await page.locator('dialog[open]').waitFor({ state: 'hidden' })
   check((await page.evaluate(() => window.doc.text)) === '我的编辑', 'conflict resolution lost the draft')
+  await page.getByTitle('复制任务').click()
+  check(!(await learning.isChecked()), 'duplicate inherited automatic updates')
+  await button('取消').click()
+  await page.getByTitle('编辑任务').click()
+  check(await learning.isChecked(), 'learning setting lost on reopen')
+  await button('取消').click()
+  await page.getByTitle('任务记忆').click()
+  await memoryHint.hover()
+  await page.getByRole('tooltip').filter({ hasText: '已开启自动积累' }).waitFor()
+  await button('关闭').click()
+  await button('立即执行').click()
+  await rows.first().getByText('提醒').waitFor()
+  await rows.first().click()
+  await details.getByText('已更新任务经验 · MEMORY.md、scripts/count.py').waitFor()
+  const instructions = await page.evaluate(() => window.sent)
+  check(
+    ['outputs/new/.codepaw-updates/', 'MEMORY.md', 'references/', 'scripts/', '不得改写 TASK.md'].every(
+      (part) => instructions.includes(part),
+    ),
+    'missing opt-in instructions',
+  )
   await page.evaluate(() => {
     window.blockClaim = true
     window.sent = ''

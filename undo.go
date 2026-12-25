@@ -338,6 +338,7 @@ func (t *turnUndo) restore(paths []string) error {
 	}
 	defer root.Close()
 	selected := map[string]bool{}
+	var changes []projectFileChange
 	for _, path := range paths {
 		if t.files[path] == nil || selected[path] {
 			return errors.New("文件没有可用快照或已撤销")
@@ -347,17 +348,42 @@ func (t *turnUndo) restore(paths []string) error {
 		if err != nil || !t.files[path].after.same(current) {
 			return fmt.Errorf("%s · %w", path, errUndoChanged)
 		}
+		changes = append(changes, projectFileChange{path, current, t.files[path].before})
 	}
 	for to, from := range t.moves {
 		if selected[to] != selected[from] {
 			return errors.New("重命名需要同时恢复新旧路径")
 		}
 	}
+	finish, err := publishProjectFiles(root, changes)
+	if err != nil {
+		return err
+	}
+	for _, p := range paths {
+		delete(t.files, p)
+	}
+	return finish(nil)
+}
+
+type projectFileChange struct {
+	path                 string
+	current, replacement fileVersion
+}
+
+// Both undo and task updates publish a preflighted set of files. Keep backups
+// until the caller confirms that its accompanying transaction committed.
+func publishProjectFiles(root *os.Root, changes []projectFileChange) (func(error) error, error) {
 	backups := map[string]string{}
 	created := map[string]fileVersion{}
-	rollback := func(cause error) error {
+	finish := func(cause error) error {
+		if cause == nil {
+			for _, backup := range backups {
+				_ = root.Remove(backup)
+			}
+			return nil
+		}
 		for p, v := range created {
-			if cur, e := readVersion(root, p); e == nil && cur.same(v) {
+			if cur, e := readProjectFile(root, p, projectTextLimit); e == nil && cur.same(v) {
 				_ = root.Remove(p)
 			}
 		}
@@ -370,49 +396,43 @@ func (t *turnUndo) restore(paths []string) error {
 		}
 		return cause
 	}
-	for _, path := range paths {
-		f := t.files[path]
-		if !f.after.exists {
+	for _, change := range changes {
+		path := change.path
+		if !change.current.exists {
 			continue
 		}
 		backup := filepath.Join(filepath.Dir(path), ".codepaw-"+rand.Text()+".bak")
 		if err := root.Rename(path, backup); err != nil {
-			return rollback(err)
+			return nil, finish(err)
 		}
 		backups[path] = backup
-		if actual, err := readVersion(root, backup); err != nil || !actual.same(f.after) {
-			return rollback(errUndoChanged)
+		if actual, err := readProjectFile(root, backup, projectTextLimit); err != nil || !actual.same(change.current) {
+			return nil, finish(errors.New("文件已被后续修改，请重新核对"))
 		}
 	}
-	for _, path := range paths {
-		v := t.files[path].before
+	for _, change := range changes {
+		path, v := change.path, change.replacement
 		if !v.exists {
 			continue
 		}
 		tmp := filepath.Join(filepath.Dir(path), ".codepaw-"+rand.Text()+".tmp")
 		f, err := root.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, v.mode)
 		if err != nil {
-			return rollback(err)
+			return nil, finish(err)
 		}
 		defer root.Remove(tmp)
 		_, err = f.Write(v.data)
 		closeErr := f.Close()
 		if err != nil {
-			return rollback(err)
+			return nil, finish(err)
 		}
 		if closeErr != nil {
-			return rollback(closeErr)
+			return nil, finish(closeErr)
 		}
 		if err = root.Link(tmp, path); err != nil {
-			return rollback(err)
+			return nil, finish(err)
 		}
 		created[path] = v
 	}
-	for _, backup := range backups {
-		_ = root.Remove(backup)
-	}
-	for _, p := range paths {
-		delete(t.files, p)
-	}
-	return nil
+	return finish, nil
 }

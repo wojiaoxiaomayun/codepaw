@@ -7,7 +7,9 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -85,6 +87,76 @@ func TestAppGrantIsolation(t *testing.T) {
 	c.mcpClosed("a")
 	if req(secret, "", "list_modules").Code != 403 {
 		t.Fatal("credential survived unload")
+	}
+}
+
+func TestAppLargePayloadAndAttachmentGrant(t *testing.T) {
+	b := testBoard(t, t.TempDir())
+	events := make(chan string, 4)
+	c := &client{done: make(chan struct{}), emit: func(line string) { events <- line }}
+	b.rpc = c
+	token, err := c.openReferenceTool(object{"codePawApp": true})
+	mustOK(t, err)
+	defer c.refs.server.Close()
+	c.refs.grants[token] = &referenceGrant{app: "chat", dest: "a", closed: make(chan struct{})}
+	path := filepath.Join(t.TempDir(), "note.txt")
+	mustOK(t, os.WriteFile(path, []byte("note"), 0600))
+	text := strings.Repeat("中", 52000)
+	raw, err := json.Marshal(object{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": object{
+		"name": "execute_action", "arguments": object{"module": "todos", "action": "create", "params": object{"title": text, "filePaths": []string{path}}},
+	}})
+	mustOK(t, err)
+	call := func(endpoint, header, secret string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest("POST", "http://"+c.refs.server.Addr+endpoint, strings.NewReader(string(raw)))
+		r.Header.Set(header, secret)
+		w := httptest.NewRecorder()
+		c.serveReferences(w, r)
+		return w
+	}
+	if w := call("/mcp", referenceHeader, token); w.Code != http.StatusRequestEntityTooLarge {
+		t.Fatal(w.Code)
+	}
+	out := make(chan *httptest.ResponseRecorder, 1)
+	go func() { out <- call("/app", appHeader, c.refs.appTokens[token]) }()
+	var ev struct{ Params struct{ ID string } }
+	select {
+	case line := <-events:
+		mustOK(t, json.Unmarshal([]byte(line), &ev))
+	case <-time.After(3 * time.Second):
+		t.Fatal("no app request")
+	}
+	id := ev.Params.ID
+	if _, err := b.AppTodoAttachments(id, "chat", []string{"txt"}); err == nil {
+		t.Fatal("unclaimed app call")
+	}
+	if b.TakeAppCall(id, "chat") == nil {
+		t.Fatal("missing call")
+	}
+	if _, err := b.AppTodoAttachments(id, "foreign", []string{"txt"}); err == nil {
+		t.Fatal("accepted wrong grant")
+	}
+	if _, err := b.AppReadSkillFolder(id, "chat"); err == nil {
+		t.Fatal("used todo as skill import")
+	}
+	if err := b.AppSaveEditors(id, "chat"); err == nil {
+		t.Fatal("used todo as editor grant")
+	}
+	files, err := b.AppTodoAttachments(id, "chat", []string{"txt"})
+	mustOK(t, err)
+	if len(files) != 1 || string(files[0].Data) != "note" {
+		t.Fatal("missing text attachment")
+	}
+	b.ReplyAppCall(id, "chat", text, false)
+	select {
+	case w := <-out:
+		if w.Code != 200 || !strings.Contains(w.Body.String(), text) {
+			t.Fatal("long reply truncated")
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("missing app reply")
+	}
+	if _, err := b.AppTodoAttachments(id, "chat", []string{"txt"}); err == nil {
+		t.Fatal("closed app call")
 	}
 }
 

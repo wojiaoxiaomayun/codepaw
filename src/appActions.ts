@@ -10,6 +10,8 @@ import './appTodos'
 import './appResources'
 import './appTasks'
 import './appSettings'
+import './appServices'
+import './appVersionControl'
 
 type Request = {
   threadId: string
@@ -33,15 +35,16 @@ async function dispatch(notice: AppNotice, g: AppGrant, { threadId, tool, args }
   const a = actions.find((a) => a.action === args.action) ?? fail('无权执行该操作')
   if (tool === 'describe_action') {
     const properties = Object.fromEntries([...a.required, ...a.optional].map((k) => [k, schema(k, a)]))
-    const examples = a.optional.includes('params')
-      ? [
-          {
-            ...(a.action === 'update' ? { id: '列表中的 ID', revision: '当前版本' } : { name: '工作回顾' }),
-            text: '整理 {{时间段}} 的工作记录',
-            params: [{ name: '时间段', kind: 'range', required: true }],
-          },
-        ]
-      : undefined
+    const examples =
+      a.optional.includes('params') && ['create', 'update'].includes(a.action)
+        ? [
+            {
+              ...(a.action === 'update' ? { id: '列表中的 ID', revision: '当前版本' } : { name: '工作回顾' }),
+              text: '整理 {{时间段}} 的工作记录',
+              params: [{ name: '时间段', kind: 'range', required: true }],
+            },
+          ]
+        : undefined
     return {
       title: a.title,
       policy: policyFor(a),

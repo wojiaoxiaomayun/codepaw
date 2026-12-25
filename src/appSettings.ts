@@ -1,5 +1,7 @@
 import { models, defaultModel, sessionDefaults } from './board'
-import { light, savedSettings, saveSettings } from './defaults'
+import { call } from 'mygo-runtime'
+import { loadEditors, savedEditors, type ProjectEditor } from './editors'
+import { light, savedSettings, saveSettings, proxyAddress } from './defaults'
 import { profileKeys, profileValue } from './profile'
 import { timeZone, systemZone, setTimeZone } from './timeZone'
 import { config, direct, fail, register, review, safeText } from './appRegistry'
@@ -20,6 +22,9 @@ const settings = [
   'gitFetchMinutes',
   'notifications',
   'closeToTray',
+  'autoUpdate',
+  'checkCodex',
+  'restoreSessions',
 ] as const
 function snapshot() {
   return Object.fromEntries(settings.map((key) => [key, savedSettings[key]]))
@@ -53,7 +58,7 @@ register('settings', 'set_theme', '切换当前窗口的深浅主题并记住选
 register(
   'settings',
   'update',
-  '修改默认模型、外观、预测、Git 同步间隔和通知，仅提交变更字段',
+  '修改默认模型、外观、预测、Git 同步间隔、通知、恢复会话和自动更新，仅提交变更字段',
   [],
   [...settings],
   review,
@@ -104,5 +109,57 @@ register(
     })
     await setTimeZone(p.timeZone, previous)
     return { timeZone: timeZone.value }
+  },
+)
+function proxy() {
+  return { proxyMode: savedSettings.proxyMode, proxyAddress: savedSettings.proxyAddress }
+}
+register('settings', 'get_proxy', '查看当前代理模式与地址', [], [], review, async (_, c) => {
+  const current = proxy()
+  await c.confirm({ 读取: '代理模式与地址' })
+  return current
+})
+for (const test of [true, false]) {
+  register(
+    'settings',
+    test ? 'test_proxy' : 'set_proxy',
+    test ? '测试指定或当前代理，不保存' : '保存网络代理设置',
+    test ? [] : ['proxyMode'],
+    test ? ['proxyMode', 'proxyAddress'] : ['proxyAddress'],
+    review,
+    async (p, c) => {
+      const previous = profileValue(profileKeys.settings)
+      const proxyMode = p.proxyMode ?? (p.proxyAddress ? 'manual' : savedSettings.proxyMode)
+      const address = proxyAddress(proxyMode, p.proxyAddress ?? savedSettings.proxyAddress)
+      await c.confirm({ 模式: proxyMode, 地址: address, 操作: test ? '测试连接' : '保存设置' })
+      if (test) return call('Board.TestProxy', proxyMode, address)
+      if (previous !== profileValue(profileKeys.settings)) fail('设置已变化，请重新查询')
+      await saveSettings({ ...savedSettings, proxyMode, proxyAddress: address }, previous)
+      return proxy()
+    },
+  )
+}
+async function editors() {
+  const items = await call<ProjectEditor[]>('Board.ListEditors')
+  return (items ?? []).map(({ name, path }) => ({ name, path }))
+}
+register('settings', 'editors', '查看已配置的外部编辑器及顺序', [], [], direct, async () => ({
+  items: await editors(),
+}))
+register(
+  'settings',
+  'set_editors',
+  '按顺序保存外部编辑器列表，传 [] 清空',
+  ['editors'],
+  [],
+  review,
+  async (p, c) => {
+    const before = await editors()
+    await c.confirm({ 原列表: before, 新列表: p.editors })
+    if (JSON.stringify(before) !== JSON.stringify(await editors())) fail('编辑器列表已变化')
+    await c.check()
+    await call('Board.AppSaveEditors', c.notice.id, c.notice.grant)
+    await loadEditors()
+    return { items: savedEditors.value.map(({ name, path }) => ({ name, path })) }
   },
 )

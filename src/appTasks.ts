@@ -1,7 +1,7 @@
 import { call } from 'mygo-runtime'
 import { interruptTurn, sessionDefaults } from './board'
 import { requestValues, resolveParameters } from './parameters'
-import { prepareTemplate, parameterSummary } from './appParameters'
+import { editTemplate, prepareTemplate, parameterSummary } from './appParameters'
 import { historicalConfigs, runDiagnosis, savedOptions } from './appTaskDiagnostics'
 import { writeStore } from './store'
 import {
@@ -34,6 +34,7 @@ import {
   fail,
   checkText,
   safeText,
+  textPage,
   config,
   configDetails,
   project,
@@ -47,6 +48,7 @@ import {
 
 const scheduleFields: Field[] = ['kind', 'time', 'date', 'minutes', 'days']
 const taskFields: Field[] = [
+  'paused',
   'params',
   'refs',
   'history',
@@ -59,6 +61,7 @@ const taskFields: Field[] = [
   'model',
   'effort',
   'access',
+  'autoLearn',
   'structured',
   'notify',
   ...scheduleFields,
@@ -68,6 +71,7 @@ function taskMeta(t: Task) {
     id: t.id,
     revision: t.revision,
     name: safeText(t.name),
+    autoLearn: !!t.autoLearn,
     plan: t.plan,
     status: !t.plan.kind ? 'manual' : t.plan.paused ? 'paused' : 'enabled',
     next: t.next,
@@ -87,42 +91,50 @@ function taskScope(t: Task, entries: Resource[], text?: string) {
       t.session === 'target' ? '指定会话 · ' + t.target : t.session === 'previous' ? '延续上次' : '每次新建',
     通知: { all: '每次完成', failed: '仅失败', issue: '仅异常或提醒', silent: '静默' }[t.notify],
     结构化结果: t.structured ? '开启' : '关闭',
+    自动积累任务经验: t.autoLearn
+      ? '开启 · 成功后按需更新记忆、参考资料和脚本，保留任务说明' + (t.access === 'read-only' ? '（只读时暂停）' : '')
+      : '关闭',
     会话记录: t.history ? (t.paths.join('、') || '全部可读会话') + ' · 按需查阅，不限时间' : '未授权',
     引用资源: entries.map((r) => r.kind + ' · ' + r.name).join('、') || '无',
     应用授权: t.appAccess === 'read' ? '只读' : t.appAccess === 'todos' ? '只读并允许新增待办' : '无',
   }
 }
-function schedule(p: Params): Schedule | undefined {
-  if (!p.kind) {
-    if (p.time || p.days || p.date || p.minutes !== undefined) fail('设置计划须指定 kind')
-    return
-  }
-  if (!['manual', 'once', 'daily', 'weekdays', 'weekly', 'interval'].includes(p.kind))
-    fail('不支持该计划类型')
+function schedule(p: Params, previous?: Schedule): Schedule | undefined {
+  if (!scheduleFields.some((k) => p[k] !== undefined) && p.paused === undefined) return
+  const kind = p.kind ?? previous?.kind
+  if (!kind || !['manual', 'once', 'daily', 'weekdays', 'weekly', 'interval'].includes(kind))
+    fail('请指定计划类型')
   const plan = newPlan()
-  const calendar = !['manual', 'interval'].includes(p.kind)
+  if (kind === 'manual') {
+    if (p.time || p.date || p.days || p.minutes !== undefined || p.paused) fail('手动任务无需计划参数')
+    return plan
+  }
+  const prior = previous?.kind === kind ? previous : undefined
+  const calendar = kind !== 'interval'
+  const time =
+    p.time ?? (calendar && previous?.kind && previous.kind !== 'interval' ? previous.time : undefined)
+  const days = p.days ?? (kind === 'weekly' ? prior?.days : undefined)
+  const date = p.date ?? (kind === 'once' ? prior?.date : undefined)
+  const minutes = p.minutes ?? (kind === 'interval' ? prior?.minutes : undefined)
   if (
-    calendar !== !!p.time ||
-    (p.kind === 'weekly') !== !!p.days ||
-    (p.kind === 'once') !== !!p.date ||
-    (p.kind === 'interval') !== (p.minutes !== undefined)
+    calendar !== !!time ||
+    (kind === 'weekly') !== !!days ||
+    (kind === 'once') !== !!date ||
+    (kind === 'interval') !== (minutes !== undefined)
   )
     fail('请提供与计划类型匹配的 time、days、date 或 minutes')
-  if (p.kind === 'manual') return plan
-  plan.kind = p.kind as Schedule['kind']
-  if (p.time) {
-    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(p.time)) fail('时间格式为 HH:mm')
-    plan.time = p.time
+  plan.kind = kind as Schedule['kind']
+  plan.paused = p.paused ?? previous?.paused ?? false
+  if (time) {
+    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) fail('时间格式为 HH:mm')
+    plan.time = time
   }
-  if (p.days) {
-    if (!p.days.length) fail('请指定每周执行日')
-    plan.days = [...new Set(p.days)]
+  if (days) {
+    if (!days.length) fail('请指定每周执行日')
+    plan.days = [...new Set(days)]
   }
-  if (p.minutes !== undefined) {
-    if (p.minutes < 1 || p.minutes > 525600) fail('执行间隔超出范围')
-    plan.minutes = p.minutes
-  }
-  if (p.date) plan.date = p.date
+  if (minutes !== undefined) plan.minutes = minutes
+  if (date) plan.date = date
   return plan
 }
 async function configureTask(t: Task, p: Params) {
@@ -138,20 +150,20 @@ async function configureTask(t: Task, p: Params) {
     }
   }
   if (p.appAccess) t.appAccess = p.appAccess === 'none' ? undefined : p.appAccess
-  if (p.target !== undefined && (!p.target || (p.session && p.session !== 'target')))
-    fail('指定目标须使用 target 会话策略')
-  t.session = p.session ?? (p.target ? 'target' : t.session)
+  if (p.target && p.session && p.session !== 'target') fail('指定目标须使用 target 会话策略')
+  t.session = p.session ?? (p.target ? 'target' : p.target === '' ? 'new' : t.session)
   t.target = t.session === 'target' ? (p.target ?? t.target) : ''
   if (t.session === 'target') {
     if (!t.workspace || !t.target) fail('请指定工作目录和同目录目标会话')
-    await thread(t.target, false, t.workspace)
+    if (p.target) await thread(t.target, false, t.workspace)
   }
   t.structured = p.structured ?? t.structured
+  t.autoLearn = p.autoLearn ?? t.autoLearn ?? false
   t.notify = p.notify ?? (!t.structured && t.notify === 'issue' ? 'all' : t.notify)
   if (!t.structured && t.notify === 'issue') fail('仅异常或提醒需开启结构化结果')
 
   if (p.name) t.name = p.name.trim()
-  const plan = schedule(p)
+  const plan = schedule(p, t.plan)
   if (plan) t.plan = plan
   if (p.refs) {
     const refs = [...new Set(p.refs)]
@@ -166,15 +178,50 @@ async function configureTask(t: Task, p: Params) {
     if ((p.history && p.history !== 'projects') || !!p.paths === !!p.groupId)
       fail('请指定 paths 或 groupId 授权会话，history 为 projects')
     t.history = 'projects'
-    t.paths = [...new Set((p.groupId ? group(p.groupId).paths : p.paths).map(project))]
+    const previous = new Map((t.paths ?? []).map((path) => [normalize(path), path]))
+    t.paths = [
+      ...new Set(
+        (p.groupId ? group(p.groupId).paths : p.paths).map(
+          (path) => previous.get(normalize(path)) ?? project(path),
+        ),
+      ),
+    ]
     if (!t.paths.length) fail('不能授权空的项目分组或列表')
   }
 }
+type Document = { text: string; hash: string }
+const readTask = (t: Task) => call<Document>('Board.TaskDocument', t.id)
 async function taskText(t: Task) {
-  const doc = await call<{ text: string; hash: string }>('Board.TaskDocument', t.id)
-  if (doc.hash !== t.hash) fail('任务说明已修改，请先到任务编辑器核对')
+  const doc = await readTask(t)
+  if (doc.hash !== t.hash)
+    fail('TASK.md 已变化，请先用 tasks.get 获取 documentHash，再用 tasks.update 同步后执行')
   return doc.text
 }
+register('tasks', 'get_root', '查看默认任务根目录', [], [], direct, async () => ({
+  taskRoot: await call<string>('Board.TaskRoot'),
+}))
+register('tasks', 'set_root', '更改新任务的默认根目录', ['taskRoot'], [], review, async (p, c) => {
+  const previous = await call<string>('Board.TaskRoot')
+  await c.confirm({ 原目录: previous, 新目录: p.taskRoot, 影响: '已有任务不移动' })
+  if (previous !== (await call<string>('Board.TaskRoot'))) fail('任务根目录已变化，请重新查询')
+  await c.check()
+  await writeStore('SetTaskRoot', p.taskRoot)
+  return { taskRoot: await call<string>('Board.TaskRoot') }
+})
+register(
+  'tasks',
+  'inspect_workspace',
+  '读取已有目录中的 TASK.md，迁移时用返回的版本核对目标文件',
+  ['workspace'],
+  ['offset', 'length'],
+  review,
+  async (p, c) => {
+    const doc = await call<Document>('Board.TaskFolderDocument', p.workspace)
+    const data = textPage(safeText(doc.text), p)
+    await c.confirm({ 目录: p.workspace, 发送给当前会话: data.text })
+    return { ...data, documentHash: doc.hash, workspace: p.workspace }
+  },
+)
 register('tasks', 'list', '查询任务及执行计划', [], [...perPage, 'status'], direct, (p) =>
   page(
     taskList.value.map(taskMeta).filter((t) => match(t.name, p) && (!p.status || t.status === p.status)),
@@ -303,6 +350,8 @@ register('tasks', 'result', '读取执行结果、诊断和产出清单', ['id',
     error: safeText(r.error || ''),
     status: r.status,
     output: r.output,
+    learned: r.learned,
+    learningError: r.learningError,
     files: r.files,
     level: r.level,
     result: r.result,
@@ -343,7 +392,7 @@ register(
   'preview',
   '分段读取已登记的文本产出或本次输入快照',
   ['id', 'runId'],
-  ['file', 'offset'],
+  ['file', 'offset', 'length'],
   review,
   async (p, c) => {
     const { t, r } = taskRun(p)
@@ -351,11 +400,14 @@ register(
     const raw = await call<string>('Board.TaskPreview', r.id, p.file || '')
     const data = p.file ? raw : inputPreview(raw)
     checkText(data)
-    const start = p.offset || 0
-    if (start > data.length) fail('偏移超出文件范围')
-    const text = data.slice(start, start + 16000)
-    await c.confirm({ 任务: t.name, 执行记录: r.id, 文件: p.file || '输入快照', 发送给当前会话: text })
-    return { text, nextOffset: start + text.length < data.length ? start + text.length : undefined }
+    const dataPage = textPage(data, p, 16000)
+    await c.confirm({
+      任务: t.name,
+      执行记录: r.id,
+      文件: p.file || '输入快照',
+      发送给当前会话: dataPage.text,
+    })
+    return dataPage
   },
 )
 for (const update of [false, true]) {
@@ -364,13 +416,14 @@ for (const update of [false, true]) {
     update ? 'update_memory' : 'get_memory',
     update ? '替换或清空任务记忆' : '查看任务记忆和版本',
     update ? [...existing, 'hash', 'memory'] : existing,
-    [],
+    update ? [] : ['offset', 'length'],
     review,
     async (p, c) => {
       const t = find(taskList.value, p)
       const doc = await call<{ text: string; hash: string }>('Board.TaskMemory', t.id)
       if (update && p.hash !== doc.hash) fail('任务记忆已变化，请重新读取')
-      checkText(update ? p.memory : doc.text)
+      if (update) checkText(p.memory)
+      const part = textPage(safeText(doc.text), p)
       await c.confirm({
         任务: t.name,
         ...(update
@@ -381,44 +434,55 @@ for (const update of [false, true]) {
               原记忆: safeText(doc.text),
               新记忆: p.memory || '清空',
             }
-          : { 发送给当前会话: doc.text || '（空）' }),
+          : { 发送给当前会话: part.text || '（空）' }),
       })
       find(taskList.value, p)
-      if (!update) return doc
+      if (!update) return { ...part, hash: doc.hash }
       await writeStore('SaveTaskMemory', t.id, t.revision, doc.hash, p.memory)
       return { id: t.id, updated: true }
     },
   )
 }
-register('tasks', 'get', '读取任务说明和授权范围', existing, [], review, async (p, c) => {
-  const t = find(taskList.value, p)
-  const text = await taskText(t)
-  checkText(text)
-  const resolved = resolveParameters({ ...t, text })
-  const params = parameterInfo(resolved.fields)
-  await c.confirm({
-    ...taskScope(t, resolved.entries),
-    发送给当前会话: text,
-    ...(params.length && { 参数定义: parameterSummary(resolved) }),
-  })
-  find(taskList.value, p)
-  checkDependencies(resolved.entries)
-  return {
-    ...taskMeta(t),
-    workspace: t.workspace,
-    session: t.session,
-    target: t.target,
-    ...savedOptions(t),
-    appAccess: t.appAccess || 'none',
-    notify: t.notify,
-    structured: t.structured,
-    text,
-    params,
-    history: !t.history ? 'none' : t.paths.length ? 'projects' : 'all',
-    paths: t.paths,
-    refs: t.refs,
-  }
-})
+register(
+  'tasks',
+  'get',
+  '读取任务说明和授权范围',
+  existing,
+  ['includeDefaults', 'offset', 'length'],
+  review,
+  async (p, c) => {
+    const t = find(taskList.value, p)
+    const doc = await readTask(t)
+    const text = doc.text
+    const part = textPage(safeText(text), p)
+    const resolved = resolveParameters({ ...t, text })
+    const params = parameterInfo(resolved.fields, p.includeDefaults)
+    await c.confirm({
+      ...taskScope(t, resolved.entries),
+      发送给当前会话: part.text,
+      ...(params.length && { 参数定义: p.includeDefaults ? params : parameterSummary(resolved) }),
+    })
+    find(taskList.value, p)
+    checkDependencies(resolved.entries)
+    return {
+      ...taskMeta(t),
+      workspace: t.workspace,
+      session: t.session,
+      target: t.target,
+      ...savedOptions(t),
+      appAccess: t.appAccess || 'none',
+      notify: t.notify,
+      structured: t.structured,
+      ...part,
+      documentHash: doc.hash,
+      external: doc.hash !== t.hash,
+      params,
+      history: !t.history ? 'none' : t.paths.length ? 'projects' : 'all',
+      paths: t.paths,
+      refs: t.refs,
+    }
+  },
+)
 
 for (const action of ['create', 'update', 'duplicate'] as const) {
   const update = action === 'update',
@@ -428,12 +492,47 @@ for (const action of ['create', 'update', 'duplicate'] as const) {
     action,
     copy ? '复制为独立手动任务，不继承内置授权和会话目标' : update ? '修改任务' : '创建任务',
     update || copy ? existing : ['name', 'text'],
-    copy ? ['name'] : update ? [...taskFields, 'name', 'text'] : taskFields,
+    copy
+      ? ['name', 'autoLearn']
+      : update
+        ? [...taskFields, 'name', 'text', 'documentHash']
+        : [...taskFields, 'documentHash'],
     review,
     async (p, c) => {
-      if (update && Object.keys(p).length === 2) fail('请指定要更新的内容')
+      if (update && Object.keys(p).length <= 2) fail('请指定要更新的内容')
       const previous = update || copy ? find(taskList.value, p) : undefined
-      const original = previous ? await taskText(previous) : ''
+      const moving = !!(
+        update &&
+        previous &&
+        p.workspace &&
+        normalize(p.workspace) !== normalize(previous.workspace)
+      )
+      const destination =
+        moving || (!previous && p.workspace && p.documentHash !== undefined)
+          ? await call<Document>('Board.TaskFolderDocument', p.workspace)
+          : undefined
+      const doc = destination?.hash
+        ? destination
+        : previous && !(moving && p.text)
+          ? await readTask(previous)
+          : undefined
+      const original = doc?.text ?? ''
+      const external = !!(previous && doc && doc.hash !== previous.hash)
+      if (!previous && p.documentHash !== undefined && (!destination || p.documentHash !== destination.hash))
+        fail('目标文件已变化，请用 tasks.inspect_workspace 重新读取')
+      if (
+        update &&
+        ((p.documentHash !== undefined && p.documentHash !== (moving ? destination?.hash : doc?.hash)) ||
+          ((moving ? destination?.hash : external) &&
+            p.text !== undefined &&
+            p.text !== original &&
+            p.documentHash === undefined))
+      )
+        fail(
+          moving
+            ? '目标文件已有内容，请用 tasks.inspect_workspace 读取并传入 documentHash'
+            : 'TASK.md 已变化，请用 tasks.get 重新读取并传入 documentHash',
+        )
       const t = previous ? { ...previous } : newTask()
       if (copy)
         Object.assign(t, {
@@ -448,11 +547,16 @@ for (const action of ['create', 'update', 'duplicate'] as const) {
           plan: newPlan(),
           next: 0,
           appAccess: undefined,
+          autoLearn: false,
         })
       await configureTask(t, p)
-      const text = p.text || original
-      checkText(t.name, text)
-      const { params, resolved } = prepareTemplate({ ...t, text }, p.params, !!t.plan.kind)
+      if (update && !moving && doc) t.hash = doc.hash
+      if (destination?.hash) t.hash = destination.hash
+      const draft = { ...t, text: p.text ?? original }
+      editTemplate(draft, original, p.params)
+      const text = draft.text
+      checkText(p.name ?? '', p.text ?? '')
+      const { params, resolved } = prepareTemplate(draft, p.params, !!t.plan.kind)
       t.params = params
       const zone = timeZone.value
       await c.confirm({
@@ -460,19 +564,25 @@ for (const action of ['create', 'update', 'duplicate'] as const) {
           原任务: previous.name !== t.name ? previous.name : undefined,
           '任务 ID': previous.id,
         }),
-        ...taskScope(t, resolved.entries, text),
+        ...(external && { 文件变化: '已加载磁盘中的最新 TASK.md' }),
+        ...taskScope(t, resolved.entries, safeText(text)),
         模板参数: resolved.fields.length ? parameterSummary(resolved, true) : undefined,
       })
       if (previous) find(taskList.value, p)
       if (zone !== timeZone.value) fail('时区已变化，请重新确认计划')
       checkDependencies(resolved.entries)
-      if (t.session === 'target') {
+      if (t.session === 'target' && p.target) {
         await thread(t.target, false, t.workspace)
         await c.check()
       }
       await writeStore('SaveTask', t, text, t.hash)
       const saved = taskList.value.find((x) => x.id === t.id) ?? fail('保存后未找到任务')
-      return { ...taskMeta(saved), workspace: saved.workspace, ...savedOptions(saved) }
+      return {
+        ...taskMeta(saved),
+        workspace: saved.workspace,
+        documentHash: saved.hash,
+        ...savedOptions(saved),
+      }
     },
   )
 }

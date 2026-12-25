@@ -52,6 +52,7 @@ type taskDefinition struct {
 	AppAccess  string      `json:"appAccess,omitempty"`
 	History    string      `json:"history"`
 	Paths      []string    `json:"paths"`
+	AutoLearn  bool        `json:"autoLearn"`
 	Structured bool        `json:"structured"`
 	Notify     string      `json:"notify"`
 }
@@ -131,6 +132,9 @@ func taskInputs(q queryOne, t taskDefinition) ([]resource, string, error) {
 		}
 	}
 	h := sha256.New()
+	if t.AutoLearn {
+		json.NewEncoder(h).Encode("autoLearn")
+	}
 	if len(t.Params) > 0 {
 		json.NewEncoder(h).Encode(t.Params)
 	}
@@ -222,6 +226,20 @@ func readTaskDocument(dir string) (taskDocument, error) {
 	}
 	return taskDocument{data, digest([]byte(data))}, nil
 }
+
+// TaskFolderDocument reads only TASK.md, also when relocating a task.
+func (b *Board) TaskFolderDocument(path string) (taskDocument, error) {
+	dir, err := projectDirectory(path)
+	if err != nil {
+		return taskDocument{}, err
+	}
+	doc, err := readTaskDocument(dir)
+	if os.IsNotExist(err) {
+		return taskDocument{}, nil
+	}
+	return doc, err
+}
+
 func (b *Board) TaskDocument(id string) (taskDocument, error) {
 	s, e := b.library()
 	if e != nil {
@@ -422,11 +440,14 @@ func (b *Board) SaveTask(t taskDefinition, body, expected string) error {
 			return err
 		}
 	}
-	temp := ".task-" + uuid.NewString()
-	if err = root.WriteFile(temp, []byte(body), 0600); err != nil {
-		return err
+	var temp string
+	if old.Hash != t.Hash {
+		temp = ".task-" + uuid.NewString()
+		if err = root.WriteFile(temp, []byte(body), 0600); err != nil {
+			return err
+		}
+		defer root.Remove(temp)
 	}
-	defer root.Remove(temp)
 	return s.write(func(tx *sql.Tx) error {
 		current, err := workspaceLocation(tx)
 		if err != nil {
@@ -460,7 +481,10 @@ func (b *Board) SaveTask(t taskDefinition, body, expected string) error {
 		if err != nil && !os.IsNotExist(err) || check.Hash != expected {
 			return errConflict
 		}
-		return root.Rename(temp, "TASK.md")
+		if temp != "" {
+			return root.Rename(temp, "TASK.md")
+		}
+		return nil
 	})
 }
 func (b *Board) ManageTask(id, revision, action string) error {

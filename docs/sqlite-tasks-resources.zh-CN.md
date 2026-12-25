@@ -2,7 +2,7 @@
 
 **状态**　四个阶段的首版已实现。下文保留设计目标、改造前的数据归属和验收场景。实际操作及限制见[使用指南](guide.zh-CN.md#首次升级与备份)。
 
-首版使用 SQLite 保存定义、引用和执行记录，Go 负责事务、调度、文件校验和共享执行名额，窗口通过 Web Locks 协调实际会话。分组与资源共用一棵树，标签、自定义字段和结果字段保存在记录中。指标趋势和批量导入导出仍属后续规划。`MEMORY.md` 由用户按需维护，数据库恢复采用离线复制。
+首版使用 SQLite 保存定义、引用和执行记录，Go 负责事务、调度、文件校验和共享执行名额，窗口通过 Web Locks 协调实际会话。分组与资源共用一棵树，标签、自定义字段和结果字段保存在记录中。指标趋势和批量导入导出仍属后续规划。`MEMORY.md` 可手动维护或按任务开启自动更新，数据库恢复采用离线复制。
 
 **通用设计**　任务的核心是说明、工作目录和执行设置。附加输入、定时计划和结构化结果均默认关闭。资源的核心是可以反复引用的内容，按需增加标签、自定义字段和引用关系。示例中的字段、数据范围和输出要求由用户配置。业务场景只用于演示和验收，不进入预设列表、默认提示词或必填项。
 
@@ -39,14 +39,18 @@
 
 | 模块 | 操作 | 调用要点 |
 | --- | --- | --- |
-| `tasks` | `list`、`get`、`create`、`update`、`duplicate`、`delete`、`preview_schedule`、`pause`、`resume`、`cancel` | `cancel` 只移除计划。指定已有项目目录时校验 TASK.md，防止覆盖。复制后使用独立目录，清除计划、目标会话和内置授权 |
+| `tasks` | `list`、`get`、`create`、`update`、`duplicate`、`delete`、`preview_schedule`、`pause`、`resume`、`cancel`、`get_root`、`set_root`、`inspect_workspace` | `cancel` 只移除计划。修改计划时间保留原暂停状态。`get` 返回磁盘上的 TASK.md、`external` 与 `documentHash`。替换有外部改动的正文时提交该版本，指定新目录可先用 `inspect_workspace` 获取目标版本。复制后使用独立目录，清除计划、目标会话和内置授权 |
 | `tasks` | `run`、`retry`、`stop`、`runs`、`diagnose`、`result`、`compare`、`preview`、`get_memory`、`update_memory` | `retry` 沿用原记录的参数和计划时间。取消排队时在同一事务核对版本与状态。预览只接受本次产出清单中的文件，省略文件时返回过滤后的输入快照。写记忆须携带上次读取的 `hash` |
-| `todos` | `list`、`get`、`create`、`update`、`complete`、`reopen`、`delete`、`run`、`run_many`、`queue`、`prioritize`、`unqueue`、`pause_queue`、`resume_queue`、`set_concurrency` | 批量执行按 `items` 中的 ID 和版本逐项排队，入队前复核当轮授权。编辑省略 `refs` 会保留原引用 |
+| `todos` | `list`、`get`、`create`、`update`、`complete`、`reopen`、`delete`、`run`、`run_many`、`queue`、`prioritize`、`unqueue`、`pause_queue`、`resume_queue`、`set_concurrency` | 批量执行按 `items` 中的 ID 和版本逐项排队，入队前复核当轮授权。正文与附件至少有一项。`filePaths`、`threadIds`、`refs` 分别替换本地文件、会话和资源引用，省略则保留。`removeFiles` 按名称移除附件，`run` 可用 `path` 指定项目 |
 | `resources` | `list`、`get`、`create`、`update`、`duplicate`、`delete`、`create_group`、`update_group`、`organize`、`used_by`、`capabilities` | 自定义字段和引用按数组整体替换。可整理技能与 MCP，能力查询省略启动配置和凭据 |
+| `resources` | `get_skill`、`create_skill`、`update_skill`、`duplicate_skill`、`search_skills`、`preview_skill`、`import_skill`、`publish_skill` | `addFiles` 以相对路径写入 UTF-8 文本，`addFilePaths` 添加本地脚本或二进制素材，`removeFiles` 移除附属文件，`mcpTools` 按服务 ID 设置工具范围。复制内置说明得到普通技能。导入支持目录、ZIP 和远程仓库 |
+| `resources` | `get_mcp`、`create_mcp`、`update_mcp`、`duplicate_mcp`、`probe_mcp`、`preview_mcp`、`import_mcp` | 预览和导入默认使用全局配置，也可提供 JSON。保护配置沿用界面的存储和展示方式。先探测服务，再用 `allowed` 指定工具 |
 | `projects` | `list`、`add`、`remove`、`move`、`create_group`、`update_group`、`delete_group`、`reorder_group`、`status`、`branches`、`ports`、`stop_port` | `add` 可提供绝对路径 `path`，省略时打开目录选择器。`paths` 替换整组成员。仅移除项目列表条目，保留磁盘文件。停止服务须匹配进程标识和端口 |
-| `commands` | `list`、`get`、`create`、`update`、`delete`、`duplicate`、`reorder`、`scripts`、`import_scripts`、`run`、`stop`、`restart` | 导入只保存指令。重启须指定实例，启动前再次校验指令版本 |
-| `conversations` | `list`、`mark`、`rename`、`archive`、`unarchive` | 按标题和标记筛选，列表不返回正文或预览。不能归档发起操作的会话 |
-| `settings` | `models`、`get`、`update`、`set_theme`、`set_time_zone` | 只接受已列出的字段。查询不返回代理配置，可设置默认访问权限，操作二次确认由用户在技能界面切换 |
+| `projects` | `diff`、`conflict`、`resolve`、`commit_message`、`git_switch`、`git_check_remote`、`git_stage`、`git_unstage`、`git_commit`、`git_sync`、`git_merge`、`git_ignore`、`git_discard` | 切换分支使用 `branches` 的版本与目标 `ref`，其他操作使用 `status` 的 `revision` 和仓库相对路径。解决冲突须带上 `conflict` 返回的 `stamp`。暂存或取消暂存时省略文件会操作全部文件 |
+| `projects` | `svn_commit`、`svn_update`、`svn_discard`、`svn_ignore`、`svn_add_directory` | 使用 SVN 工作副本的 `revision`。差异、冲突处理和生成提交说明与 Git 共用操作 |
+| `commands` | `list`、`get`、`create`、`update`、`delete`、`duplicate`、`reorder`、`scripts`、`get_script`、`output`、`import_scripts`、`run`、`stop`、`restart` | 导入只保存指令。`output` 读取当前窗口缓存，默认最近一次，可按 `runId` 选择。重启须指定实例，启动前再次校验指令版本 |
+| `conversations` | `list`、`search`、`mark`、`rename`、`archive`、`unarchive` | `list` 按标题和标记筛选，`search` 匹配标题、提问和回复并返回片段。支持侧栏以外的工作目录。按 `nextCursor` 翻页 |
+| `settings` | `models`、`get`、`update`、`set_theme`、`set_time_zone`、`get_proxy`、`set_proxy`、`test_proxy`、`editors`、`set_editors` | `get`、`update` 支持更新检查和会话恢复。代理独立读取、保存和测试。编辑器按提交顺序整体保存。操作二次确认由用户在技能界面切换 |
 
 `tasks.create` 省略 `model`、`effort`、`access` 时沿用面板的默认模型、推理强度和访问权限。模型或推理强度传空字符串表示跟随 Codex。切换模型后，未指定的推理强度跟随新模型。`access` 支持 `read-only`、`workspace` 和 `full`。修改完全访问任务的说明只需传入 `id`、`revision` 和 `text`。`workspace` 可指定已存在目录的绝对路径，无需先加入项目列表。`create`、`update`、`duplicate` 成功时直接返回实际保存的 `model`、`effort`、`access`。空模型跟随 Codex，空推理强度跟随模型。
 
@@ -76,7 +80,7 @@
 }
 ```
 
-外层 `params` 是操作输入，内层 `params` 是控件定义。未定义的占位符继承引用资源的同名参数，否则成为必填文本。更新按名称替换整项，省略保留，传空数组恢复自动推断和继承。定时任务可用 `preset: "lastWeek"` 等动态默认值。`get` 返回控件类型、约束、预设和是否有默认值，省略固定默认值。运行时可在 `tasks.run` 传 `values` 指定本次值，或用 `prompt: true` 让用户在 CodePaw 填写，两者不能同时使用。取消、超时或本轮授权失效后不排队。
+外层 `params` 是操作输入，内层 `params` 是控件定义。未定义的占位符继承引用资源的同名参数，否则成为必填文本。更新按名称合并属性，省略保留。`renameFrom` 同步改名和替换占位符。`value` 或 `preset` 传空字符串清空默认值，数值上下限传 `null` 清除。传空数组恢复自动推断和继承。定时任务可用 `preset: "lastWeek"` 等动态默认值。`get` 返回控件类型、约束、预设和是否有默认值，传 `includeDefaults: true` 可以读取非敏感固定值。任务、记忆、资源、技能和输出等正文可传 `offset`、`length` 分段读取，使用返回的 `nextOffset` 续读。内置应用请求和返回正文各自上限为 16 MiB，实际保存遵循对应编辑器的大小限制。运行时可在 `tasks.run` 传 `values` 指定本次值，或用 `prompt: true` 让用户在 CodePaw 填写，两者不能同时使用。取消、超时或本轮授权失效后不排队。
 
 操作二次确认在「资源库 → Skills → codepaw」详情页控制，默认开启，切换后立即写入工作区。只有明确保存关闭状态时，后续调用才跳过弹窗。已弹出的请求仍需用户处理，超时、拒绝或授权失效后停止。开启时，新增、修改、删除、读取正文、运行任务、启停指令和调整设置每次调用确认一次。关闭后，后续操作直接执行，包括完全访问任务、内置授权、全部会话授权和指定工作目录。操作白名单、会话和任务授权、参数及版本校验保持不变。
 
@@ -177,6 +181,8 @@ D:\CodePaw\Tasks\每周工作总结\
 
 - `TASK.md` 是正文的唯一来源，表单直接编辑它。SQLite 保存工作目录、文件版本、调度配置和引用绑定。外部编辑引起冲突时展示差异，由用户决定如何合并。运行开始时固定本次正文版本与非敏感输入快照。
 - `MEMORY.md` 可记录上次处理范围、已验证的字段含义和报告偏好。允许查看、修改、清空。记忆不能扩展数据访问范围或更改用户任务规则。
+- 「自动积累任务经验」对应任务字段 `autoLearn`，默认关闭。开启后，Codex 在本次产出的 `.codepaw-updates/` 下按原相对路径暂存需要更新的完整文件。只接受 `MEMORY.md`、`references/` 和 `scripts/` 中的普通文件。记忆限 128 KiB 的 UTF-8 文本。单个文件上限 4 MiB，每批最多 500 个文件，变更前后合计不超过 64 MiB。
+- 仅在可写任务完成且产出校验通过时写回。结构化结果明确为 `unknown` 时跳过。暂存目录不计入报告，未提交的文件保留原样。执行记录的 `learned` 列出更新路径，`learningError` 单独记录写回错误，不覆盖本次报告。
 - 同名任务使用不同目录。选择已有目录时预览将使用的文件，避免覆盖原文件。改名默认保留原路径，目录失联时提示重新定位。删除任务默认保留工作目录和历史产出，删除文件须单独确认。
 - 默认每次新建会话，也可延续上次或指定同一工作目录的已有会话。目标忙碌时排队，目标丢失时要求重新选择。任务在后台运行，按需打开会话，待审批或提问时可从任务详情进入。
 

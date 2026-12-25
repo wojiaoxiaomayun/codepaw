@@ -101,6 +101,27 @@ func (b *Board) editSkillFiles(stage string, edits *skillEdits) error {
 		}
 	}
 	remaining := int64(skillLimit)
+	for name, text := range edits.Inline {
+		if !fs.ValidPath(name) || !filepath.IsLocal(name) || strings.ContainsAny(name, `\:`) || strings.EqualFold(name, "SKILL.md") || name == "." {
+			return errors.New("无效的附属文件名")
+		}
+		for _, part := range strings.Split(name, "/") {
+			if strings.EqualFold(part, ".git") || strings.HasSuffix(part, ".") || strings.HasSuffix(part, " ") {
+				return errors.New("无效的附属文件名")
+			}
+		}
+		remaining -= int64(len(text))
+		if remaining < 0 {
+			return errors.New("技能包不能超过 128 MB")
+		}
+		path := filepath.FromSlash(name)
+		if err = root.MkdirAll(filepath.Dir(path), 0700); err != nil {
+			return err
+		}
+		if err = root.WriteFile(path, []byte(text), 0600); err != nil {
+			return err
+		}
+	}
 	for name, token := range edits.Add {
 		group, file, found := strings.Cut(name, "/")
 		if !found || (group != "scripts" && group != "references" && group != "assets" && group != "agents") || !filepath.IsLocal(file) || filepath.Base(file) != file || file == "." || file == ".." || strings.ContainsAny(file, `\/:`) {
@@ -264,6 +285,29 @@ func (b *Board) PublishSkill(ctx context.Context, id, revision, mode string) (st
 	if err != nil || parent == "" {
 		return "", err
 	}
+	return b.publishTo(id, revision, mode, parent)
+}
+
+func (b *Board) AppPublishSkill(id, grant string) (string, error) {
+	params, err := b.appInputs(id, grant, "resources", "publish_skill")
+	if err != nil {
+		return "", err
+	}
+	path, _ := params["path"].(string)
+	parent, err := projectDirectory(path)
+	if err != nil {
+		return "", err
+	}
+	mode, _ := params["mode"].(string)
+	skill, _ := params["id"].(string)
+	revision, _ := params["revision"].(string)
+	if mode != "project" && mode != "export" {
+		return "", errors.New("请选择安装或导出位置")
+	}
+	return b.publishTo(skill, revision, mode, parent)
+}
+
+func (b *Board) publishTo(id, revision, mode, parent string) (string, error) {
 	if mode != "export" {
 		dirs := []string{"skills"}
 		if mode == "project" {

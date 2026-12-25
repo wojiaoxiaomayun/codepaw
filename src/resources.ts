@@ -23,7 +23,7 @@ export type Resource = {
   mcp?: McpSpec
   mcpTools?: Record<string, string[]>
   skill?: { description: string; dir: string; hash: string; files: string[] }
-  skillEdits?: { import?: string; remove?: string[]; add?: Record<string, string> }
+  skillEdits?: { inline?: Record<string, string>; import?: string; remove?: string[]; add?: Record<string, string> }
 }
 
 export const resources = computed(() => [

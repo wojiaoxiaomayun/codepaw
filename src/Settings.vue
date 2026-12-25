@@ -9,6 +9,7 @@ import {
   CodeXml,
   Cpu,
   Download,
+  FileSymlink,
   FolderOpen,
   GitBranch,
   Globe,
@@ -46,6 +47,8 @@ import UpdateSection from './UpdateSection.vue'
 import ChoiceMenu from './ChoiceMenu.vue'
 import ProxySettings from './ProxySettings.vue'
 import EditorSettings from './EditorSettings.vue'
+import FileRuleSettings from './FileRuleSettings.vue'
+import { defaultFileRules, rulesVersion, saveFileRules, type FileRule } from './fileRules'
 import TimeZoneSettings from './TimeZoneSettings.vue'
 import { setTimeZone, systemZone, timeZone } from './timeZone'
 import { savedEditors, saveEditors, type ProjectEditor } from './editors'
@@ -77,6 +80,11 @@ const intervalValid = computed(
   () => /^\d+$/.test(intervalText.value) && validGitFetchMinutes(Number(intervalText.value)),
 )
 const editorDraft = ref<ProjectEditor[]>()
+const rulesDraft = ref<FileRule[]>()
+let initialRules = rulesVersion.value
+watch(rulesVersion, (value) => {
+  if (!rulesDraft.value) initialRules = value
+})
 const initialZone = ref(timeZone.value)
 const initialSettings = profileValue(profileKeys.settings)
 const zoneDraft = ref(initialZone.value)
@@ -90,6 +98,7 @@ const dirty = computed(
     zoneChanged.value ||
     intervalText.value !== String(savedSettings.gitFetchMinutes) ||
     editorDraft.value !== undefined ||
+    rulesDraft.value !== undefined ||
     (Object.keys(savedSettings) as (keyof Preferences)[]).some((k) => draft.value[k] !== savedSettings[k]),
 )
 const tabs = [
@@ -98,6 +107,7 @@ const tabs = [
   { id: 'appearance', label: '外观', icon: Palette },
   { id: 'time', label: '时间与时区', icon: Clock3 },
   { id: 'editors', label: '外部编辑器', icon: CodeXml },
+  { id: 'files', label: '文件打开规则', icon: FileSymlink },
   { id: 'git', label: 'Git 同步', icon: GitBranch },
   { id: 'proxy', label: '网络代理', icon: Globe },
   { id: 'window', label: '窗口与通知', icon: Bell },
@@ -208,6 +218,7 @@ function resetAll() {
   intervalText.value = String(defaults.gitFetchMinutes)
   zoneDraft.value = systemZone
   editorDraft.value = savedEditors.value.length ? [] : undefined
+  rulesDraft.value = initialRules ? defaultFileRules : undefined
   error.value = ''
 }
 
@@ -222,7 +233,18 @@ async function save() {
   saving.value = true
   try {
     const previous = [savedSettings.proxyMode, savedSettings.proxyAddress]
-    if (editorDraft.value || zoneChanged.value) proxyAddress(draft.value.proxyMode, draft.value.proxyAddress)
+    if (editorDraft.value || zoneChanged.value || rulesDraft.value)
+      proxyAddress(draft.value.proxyMode, draft.value.proxyAddress)
+    if (rulesDraft.value) {
+      try {
+        await saveFileRules(rulesDraft.value, initialRules)
+        initialRules = rulesVersion.value
+        rulesDraft.value = undefined
+      } catch (e) {
+        active.value = 'files'
+        throw e
+      }
+    }
     if (editorDraft.value) {
       try {
         await saveEditors(editorDraft.value)
@@ -527,6 +549,23 @@ async function save() {
       </div>
 
       <div
+        v-show="active === 'files'"
+        id="settings-files"
+        class="panel scroll"
+        role="tabpanel"
+        aria-labelledby="tab-files"
+      >
+        <h4 class="hint-title">
+          文件打开规则
+          <InfoHint
+            label="文件打开规则"
+            text="对所有项目的文件变更、回复中的本地文件和任务产出生效。打开方式与是否保留查看变更可分别设置。右键文件可临时选择应用或单独设置该扩展名。"
+          />
+        </h4>
+        <FileRuleSettings v-model="rulesDraft" @update:model-value="error = ''" />
+      </div>
+
+      <div
         v-show="active === 'git'"
         id="settings-git"
         class="panel scroll"
@@ -786,7 +825,7 @@ h3 {
   color: var(--normal);
   font-size: 13px;
   width: 100%;
-  padding: 10px 12px;
+  padding: 8px 12px;
   margin-bottom: 4px;
 }
 [role='tab'] svg,
@@ -809,6 +848,17 @@ button[role='tab'][aria-selected='true'] {
 }
 .panel {
   padding: 22px 26px;
+}
+#settings-files {
+  display: flex;
+  flex-direction: column;
+  padding-bottom: 10px;
+  min-width: 0;
+}
+#settings-files h4 {
+  flex: none;
+  margin-right: 36px;
+  margin-bottom: 8px;
 }
 h4 {
   margin: 0 24px 12px 0;

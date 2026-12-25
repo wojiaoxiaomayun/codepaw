@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -31,6 +32,7 @@ type skillInfo struct {
 	hasGit      bool
 }
 type skillEdits struct {
+	Inline map[string]string `json:"inline,omitempty"`
 	Import string            `json:"import"`
 	Remove []string          `json:"remove"`
 	Add    map[string]string `json:"add"`
@@ -356,6 +358,67 @@ func (b *Board) readSkillFolder(dir string) (*resource, error) {
 	}
 	return &resource{Kind: "Skill", Name: doc.name, Text: doc.text, Skill: &info, Edits: &skillEdits{Import: b.rememberSkillPick(dir)}}, nil
 }
+func (b *Board) SkillFileText(id, hash, file string) (string, error) {
+	s, err := b.library()
+	if err != nil {
+		return "", err
+	}
+	r, err := s.getSkill(id)
+	if err != nil {
+		return "", err
+	}
+	info, _, err := inspectSkill(r.Skill.Dir, "")
+	if err != nil {
+		return "", err
+	}
+	if info.Hash != hash {
+		return "", errSkillChanged
+	}
+	if !slices.Contains(info.Files, file) {
+		return "", errors.New("附属文件不存在")
+	}
+	root, err := os.OpenRoot(r.Skill.Dir)
+	if err != nil {
+		return "", err
+	}
+	defer root.Close()
+	return limitedText(root, filepath.FromSlash(file), skillLimit)
+}
+
+func (b *Board) AppReadSkillFolder(id, grant string) (*resource, error) {
+	params, err := b.appInputs(id, grant, "resources", "import_skill", "preview_skill")
+	if err != nil {
+		return nil, err
+	}
+	path, _ := params["path"].(string)
+	dir, err := projectDirectory(path)
+	if err != nil {
+		return nil, err
+	}
+	return b.readSkillFolder(dir)
+}
+
+// Native attachments use the same picked-file tokens and storage checks as the editor.
+func (b *Board) AppSkillFiles(id, grant string) (map[string]string, error) {
+	params, err := b.appInputs(id, grant, "resources", "create_skill", "update_skill", "duplicate_skill")
+	if err != nil {
+		return nil, err
+	}
+	sources, ok := params["addFilePaths"].(object)
+	if !ok {
+		return nil, errors.New("请指定附属文件路径")
+	}
+	files := make(map[string]string, len(sources))
+	for name, raw := range sources {
+		path, _ := raw.(string)
+		if !filepath.IsAbs(path) || filepath.Base(path) != filepath.Base(name) {
+			return nil, errors.New("请提供对应附属文件的绝对路径")
+		}
+		files[name] = b.rememberSkillPick(path)
+	}
+	return files, nil
+}
+
 func (b *Board) PickSkillFiles(ctx context.Context) (map[string]string, error) {
 	paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Parent: mygo.CallerWindow(ctx), Title: "添加技能附属文件", Multiple: true})
 	if err != nil {

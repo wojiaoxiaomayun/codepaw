@@ -78,7 +78,7 @@ import DraftInput from './DraftInput.vue'
 import AppApproval from './AppApproval.vue'
 import CodexCloseDialog from './CodexCloseDialog.vue'
 import ParameterDialog from './ParameterDialog.vue'
-import FilePreview from './FilePreview.vue'
+import FileActions from './FileActions.vue'
 import { emptyDraft, hasDraft, preview, reading } from './draft'
 import ComposerOptions from './ComposerOptions.vue'
 import AccessMenu from './AccessMenu.vue'
@@ -606,7 +606,7 @@ onUnmounted(() => window.removeEventListener('keydown', key))
       :initial-tab="settingsPage"
       @close="settings = undefined"
     />
-    <FilePreview :light="light" />
+    <FileActions :light="light" />
     <AppApproval />
     <CodexCloseDialog />
     <ParameterDialog />

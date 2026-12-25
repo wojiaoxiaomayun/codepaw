@@ -50,6 +50,60 @@
     await page.getByRole('button', { name: '新建任务', exact: true }).first().click()
     await dialog.getByLabel('任务名称').fill('授权测试')
     await dialog.getByLabel('任务说明').fill('归纳指定会话')
+    const learn = dialog.getByRole('switch', { name: '自动积累任务经验' })
+    const hint = dialog.getByRole('button', { name: '自动积累任务经验说明' })
+    const tooltip = page.getByRole('tooltip').filter({ hasText: '不改动 TASK.md' })
+    const timer = dialog.getByRole('switch', { name: '定时执行' })
+    check(!(await learn.isChecked()), 'new task opted into automatic updates')
+    check(!(await dialog.innerText()).includes('不改动 TASK.md'), 'permanent learning help')
+    await hint.evaluate((el) => el.scrollIntoView({ block: 'center' }))
+    await dialog.locator('.learning label').hover()
+    await hint.hover()
+    await tooltip.waitFor()
+    await hint.click()
+    check(!(await learn.isChecked()) && (await hint.getAttribute('aria-pressed')) === 'true', 'hint toggled setting')
+    const tip = await tooltip.boundingBox()
+    const anchor = await hint.boundingBox()
+    check(
+      tip.x >= 0 && tip.y >= 0 && tip.x + tip.width <= width && tip.y + tip.height <= height &&
+        (tip.y + tip.height <= anchor.y || tip.y >= anchor.y + anchor.height),
+      'learning tooltip clipped or covers the info icon',
+    )
+    await page.screenshot({ path: 'build/task-learning-hint-' + mode + '.png', animations: 'disabled' })
+    await page.keyboard.press('Escape')
+    await tooltip.waitFor({ state: 'hidden' })
+    await dialog.locator('.learning label').click()
+    check(await learn.isChecked(), 'label did not toggle learning')
+    await learn.uncheck()
+    await timer.focus()
+    await page.keyboard.press('Shift+Tab')
+    await page.keyboard.press('Shift+Tab')
+    await tooltip.waitFor()
+    await page.keyboard.press('Tab')
+    await page.keyboard.press('Space')
+    const layoutLearning = await learn.evaluate((el) => {
+      const row = el.closest('.learning')
+      const next = row.nextElementSibling
+      return {
+        focused: el.matches(':focus-visible') && el.checked,
+        gap: next.getBoundingClientRect().top - row.getBoundingClientRect().bottom,
+        hintGap: row.querySelector('.info-hint').getBoundingClientRect().left - row.querySelector('label').getBoundingClientRect().right,
+        aligned: Math.abs(next.querySelector('input').getBoundingClientRect().x - el.getBoundingClientRect().x) < 1,
+        fits: [row, row.querySelector('label'), row.closest('.editor-body')].every(
+          (n) => n.scrollWidth <= n.clientWidth + 1,
+        ),
+      }
+    })
+    check(
+      layoutLearning.focused && layoutLearning.gap >= 4 && layoutLearning.fits &&
+        layoutLearning.hintGap >= 4 && layoutLearning.aligned,
+      JSON.stringify(layoutLearning),
+    )
+    await timer.hover()
+    await page.screenshot({ path: 'build/task-learning-' + mode + '.png', animations: 'disabled' })
+    await learn.uncheck()
+    check(!(await timer.isChecked()), 'learning switch changed the schedule')
+    await learn.check()
     await dialog.getByRole('button', { name: '添加会话记录' }).click()
     await selected.waitFor()
     check(!(await selected.isChecked()), 'project preselected')
@@ -172,6 +226,7 @@
     await save.click()
     await dialog.waitFor({ state: 'hidden' })
     const task = await page.evaluate(() => window.savedTask)
+    check(task.autoLearn && !task.plan.kind, 'learning setting lost for manual task')
     check(task.paths.join() === 'C:\\work\\codex-board,C:\\work\\maka-agent', 'incorrect saved scope')
     await page.evaluate(() => {
       localStorage.setItem('codepaw.theme', 'light')

@@ -113,7 +113,7 @@ async function open(anchor: HTMLElement, expand: boolean) {
   const existing = expand && file.value?.anchor === anchor
   if (!existing) {
     const cwd = anchor.closest<HTMLElement>('[data-source-root]')?.dataset.sourceRoot
-    const path = anchor.dataset.source
+    const path = anchor.dataset.source || anchor.dataset.openFile
     if (!cwd || !path || !anchor.isConnected) return
     dismiss()
     const input =
@@ -168,6 +168,7 @@ async function viewKey(event: KeyboardEvent) {
   }
   view.value?.keys(event)
 }
+defineExpose({ open, hide })
 function reference(event: Event) {
   return (event.target as Element)?.closest?.<HTMLElement>('[data-source-root] button[data-source]')
 }

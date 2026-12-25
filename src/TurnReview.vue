@@ -2,14 +2,15 @@
 import { computed, onMounted, ref, watch, nextTick } from 'vue'
 import { FileDiff, X } from 'lucide-vue-next'
 import { changeNames } from './git'
-import { isDocument, type EditSummary } from './turnChanges'
+import { reviewSummary, type EditSummary } from './turnChanges'
 import PatchView from './PatchView.vue'
 
 const props = defineProps<{ edits: EditSummary; path?: string }>()
 defineEmits<{ close: [] }>()
 const dialog = ref<HTMLDialogElement>()
 const path = ref(props.path)
-const files = computed(() => props.edits.files.filter((f) => !isDocument(f.path)))
+const review = computed(() => reviewSummary(props.edits))
+const files = computed(() => review.value.files)
 const file = computed(() => files.value.find((f) => f.path === path.value) || files.value[0])
 function reveal() {
   dialog.value
@@ -21,8 +22,8 @@ onMounted(() => {
   reveal()
 })
 watch(
-  () => file.value.path,
-  () => nextTick(reveal),
+  () => file.value?.path,
+  (path) => (path ? nextTick(reveal) : dialog.value?.close()),
 )
 </script>
 
@@ -38,11 +39,11 @@ watch(
       <FileDiff :size="18" class="subtle" />
       <h2>本轮变更</h2>
       <span class="summary">{{ files.length }} 个文件{{ edits.cumulative ? ' · 累计' : '' }}</span>
-      <span class="plus">+{{ edits.additions }}</span>
-      <span class="minus">-{{ edits.deletions }}</span>
+      <span class="plus">+{{ review.additions }}</span>
+      <span class="minus">-{{ review.deletions }}</span>
       <button class="icon ml" title="关闭变更" autofocus @click="dialog?.close()"><X /></button>
     </header>
-    <div class="review-content">
+    <div v-if="file" class="review-content">
       <div class="file-nav item-list scroll" aria-label="已编辑的文件">
         <button
           v-for="f in files"
@@ -51,7 +52,9 @@ watch(
           :title="f.from ? f.from + ' → ' + f.path : f.path"
           @click="path = f.path"
         >
-          <span class="truncate" dir="rtl"><bdi>{{ f.path }}</bdi></span>
+          <span class="truncate" dir="rtl"
+            ><bdi>{{ f.path }}</bdi></span
+          >
           <span class="row">
             {{ changeNames[f.kind] }}
             <span class="plus">+{{ f.additions }}</span>

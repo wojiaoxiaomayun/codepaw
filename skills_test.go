@@ -22,6 +22,44 @@ func getSkillFile(t *testing.T, dir, name string) []byte {
 	return data
 }
 
+func TestSkillInlineFiles(t *testing.T) {
+	b := testBoard(t, t.TempDir())
+	r := sampleSkill()
+	file := "references/docs/intro.txt"
+	r.Edits = &skillEdits{Inline: map[string]string{file: "第一版"}}
+	mustOK(t, b.SaveResource(r))
+	r = latestResource(t, b, r.ID)
+	old := r.Skill.Hash
+	data, err := b.SkillFileText(r.ID, old, file)
+	mustOK(t, err)
+	if data != "第一版" || r.Edits != nil {
+		t.Fatal("inline file not saved")
+	}
+	for _, invalid := range []string{"../outside", "SKILL.md", "skill.MD", "scripts/../outside", ".git/config", "scripts/x:y", "SKILL.md."} {
+		r.Edits = &skillEdits{Inline: map[string]string{invalid: "change"}}
+		if b.SaveResource(r) == nil {
+			t.Fatal("accepted invalid file", invalid)
+		}
+	}
+	r.Edits = &skillEdits{Inline: map[string]string{file: "第二版"}}
+	mustOK(t, b.SaveResource(r))
+	r = latestResource(t, b, r.ID)
+	if _, e := b.SkillFileText(r.ID, old, file); e == nil {
+		t.Fatal("accepted stale hash")
+	}
+	if _, e := b.SkillFileText(r.ID, r.Skill.Hash, "../other"); e == nil {
+		t.Fatal("accepted unlisted file")
+	}
+	if data, e := b.SkillFileText(r.ID, r.Skill.Hash, file); e != nil || data != "第二版" {
+		t.Fatal(e, data)
+	}
+	r.Edits = &skillEdits{Remove: []string{file}}
+	mustOK(t, b.SaveResource(r))
+	if len(latestResource(t, b, r.ID).Skill.Files) != 0 {
+		t.Fatal("file not deleted")
+	}
+}
+
 func TestSkillLifecycle(t *testing.T) {
 	b := testBoard(t, t.TempDir())
 	src := t.TempDir()

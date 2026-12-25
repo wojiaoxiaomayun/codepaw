@@ -1,5 +1,6 @@
 import {
   byId,
+  matches,
   blankResource,
   expandResources,
   folders,
@@ -7,7 +8,7 @@ import {
   resourceUsages,
   type Resource,
 } from './resources'
-import { prepareTemplate, parameterSummary } from './appParameters'
+import { editTemplate, prepareTemplate, parameterSummary } from './appParameters'
 import { resolveParameters } from './parameters'
 import { available } from './mcp'
 import { writeStore } from './store'
@@ -18,6 +19,7 @@ import {
   existing,
   fail,
   find,
+  textPage,
   match,
   page,
   parameterInfo,
@@ -29,7 +31,7 @@ import {
   type Params,
 } from './appRegistry'
 
-function meta(r: Resource) {
+export function meta(r: Resource) {
   return {
     id: r.id,
     revision: r.revision,
@@ -37,6 +39,7 @@ function meta(r: Resource) {
     kind: r.kind,
     parent: r.parent,
     tags: safeText(r.tags),
+    environment: safeText(r.environment ?? ''),
     builtin: r.builtin,
     favorite: r.favorite,
   }
@@ -56,14 +59,14 @@ register(
   (p) =>
     page(
       resources.value
-        .map(meta)
         .filter(
           (r) =>
             (p.parent === undefined || r.parent === p.parent) &&
             (p.favorite === undefined || p.favorite === r.favorite) &&
             (!p.resourceKind || r.kind === p.resourceKind) &&
-            match(r.name + ' ' + r.tags, p),
-        ),
+            (!p.query || matches(r, p.query)),
+        )
+        .map(meta),
       p,
     ),
 )
@@ -103,28 +106,31 @@ register(
   'get',
   '读取普通资源正文、自定义字段、参数和引用',
   existing,
-  [],
+  ['includeDefaults', 'offset', 'length'],
   review,
   async (p, c) => {
     const r = ordinary(p)
-    checkText(r.text)
-    for (const field of r.fields) checkText(field.name, field.value, field.name + ':' + field.value)
+    const part = textPage(safeText(r.text), p)
+    const fields = r.fields.map((f) => ({
+      name: safeText(f.name),
+      value: safeText(f.name + '=' + f.value) === f.name + '=' + f.value ? f.value : '[已隐藏疑似敏感内容]',
+    }))
     const resolved = resolveParameters(r),
-      params = parameterInfo(resolved.fields)
+      params = parameterInfo(resolved.fields, p.includeDefaults)
     await c.confirm({
       资源: r.name,
       '资源 ID': r.id,
-      发送给当前会话: r.text || '（正文为空）',
-      自定义字段: r.fields.length ? r.fields : undefined,
+      发送给当前会话: part.text || '（正文为空）',
+      自定义字段: fields.length ? fields : undefined,
       引用: r.refs.length ? r.refs.map((id) => byId(id)?.name) : undefined,
-      参数定义: params.length ? parameterSummary(resolved) : undefined,
+      参数定义: params.length ? (p.includeDefaults ? params : parameterSummary(resolved)) : undefined,
     })
     ordinary(p)
     checkDependencies(resolved.entries)
-    return { ...meta(r), text: r.text, fields: r.fields, refs: r.refs, params }
+    return { ...meta(r), ...part, fields, refs: r.refs, params }
   },
 )
-function parent(id: string) {
+export function parent(id: string) {
   if (!id) return '根目录'
   return folders.value.find((r) => r.id === id)?.name ?? fail('资源分组不存在')
 }
@@ -161,8 +167,8 @@ for (const action of ['create_group', 'update_group', 'create', 'update', 'dupli
       : copy
         ? ['name', 'parent']
         : create
-          ? ['text', 'parent', 'tags', 'params', 'refs', 'fields', 'favorite']
-          : ['name', 'text', 'parent', 'tags', 'params', 'refs', 'fields', 'favorite'],
+          ? ['text', 'parent', 'tags', 'params', 'refs', 'fields', 'favorite', 'environment']
+          : ['name', 'text', 'parent', 'tags', 'params', 'refs', 'fields', 'favorite', 'environment'],
     review,
     async (p, c) => {
       if (!create && !copy && Object.keys(p).length === 2) fail('请提供要修改的字段')
@@ -176,8 +182,9 @@ for (const action of ['create_group', 'update_group', 'create', 'update', 'dupli
       if (p.text !== undefined) r.text = p.text
       if (p.fields) r.fields = p.fields
       if (p.refs) r.refs = [...new Set(p.refs)]
-      if (!folder && !r.text.trim() && !r.fields.length && !r.refs.length) fail('请提供正文、字段或引用')
-      checkText(r.name, r.text, r.tags)
+      if (p.environment !== undefined) r.environment = p.environment
+      editTemplate(r, before?.text ?? '', p.params)
+      checkText(p.name ?? '', p.text ?? '', p.environment ?? '', p.tags?.join(' ') ?? '')
       checkParent(r)
       const dest = parent(r.parent)
       if (!folder) references(r.refs, r)
@@ -206,16 +213,24 @@ for (const action of ['create_group', 'update_group', 'create', 'update', 'dupli
     },
   )
 }
-register('resources', 'delete', '删除未被引用的普通资源或空分组', existing, [], review, async (p, c) => {
-  const r = find(resources.value, p)
-  if (r.builtin || r.skill || r.mcp) fail('请在资源库管理技能和 MCP')
-  if (resources.value.some((x) => x.parent === r.id)) fail('只能删除空分组')
-  if (resourceUsages(r.id).length) fail('资源仍在使用，请通过 used_by 查询引用')
-  await c.confirm({ 名称: r.name, 类型: r.kind, 分组: parent(r.parent), '资源 ID': r.id })
-  find(resources.value, p)
-  await writeStore('DeleteResource', r.id, r.revision)
-  return { id: r.id, deleted: true }
-})
+register(
+  'resources',
+  'delete',
+  '删除未被引用的资源、技能、MCP 或空分组',
+  existing,
+  [],
+  review,
+  async (p, c) => {
+    const r = find(resources.value, p)
+    if (r.builtin) fail('内置资源可在技能设置中停用')
+    if (resources.value.some((x) => x.parent === r.id)) fail('只能删除空分组')
+    if (resourceUsages(r.id).length) fail('资源仍在使用，请通过 used_by 查询引用')
+    await c.confirm({ 名称: r.name, 类型: r.kind, 分组: parent(r.parent), '资源 ID': r.id })
+    find(resources.value, p)
+    await writeStore('DeleteResource', r.id, r.revision)
+    return { id: r.id, deleted: true }
+  },
+)
 register(
   'resources',
   'organize',

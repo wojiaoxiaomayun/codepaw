@@ -45,6 +45,9 @@ type taskRun struct {
 	Result     json.RawMessage `json:"result,omitempty"`
 	Files      []taskFile      `json:"files"`
 
+	Learned       []string `json:"learned,omitempty"`
+	LearningError string   `json:"learningError,omitempty"`
+
 	ReadOnlyFallback bool                  `json:"readOnlyFallback,omitempty"`
 	Configured       *taskRunConfig        `json:"configured,omitempty"`
 	WindowsSandbox   *windowsSandboxStatus `json:"windowsSandbox,omitempty"`
@@ -309,6 +312,7 @@ func (b *Board) RecordTask(id string, progress runProgress) (r taskRun, err erro
 		r.TurnID = progress.TurnID
 	}
 	r.Status = progress.Status
+	var updates []projectFileChange
 	switch progress.Status {
 	case "running", "waiting":
 	case "done", "failed", "interrupted":
@@ -321,15 +325,21 @@ func (b *Board) RecordTask(id string, progress runProgress) (r taskRun, err erro
 			if e != nil {
 				return r, e
 			}
-			if e = collectOutput(&r, t.Structured); e != nil {
+			if e = collectOutput(&r, t); e != nil {
 				r.Level = "unknown"
 				r.Error = strings.TrimSpace(r.Error + " " + e.Error())
+			} else if canLearn(t, r) {
+				if updates, e = taskUpdates(t, r); e != nil {
+					r.LearningError = e.Error()
+					updates = nil
+				}
 			}
 		}
 	default:
 		err = errors.New("无效的运行状态")
 		return
 	}
+	var finish func(error) error
 	err = s.write(func(tx *sql.Tx) error {
 		if err := replaceRun(tx, r, old); err != nil {
 			return err
@@ -339,8 +349,24 @@ func (b *Board) RecordTask(id string, progress runProgress) (r taskRun, err erro
 				return err
 			}
 		}
+		// Only the worker that won the terminal status transition may publish.
+		if len(updates) > 0 {
+			var e error
+			finish, e = publishTaskUpdates(r, updates)
+			if e != nil {
+				r.LearningError = e.Error()
+			} else {
+				for _, file := range updates {
+					r.Learned = append(r.Learned, file.path)
+				}
+			}
+			return replaceRun(tx, r, r.Status)
+		}
 		return nil
 	})
+	if finish != nil {
+		err = finish(err)
+	}
 	return
 }
 func outputRoot(r taskRun) (*os.Root, error) {
@@ -366,7 +392,7 @@ func limitedText(root *os.Root, file string, max int64) (string, error) {
 	}
 	return string(data), nil
 }
-func collectOutput(r *taskRun, structured bool) error {
+func collectOutput(r *taskRun, t taskDefinition) error {
 	root, err := outputRoot(*r)
 	if err != nil {
 		return err
@@ -376,6 +402,9 @@ func collectOutput(r *taskRun, structured bool) error {
 	err = fs.WalkDir(root.FS(), ".", func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
+		}
+		if t.AutoLearn && strings.EqualFold(path, taskUpdateDir) && d.IsDir() {
+			return fs.SkipDir
 		}
 		if d.IsDir() || !d.Type().IsRegular() {
 			return nil
@@ -395,7 +424,7 @@ func collectOutput(r *taskRun, structured bool) error {
 		return err
 	}
 	// In a free-form task, result.json can be an ordinary user artifact.
-	if r.Status != "done" || !structured {
+	if r.Status != "done" || !t.Structured {
 		return nil
 	}
 	if !names["result.json"] {

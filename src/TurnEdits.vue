@@ -3,8 +3,10 @@ import { computed, ref } from 'vue'
 import { ChevronDown, FileDiff, Undo2 } from 'lucide-vue-next'
 import { call } from 'mygo-runtime'
 import { message, toast, type Item } from './board'
-import { isDocument, type EditSummary, type EditedFile } from './turnChanges'
+import { reviewSummary, type EditSummary, type EditedFile } from './turnChanges'
+import { ruleFor, showDiff } from './fileRules'
 import DocumentFile from './DocumentFile.vue'
+import OpenDocumentButton from './OpenDocumentButton.vue'
 
 const props = defineProps<{ edits: EditSummary; cwd: string; expanded: boolean; undo?: Item['undo'] }>()
 defineEmits<{ toggle: []; review: [path: string] }>()
@@ -13,7 +15,8 @@ const confirm = ref<HTMLDialogElement>()
 const chosen = ref<EditedFile[]>([])
 const error = ref('')
 const remaining = computed(() => props.edits.files.filter((f) => !props.undo?.done.includes(f.path)))
-const firstDiff = computed(() => props.edits.files.find((f) => !isDocument(f.path)))
+const review = computed(() => reviewSummary(props.edits))
+const firstDiff = computed(() => review.value.files[0])
 function paths(file: EditedFile) {
   return file.from ? [file.from, file.path] : [file.path]
 }
@@ -43,14 +46,14 @@ async function restore() {
 </script>
 
 <template>
-  <section class="turn-edits" aria-label="本轮文件变更">
+  <section class="turn-edits" aria-label="本轮文件变更" :data-source-root="cwd">
     <div class="edit-heading row">
       <div class="symbol"><FileDiff :size="19" /></div>
       <div>
         <strong>已编辑 {{ edits.files.length }} 个文件</strong>
         <div v-if="firstDiff" class="totals row">
-          <span class="plus">+{{ edits.additions }}</span>
-          <span class="minus">-{{ edits.deletions }}</span>
+          <span class="plus">+{{ review.additions }}</span>
+          <span class="minus">-{{ review.deletions }}</span>
           <span v-if="edits.cumulative" title="同一文件的多次编辑按记录累计">累计</span>
         </div>
       </div>
@@ -74,7 +77,7 @@ async function restore() {
         :key="file.path"
       >
         <DocumentFile
-          v-if="isDocument(file.path)"
+          v-if="!showDiff(file.path)"
           :cwd="cwd"
           :path="file.path"
           :deleted="file.kind === 'D'"
@@ -83,6 +86,7 @@ async function restore() {
         <button
           v-else
           class="edit-file"
+          :data-open-file="file.kind !== 'D' && !undo?.done.includes(file.path) ? file.path : undefined"
           :title="file.from ? file.from + ' → ' + file.path : file.path"
           @click="$emit('review', file.path)"
         >
@@ -95,6 +99,13 @@ async function restore() {
           <span class="plus ml">+{{ file.additions }}</span>
           <span class="minus">-{{ file.deletions }}</span>
         </button>
+        <OpenDocumentButton
+          v-if="
+            showDiff(file.path) && ruleFor(file.path) && file.kind !== 'D' && !undo?.done.includes(file.path)
+          "
+          :cwd="cwd"
+          :path="file.path"
+        />
         <span v-if="undo?.done.includes(file.path)" class="subtle">已撤销</span>
         <button
           v-else-if="undo"
@@ -199,6 +210,9 @@ async function restore() {
 .edit-line .document-file {
   padding-inline: 6px;
 }
+.edit-line > .open-document {
+  margin-right: 6px;
+}
 .edit-line .subtle,
 .undo-file {
   margin-right: 1px;
@@ -267,6 +281,13 @@ async function restore() {
   .secondary {
     padding: 5px 7px;
     font-size: 12px;
+  }
+  .edit-line:has(> .open-document) {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+  .edit-line:has(> .open-document) .edit-file {
+    flex-basis: 100%;
   }
 }
 </style>

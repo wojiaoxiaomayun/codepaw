@@ -37,18 +37,19 @@ export const appInstructions = [
   '创建或修改任务、普通资源时，在 text 写 {{时间段}}，并在操作参数的 params 数组定义同名控件。日期范围用 {"name":"时间段","kind":"range"}，单日用 date。只写占位符会默认生成文本框。控件和预设见 describe_action，无需查看界面或本机文件。',
   '手动任务可留空让用户运行时选日期，定时任务的必填项须设 value 或日期 preset。日期不缩小会话授权范围。仅在用户要求立即执行时调用 tasks 的 run，用 values 提供本次值，或传 prompt=true 让用户在 CodePaw 填写。',
   '用 settings.models 核对模型与推理强度。tasks 支持 preview_schedule 预览计划、get_memory 和 update_memory 管理记忆、runs 查询记录、result 和 preview 查阅结果。仅按用户明确要求授权会话或内置操作。',
-  'projects 可维护分组和项目、查看分支与端口。conversations 可整理会话。resources 可设置字段、引用、收藏与分组。todos 支持指定目标和管理队列，批量执行前核对每项内容与顺序。',
-  '使用 commands 管理项目快捷指令。启动或停止项目前先 list 核对项目、指令和实例，再用 run 或 stop。只启动用户要求的已保存指令，不重复启动。进程已启动不代表服务已就绪。编辑只传需修改的字段，保存不会执行命令。不要填写密钥。',
+  '更新计划只传要修改的时间或间隔，保留原暂停状态。params 只更新传入属性，参数改名用 renameFrom。任务文件有外部变化时用 tasks.get 读取当前内容及 documentHash，核对后随新正文一起提交。长内容可以用 offset 和 length 分段读取，按 nextOffset 继续。',
+  'projects 可维护项目、分组、端口和 Git/SVN。先用 status 或 branches 获取当前 revision。conversations.search 可搜索提问和回复。resources 可管理资料、技能、附属文件、服务和工具范围。todos 支持文件、会话和资源附件。',
+  '使用 commands 管理项目快捷指令。启动或停止项目前先 list 核对项目、指令和实例，再用 run 或 stop。用 output 查看终端输出，用 get_script 查看脚本。只启动用户要求的已保存指令，不重复启动。进程已启动不代表服务已就绪。编辑只传需修改的字段，保存不会执行命令。不要填写密钥。',
   '完成后简述实际结果，区分已保存、已排队和已完成。',
 ].join('\n')
 export const appModules = {
-  tasks: ['任务', '管理任务、参数、会话策略与计划，诊断权限和发送状态，查阅记忆和产出，对比执行结果'],
-  todos: ['待办', '管理待办、目标会话、执行队列与并发上限'],
-  resources: ['资源', '整理资料、字段、收藏与分组，查询引用关系、技能和 MCP 工具'],
-  projects: ['项目', '管理项目列表和分组，查看版本状态、分支和监听端口'],
-  commands: ['快捷指令', '导入项目脚本，管理指令和运行实例'],
-  conversations: ['会话', '查询、重命名、收藏、置顶、归档和恢复，正文需单独引用'],
-  settings: ['设置', '查看模型和推理强度，调整常用偏好和时区'],
+  tasks: ['任务', '管理任务、默认根目录、参数、会话策略与计划，诊断权限和发送状态，查阅记忆和产出，对比执行结果'],
+  todos: ['待办', '管理待办、附件、目标会话、执行队列与并发上限'],
+  resources: ['资源', '整理资料、字段、收藏与分组，管理技能、附属文件和 MCP 服务，导入并测试工具'],
+  projects: ['项目', '管理项目列表和分组，查看端口，管理 Git 和 SVN 的差异、分支、提交、同步和冲突'],
+  commands: ['快捷指令', '读取和导入项目脚本，管理指令、运行实例与终端输出'],
+  conversations: ['会话', '搜索标题与提问回复片段，重命名、收藏、置顶、归档和恢复'],
+  settings: ['设置', '查看模型和推理强度，调整更新、代理、外部编辑器、常用偏好和时区'],
 }
 const base = {
   revision: 'builtin',

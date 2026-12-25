@@ -3,7 +3,9 @@ import { appModules, type AppGrant, type AppNotice } from './codepaw'
 import { swatches, normalize } from './groups'
 import { icons, type Command } from './projectCommands'
 import { byId, expandResources, type Resource } from './resources'
-import { parameterSchema, parseParameters } from './appParameters'
+import { checkText, checkField, safeText } from './sensitiveText'
+export { checkText, safeText } from './sensitiveText'
+import { parameterSchema, parseParameters, type ParameterEdit } from './appParameters'
 import type { Parameter, Values } from './parameters'
 import { accents, radiusStyles, markdownThemes, type SessionConfig, type Preferences } from './defaults'
 import type { Task } from './tasks'
@@ -16,6 +18,41 @@ export type Context = {
   confirm: (details: Record<string, unknown>) => Promise<void>
 }
 export type Params = {
+  includeDefaults: boolean
+  paused: boolean
+  length: number
+  documentHash: string
+  taskRoot: string
+  autoUpdate: boolean
+  checkCodex: boolean
+  restoreSessions: boolean
+  proxyMode: Preferences['proxyMode']
+  proxyAddress: string
+  editors: { name: string; path: string }[]
+  filePaths: string[]
+  threadIds: string[]
+  removeFiles: string[]
+  addFiles: Record<string, string>
+  addFilePaths: Record<string, string>
+  description: string
+  mcpTools: Record<string, string[]>
+  transport: 'stdio' | 'http'
+  global: boolean
+  args: string[]
+  envVars: string[]
+  url: string
+  tokenEnv: string
+  allowed: string[]
+  json: string
+  names: string[]
+  environment: string
+  mode: string
+  index: number
+  message: string
+  branch: string
+  staged: boolean
+  stamp: string
+  choice: 'ours' | 'theirs' | 'worktree' | 'result'
   id: string
   revision: string
   name: string
@@ -35,7 +72,7 @@ export type Params = {
   tags: string[]
   refs: string[]
   history: string
-  params: Parameter[]
+  params: ParameterEdit[]
   prompt: boolean
   values: Values
   paths: string[]
@@ -55,6 +92,7 @@ export type Params = {
   target: string
   workspace: string
   notify: Task['notify']
+  autoLearn: boolean
   structured: boolean
   memory: string
   hash: string
@@ -88,6 +126,43 @@ export type Params = {
   closeToTray: boolean
 }
 const description: Record<keyof Params, string> = {
+  includeDefaults: '返回非敏感的固定参数默认值，默认只返回是否已设置',
+  paused: '计划暂停状态。修改原计划时省略保留原状态',
+  length: '按字符分段读取的最大长度，返回 nextOffset 时可续读',
+  documentHash: 'get 返回的当前 TASK.md 内容版本。外部修改后的写入可传当前版本，防止误覆盖',
+  taskRoot: '以后自动创建任务目录的根路径，传已存在的绝对目录',
+  autoUpdate: '自动更新 CodePaw',
+  checkCodex: '自动检查 Codex 更新',
+  restoreSessions: '恢复上次会话',
+  proxyMode: '网络代理模式，auto、direct 或 manual',
+  proxyAddress: '手动代理地址，禁止在地址中包含凭据',
+  editors: '外部编辑器列表，按顺序替换，含 name 与 exe 或快捷方式绝对路径',
+  filePaths:
+    '待办的本地文件或图片路径，默认按界面规则作为附件读取，无法内嵌时保留路径引用。传 [] 清空该类附件',
+  threadIds: '待办引用的会话 ID 列表。提供即替换这类附件，[] 清空',
+  removeFiles: '待办中要移除的附件名称，或技能包中要删除的相对文件路径',
+  addFilePaths:
+    '技能包相对路径到本地绝对路径的映射，适用于二进制素材等。放在 scripts、assets、references 或 agents 下，保留原文件名',
+  addFiles: '技能包内相对路径到 UTF-8 文件内容的映射，添加或更新附属文件',
+  description: '技能说明',
+  mcpTools: '关联的 MCP 资源 ID 到工具名数组的映射。空数组沿用服务工具范围',
+  transport: '服务传输方式',
+  global: '是否在所有会话默认启用服务',
+  args: 'stdio 启动参数列表',
+  envVars: '向 stdio 服务传递的本机环境变量名',
+  url: 'HTTP 服务地址',
+  tokenEnv: 'HTTP 令牌的环境变量名，传空字符串清除',
+  allowed: '允许调用的服务工具名。传 [] 恢复全部可用工具',
+  json: '要导入的 MCP JSON 配置文本',
+  names: '要导入的服务名称，来自预览或全局服务列表',
+  environment: '资料环境，如测试、生产，空字符串清空',
+  mode: '操作模式',
+  index: '从 0 开始的索引',
+  message: '提交说明或合并说明',
+  branch: 'branches 返回的目标分支 ref',
+  staged: '读取暂存区差异，默认读取工作区',
+  stamp: '当前冲突或变更内容的版本标识',
+  choice: '冲突处理选项',
   id: '列表返回的 ID',
   revision: '列表返回的当前版本',
   name: '名称',
@@ -130,6 +205,7 @@ const description: Record<keyof Params, string> = {
   workspace: '已有目录的绝对路径，无需加入项目列表。新任务省略时自动创建独立目录。不能覆盖其他 TASK.md',
   notify: 'all 每次完成，failed 仅失败，issue 仅异常或提醒（需要 structured），silent 静默',
   structured: '附加 result.json 以便结果对比',
+  autoLearn: '任务成功后按需更新 MEMORY.md、references/ 和 scripts/，不改动 TASK.md。只读时跳过。新建和复制默认关闭，修改时省略保留原设置。仅按用户明确要求开启',
   memory: '覆盖任务记忆 MEMORY.md，空字符串清空',
   hash: 'get_memory 返回的内容版本，空文件尚不存在时传空字符串',
   file: 'result 清单中登记的产出文件相对路径，省略读取输入快照',
@@ -199,7 +275,17 @@ export function register(
 export function fail(reason: string): never {
   throw Error(reason)
 }
+const actionModes: Record<string, string[]> = {
+  publish_skill: ['global', 'project', 'export'],
+  import_skill: ['folder', 'zip', 'remote'],
+  preview_skill: ['folder', 'zip', 'remote'],
+  git_sync: ['sync', 'pull', 'commitPush', 'commitSync', 'commitUpdate'],
+  git_merge: ['finish', 'abort'],
+}
 const enums: Partial<Record<Field, readonly string[]>> = {
+  proxyMode: ['auto', 'direct', 'manual'],
+  transport: ['stdio', 'http'],
+  choice: ['ours', 'theirs', 'worktree', 'result'],
   access: ['read-only', 'workspace', 'full'],
   session: ['new', 'previous', 'target'],
   notify: ['all', 'failed', 'issue', 'silent'],
@@ -218,6 +304,8 @@ const enums: Partial<Record<Field, readonly string[]>> = {
   gitMessageMode: ['standard', 'sample'],
 }
 const ranges: Partial<Record<Field, [number, number]>> = {
+  length: [1, Number.MAX_SAFE_INTEGER],
+  index: [0, Number.MAX_SAFE_INTEGER],
   minutes: [1, 525600],
   concurrency: [1, 8],
   predictionCount: [1, 5],
@@ -226,11 +314,19 @@ const ranges: Partial<Record<Field, [number, number]>> = {
   offset: [0, Number.MAX_SAFE_INTEGER],
 }
 const flags: Field[] = [
+  'includeDefaults',
+  'paused',
+  'autoUpdate',
+  'checkCodex',
+  'restoreSessions',
+  'global',
+  'staged',
   'confirm',
   'parallel',
   'another',
   'prompt',
   'structured',
+  'autoLearn',
   'favorite',
   'pinned',
   'archived',
@@ -239,9 +335,27 @@ const flags: Field[] = [
   'notifications',
   'closeToTray',
 ]
-const arrays: Field[] = ['tags', 'paths', 'refs', 'scripts', 'days']
+const arrays: Field[] = [
+  'filePaths',
+  'threadIds',
+  'removeFiles',
+  'args',
+  'envVars',
+  'allowed',
+  'names',
+  'tags',
+  'paths',
+  'refs',
+  'scripts',
+  'days',
+]
 export function schema(k: Field, a: Action) {
-  if (k === 'params') return parameterSchema
+  if (k === 'params') {
+    if (a.action === 'update')
+      return { ...parameterSchema, items: { ...parameterSchema.items, required: ['name'] } }
+    const { renameFrom, ...properties } = parameterSchema.items.properties
+    return { ...parameterSchema, items: { ...parameterSchema.items, properties } }
+  }
   const clearPath = k === 'path' && a.module === 'todos'
   let desc = clearPath ? '已知项目完整路径，空字符串表示未关联项目' : description[k]
   if (k === 'path' && a.module === 'projects' && a.action === 'add')
@@ -252,30 +366,65 @@ export function schema(k: Field, a: Action) {
     if (k === 'access')
       desc = '省略沿用面板默认权限。可指定 read-only 只读、workspace 项目编辑或 full 完全访问'
   }
-  if (a.action === 'preview' && k === 'offset') desc = '从上次 nextOffset 继续读取，每次最多 16000 个字符'
+  if (k === 'offset' && a.optional.includes('length'))
+    desc = '正文的起始字符位置，从 0 开始。使用结果中的 nextOffset 续读'
+  if (k === 'refs' && a.action.endsWith('_skill')) desc = '该技能直接依赖的 MCP 服务 ID 列表，传 [] 清空依赖'
+  if (k === 'hash' && a.module === 'resources') desc = '技能包版本'
+  if (
+    k === 'path' &&
+    a.module === 'projects' &&
+    (a.required.includes('revision') || ['status', 'branches'].includes(a.action))
+  )
+    desc = '仓库或工作目录绝对路径'
+  if (k === 'file' && a.module === 'projects') desc = 'status 返回的仓库相对文件路径'
+  if (k === 'paths' && a.module === 'projects' && !a.action.includes('group'))
+    desc = 'status 返回的仓库相对路径数组'
+  if (k === 'revision' && a.module === 'projects') desc = 'status 或 branches 返回的工作区版本'
+  if (k === 'text' && a.action === 'resolve') desc = 'choice=result 时的合并结果全文'
+  if (k === 'dir' && a.module === 'resources') desc = 'stdio 工作目录绝对路径，空字符串清除'
+  if (k === 'command' && a.module === 'resources') desc = 'stdio 服务程序'
+  if (k === 'source' && a.module === 'resources') desc = '远程技能来源，格式为 所有者/仓库'
+  if (k === 'path' && (a.module === 'resources' || a.module === 'conversations'))
+    desc = '目录或文件的绝对路径，不要求加入侧栏'
+  if (k === 'name' && ['preview_skill', 'import_skill'].includes(a.action))
+    desc = '远程仓库中的技能名，省略时列出全部'
+  if (k === 'file' && a.module === 'resources') desc = '技能包中的相对路径'
+  if (k === 'dir' && a.module === 'projects') desc = '写入 .gitignore 的目录，相对于仓库根目录，默认根目录'
+  if (k === 'query' && a.action === 'search') desc = '标题、用户提问或模型回复中的关键词'
+  if (k === 'mode') desc = actionModes[a.action]?.join('、') || desc
+  if (k === 'query' && a.module === 'resources') desc = '匹配名称、标签、分组、正文、字段、技能说明或工具'
+  if (k === 'query' && a.module === 'todos') desc = '匹配待办全文、项目、会话或附件名称'
+  if (k === 'title' && a.module === 'todos') desc = '待办内容。存在附件或资源引用时可留空'
+  if (k === 'kind' && a.action === 'update') desc = '计划类型。可只改原计划的时间或间隔，manual 取消计划'
+  if (k === 'target' && a.module === 'tasks') desc = '目标会话 ID，传空字符串恢复新会话'
+  if (a.action === 'preview' && k === 'offset') desc = '从上次 nextOffset 继续读取，每次默认 16000 个字符'
   if (a.action === 'diagnose' && k === 'runId')
     desc = 'tasks.runs 返回的执行记录 ID，省略时检查最近一次运行。无记录时只检查当前配置'
   if (['runs', 'compare'].includes(a.action) && k === 'date') desc = '按全局时区的创建日期筛选，YYYY-MM-DD'
-  if (k === 'fields' || k === 'items') {
-    const keys = k === 'fields' ? ['name', 'value'] : ['id', 'revision']
+  if (k === 'fields' || k === 'items' || k === 'editors') {
+    const keys = k === 'editors' ? ['name', 'path'] : k === 'fields' ? ['name', 'value'] : ['id', 'revision']
     return {
       type: 'array',
       description: desc,
-      maxItems: 100,
       minItems: k === 'items' ? 1 : 0,
       items: {
         type: 'object',
         required: keys,
         additionalProperties: false,
         properties: Object.fromEntries(
-          keys.map((key) => [
-            key,
-            { type: 'string', minLength: key === 'value' ? 0 : 1, maxLength: key === 'value' ? 32000 : 1024 },
-          ]),
+          keys.map((key) => [key, { type: 'string', minLength: k === 'fields' ? 0 : 1 }]),
         ),
       },
     }
   }
+  if (k === 'mcpTools')
+    return {
+      type: 'object',
+      additionalProperties: { type: 'array', items: { type: 'string', minLength: 1 } },
+      description: desc,
+    }
+  if (k === 'addFiles' || k === 'addFilePaths')
+    return { type: 'object', additionalProperties: { type: 'string' }, description: desc }
   if (k === 'values')
     return {
       type: 'object',
@@ -287,16 +436,16 @@ export function schema(k: Field, a: Action) {
   if (arrays.includes(k))
     return {
       type: 'array',
-      maxItems: 100,
       items:
         k === 'days'
           ? { type: 'integer', minimum: 0, maximum: 6 }
-          : { type: 'string', minLength: 1, maxLength: 1024 },
+          : { type: 'string', minLength: k === 'args' ? 0 : 1 },
       description: desc,
     }
   const limits = ranges[k]
   if (limits) return { type: 'integer', minimum: limits[0], maximum: limits[1], description: desc }
-  let choices = enums[k]
+  let choices = k === 'source' && a.module === 'resources' ? undefined : enums[k]
+  if (k === 'mode') choices = actionModes[a.action]
   if (k === 'status')
     choices =
       a.module === 'todos'
@@ -307,7 +456,8 @@ export function schema(k: Field, a: Action) {
   if (k === 'model' || k === 'predictionModel') choices = ['', ...models.value.map((m) => m.model)]
   const empty =
     clearPath ||
-    (k === 'text' && a.module === 'resources') ||
+    (k === 'text' && (a.module === 'resources' || a.action === 'resolve')) ||
+    ['proxyAddress', 'environment', 'tokenEnv', 'title', 'documentHash'].includes(k) ||
     [
       'parent',
       'dir',
@@ -324,7 +474,6 @@ export function schema(k: Field, a: Action) {
     type: 'string',
     enum: choices,
     minLength: empty ? 0 : 1,
-    maxLength: ['text', 'title', 'command', 'env', 'memory'].includes(k) ? 32000 : 1024,
     description: desc,
   }
 }
@@ -338,16 +487,22 @@ export function parse(a: Action, raw: unknown): Params {
     if (!a.required.includes(k) && !a.optional.includes(k)) fail('不支持的参数 ' + name)
     if (k === 'params') {
       parsed.params = parseParameters(value)
-      for (const p of parsed.params) checkText(p.name, p.value, p.name + ':' + p.value, ...(p.options ?? []))
+      if (a.action === 'create' && parsed.params.some((p) => !p.kind || p.renameFrom !== undefined))
+        fail('新参数需指定 kind，不需要 renameFrom')
+      for (const p of parsed.params) {
+        checkField(p.name, p.value ?? '')
+        for (const option of p.options ?? []) checkText(option)
+      }
       continue
     }
     const spec = schema(k, a)
     const invalid = () => fail('无效参数 ' + name)
     if (spec.type === 'array') {
-      if (!Array.isArray(value) || value.length > 100) fail('无效数组 ' + name)
-      if (k === 'items' || k === 'fields') {
+      if (!Array.isArray(value)) fail('无效数组 ' + name)
+      if (k === 'items' || k === 'fields' || k === 'editors') {
         if (k === 'items' && !value.length) invalid()
-        const keys = k === 'fields' ? ['name', 'value'] : ['id', 'revision']
+        const keys =
+          k === 'editors' ? ['name', 'path'] : k === 'fields' ? ['name', 'value'] : ['id', 'revision']
         for (const row of value) {
           if (
             !row ||
@@ -358,19 +513,19 @@ export function parse(a: Action, raw: unknown): Params {
               (key) =>
                 !Object.hasOwn(row, key) ||
                 typeof row[key] !== 'string' ||
-                (key === 'value' ? row[key].length > 32000 : !row[key].trim() || row[key].length > 1024),
+                (k !== 'fields' && !row[key].trim()),
             )
           )
             invalid()
-          if (k === 'fields') checkText(row.name, row.value, row.name + ':' + row.value)
+          if (k === 'fields') checkField(row.name, row.value)
         }
         const names = value.map((row) => row[keys[0]].trim())
-        if (new Set(names).size !== names.length) fail('参数项重复 · ' + k)
+        if (k === 'items' && new Set(names).size !== names.length) fail('参数项重复 · ' + k)
       } else if (
         value.some((v) =>
           k === 'days'
             ? !Number.isInteger(v) || v < 0 || v > 6
-            : typeof v !== 'string' || !v.trim() || v.length > 1024,
+            : typeof v !== 'string' || (k !== 'args' && !v.trim()),
         )
       )
         invalid()
@@ -379,9 +534,15 @@ export function parse(a: Action, raw: unknown): Params {
         !value ||
         typeof value !== 'object' ||
         Array.isArray(value) ||
-        Object.values(value).some((v) => typeof v !== 'string')
+        Object.entries(value).some(
+          ([key, v]) =>
+            ['__proto__', 'constructor', 'prototype'].includes(key) ||
+            (k === 'mcpTools'
+              ? !Array.isArray(v) || v.some((t) => typeof t !== 'string' || !t.trim())
+              : typeof v !== 'string'),
+        )
       )
-        fail('参数值必须是字符串映射')
+        invalid()
     } else if (spec.type === 'boolean') {
       if (typeof value !== 'boolean') invalid()
     } else if (spec.type === 'integer') {
@@ -391,7 +552,6 @@ export function parse(a: Action, raw: unknown): Params {
       typeof value !== 'string' ||
       !('minLength' in spec) ||
       (spec.minLength && !value.trim()) ||
-      value.length > (spec.maxLength ?? 1024) ||
       (k === 'date' && !validDate(value)) ||
       (spec.enum && !spec.enum.includes(value))
     )
@@ -412,21 +572,19 @@ export function available(g: AppGrant) {
         (a.module === 'tasks' && a.action === 'runs') ||
         (g.role === 'todos' && a.module === 'todos' && a.action === 'create'),
     )
-    .map((a): Action => (a.module === 'todos' ? { ...a, optional: ['path'], policy: direct } : a))
+    .map((a): Action =>
+      a.module === 'todos' ? { ...a, required: ['title'], optional: ['path'], policy: direct } : a,
+    )
 }
-export function safeText(s: string) {
-  return /(?:api[_-]?key|密码|password|authorization|token|secret)["']?\s*[:=：]\s*\S{4,}|-----BEGIN [\w ]*PRIVATE KEY-----|\b(?:sk-|ghp_)[a-zA-Z0-9_-]{18,}/i.test(
-    s,
-  )
-    ? '[已隐藏疑似敏感内容]'
-    : s
+export function textPage(text: string, p: Pick<Partial<Params>, 'offset' | 'length'>, fallback?: number) {
+  const offset = p.offset ?? 0
+  if (offset > text.length) fail('偏移超出正文范围')
+  let end = Math.min(text.length, offset + (p.length ?? fallback ?? text.length))
+  if (end < text.length && /[\uD800-\uDBFF]/.test(text[end - 1])) end++
+  return { text: text.slice(offset, end), nextOffset: end < text.length ? end : undefined }
 }
-export function checkText(...values: string[]) {
-  if (values.some((v) => safeText(v) !== v)) fail('包含疑似敏感信息，无法通过此接口处理')
-}
-// Get operations expose the controls, without returning stored input values
-// from this template or from any resource it references.
-export function parameterInfo(fields: Parameter[]) {
+// Fixed defaults are included only when explicitly requested.
+export function parameterInfo(fields: Parameter[], includeDefaults = false) {
   return fields.map(({ name, kind, required, min, max, options, preset, value }) => {
     checkText(name, ...(options ?? []))
     return {
@@ -437,6 +595,9 @@ export function parameterInfo(fields: Parameter[]) {
       max,
       options,
       preset: preset || undefined,
+      ...(includeDefaults && {
+        value: safeText(name + '=' + value) === name + '=' + value ? value : undefined,
+      }),
       hasDefault: !!(preset || value.trim()),
     }
   })
@@ -450,7 +611,7 @@ export function page<T>(items: T[], p: Params) {
   }
 }
 export function match(text: string, p: Params) {
-  return !p.query || text.toLowerCase().includes(p.query.toLowerCase())
+  return !p.query || text.toLowerCase().includes(p.query.trim().toLowerCase())
 }
 export function find<T extends { id: string; revision?: string }>(
   items: T[],

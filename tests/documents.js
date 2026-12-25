@@ -5,6 +5,7 @@ async (page) => {
   const errors = []
   page.on('pageerror', (e) => errors.push(e.message))
   page.setDefaultTimeout(4500)
+  page.setDefaultNavigationTimeout(30000)
   await page.setViewportSize({ width: 1280, height: 910 })
   await page.addInitScript(() => {
     localStorage.clear()
@@ -16,7 +17,8 @@ async (page) => {
     window.change = change
     window.mygo = {
       on(_, cb) {
-        window.fire = (method, params) => cb(JSON.stringify({ method, params: { threadId: 't', ...params } }))
+        window.fire = (method, params, extra) =>
+          cb(JSON.stringify({ method, params: { threadId: 't', ...params }, ...extra }))
         return () => {}
       },
       async call(m, method, body) {
@@ -98,7 +100,9 @@ async (page) => {
       '文件：D:\\Studio\\Atlas\\out\\结论.pdf。',
       '[旧格式](out/明细.xls)',
       '[远程.pdf](https://example.com/远程.pdf) [父目录](../other.pdf) [目录外](D:/other.pdf)',
-      '⟪不存在.pdf⟫ ⟪unsafe.exe⟫ ⟪插件.xlsm⟫ ⟪幻灯片.pptx⟫',
+      '⟪不存在.pdf⟫ ⟪unsafe.exe⟫ ⟪插件.xlsm⟫ ⟪幻灯片.pptx⟫ ⟪宏.pptm⟫',
+      '文件：旧版.PPT，[网页](out/网页%20%231.HTML)，旧版.htm。',
+      '[远程](https://example.org/test.html) [目录外](../其他.pptx) ⟪不存在.html⟫',
       '~~~txt',
       'example.docx',
       '~~~',
@@ -123,21 +127,26 @@ async (page) => {
   const paths = await files.locator('bdi').allTextContents()
   const probes = await page.evaluate(() => window.probes)
   check(
-    paths.join('|') === 'out/预算 表.XLSX|交付/测试报告.doc|out/结论.pdf|out/明细.xls',
+    paths.join('|') ===
+      'out/预算 表.XLSX|交付/测试报告.doc|out/结论.pdf|out/明细.xls|幻灯片.pptx|旧版.PPT|out/网页 #1.HTML|旧版.htm',
     JSON.stringify({ paths, probes }),
   )
   check(
-    probes.every((p) => paths.includes(p) || p === '不存在.pdf'),
+    probes.every((p) => paths.includes(p) || p === '不存在.pdf' || p === '不存在.html'),
     'unsafe candidates ' + JSON.stringify(probes),
   )
   await files.screenshot({ path: 'build/reply-documents.png', animations: 'disabled' })
   await files.locator('.open-document').first().click()
   check((await page.evaluate(() => window.opened.at(-1)[1])) === 'out/预算 表.XLSX', 'link decoding')
+  await files.getByRole('button', { name: '打开 out/网页 #1.HTML' }).click()
+  check((await page.evaluate(() => window.opened.at(-1)[1])) === 'out/网页 #1.HTML', 'wrong HTML path')
   await page.evaluate(() => {
     const changes = [
       window.change('report.pdf'),
       window.change('gone.xls', 'delete'),
       window.change('new.xlsx'),
+      window.change('讲解.PPTX'),
+      window.change('旧幻灯片.ppt', 'delete'),
     ]
     const diff =
       'diff --git a/code.ts b/code.ts\n--- a/code.ts\n+++ b/code.ts\n@@ -1 +1 @@\n-old\n+updated\n' +
@@ -153,9 +162,11 @@ async (page) => {
     })
   })
   const mixed = page.locator('.turn-edits').last()
-  await mixed.getByText('再显示 1 个文件').click()
-  check((await mixed.locator('.open-document').count()) === 2, 'snapshot lost or duplicated documents')
-  check(await mixed.getByText('已删除').isVisible(), 'deleted row')
+  await mixed.getByText('再显示 3 个文件').click()
+  check((await mixed.locator('.open-document').count()) === 3, 'snapshot lost or duplicated documents')
+  check((await mixed.getByText('已删除').count()) === 2, 'deleted rows')
+  await mixed.getByRole('button', { name: '打开 讲解.PPTX' }).click()
+  check((await page.evaluate(() => window.opened.at(-1)[1])) === '讲解.PPTX', 'wrong PPT path')
   await mixed.getByText('查看变更').click()
   await page.locator('.turn-review .diff-tools').getByText('code.ts').waitFor()
   check((await page.locator('.turn-review .file-nav button').count()) === 1, 'documents in text review')
@@ -172,6 +183,66 @@ async (page) => {
   })
   await page.locator('.turn-edits').last().getByRole('button', { name: '打开 scan.pdf' }).waitFor()
   check(!(await page.getByTitle('查看本轮变更').count()), 'binary-only text diff')
+  const name = '大科学装置索引质量核查.html'
+  await page.evaluate((path) => {
+    const changes = [{ ...window.change(path), diff: '<h1>核查结果</h1>\n<p>通过</p>\n' }]
+    window.fire('turn/started', { turn: { id: 'html' } })
+    window.fire('turn/completed', {
+      turn: {
+        id: 'html',
+        status: 'completed',
+        items: [
+          { id: 'html-file', type: 'fileChange', status: 'completed', changes },
+          { id: 'html-answer', type: 'agentMessage', phase: 'final_answer', text: '[核查结果](' + path + ')' },
+        ],
+      },
+    }, { codePawUndo: { id: 'snapshot', paths: [path] } })
+  }, name)
+  const html = page.locator('.turn-edits').last()
+  const open = html.getByRole('button', { name: '打开 ' + name })
+  const review = html.locator('.edit-file')
+  await open.waitFor()
+  check((await page.locator('.reply-documents').getByText(name).count()) === 0, 'duplicate HTML document')
+  check((await html.locator('.totals .plus').innerText()) === '+2', 'HTML lost text changes')
+  check((await open.getAttribute('title')).includes('默认浏览器'), 'wrong HTML opener')
+  for (const width of [1280, 650]) {
+    await page.setViewportSize({ width, height: 790 })
+    await review.focus()
+    await page.keyboard.press('Tab')
+    await review.hover()
+    check(await open.evaluate((el) => el.matches(':focus-visible')), 'keyboard focus lost')
+    const metrics = await html.locator('.edit-line').evaluate((row) => {
+      const [diff, open, undo] = [...row.querySelectorAll('button')].map((b) => b.getBoundingClientRect())
+      return {
+        gap: Math.min(Math.max(open.left - diff.right, open.top - diff.bottom), undo.left - open.right),
+        fits: row.scrollWidth <= row.clientWidth && row.querySelector('.path').clientWidth >= 100,
+      }
+    })
+    check(metrics.fits && metrics.gap >= 4, JSON.stringify(metrics))
+    await html.screenshot({ path: 'build/document-html-' + width + '.png', animations: 'disabled' })
+  }
+  await open.click()
+  check((await page.evaluate(() => window.opened.at(-1)[1])) === name, 'wrong HTML file opened')
+  check(!(await page.locator('.turn-review[open]').count()), 'open also showed review')
+  for (const button of [review, html.getByText('查看变更')]) {
+    await button.click()
+    await page.locator('.turn-review .diff-tools').getByText(name).waitFor()
+    check((await page.locator('.turn-review .cell.insert').count()) === 2, 'missing HTML diff')
+    await page.keyboard.press('Escape')
+  }
+  await html.locator('.undo-file').click()
+  await html.getByRole('button', { name: '确认撤销' }).click()
+  await open.waitFor({ state: 'hidden' })
+  await page.evaluate(() => {
+    window.fire('turn/started', { turn: { id: 'deleted' } })
+    window.fire('turn/diff/updated', {
+      turnId: 'deleted',
+      diff: 'diff --git a/old.htm b/old.htm\ndeleted file mode 100644\n--- a/old.htm\n+++ /dev/null\n@@ -1 +0,0 @@\n-old\n',
+    })
+    window.fire('turn/completed', { turn: { id: 'deleted', status: 'completed', items: [] } })
+  })
+  await html.locator('.edit-file').getByText('old.htm').waitFor()
+  check(!(await html.locator('.open-document').count()), 'deleted HTML offered open')
   check(!errors.length, errors.join('\n'))
-  return 'Word, Excel, PDF, no diff, history, local links, deduplication, failed open, deleted files, mixed snapshot and narrow view passed'
+  return 'Document buttons, HTML review and undo, PPT, history, local links, deduplication, failed open, deleted files and layout passed'
 }

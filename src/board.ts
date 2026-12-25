@@ -11,7 +11,7 @@ import {
   type TaskAccess,
 } from './codepaw'
 import { timeZone } from './timeZone'
-import { isDocument, summarizeChanges, type EditSummary, type FileChange } from './turnChanges'
+import { reviewSummary, summarizeChanges, type EditSummary, type FileChange } from './turnChanges'
 import { imagePending, isExecution, recordStep, settleStep } from './execution'
 import { makeTurnTime, type TurnTimes } from './turnTiming'
 import {
@@ -585,11 +585,12 @@ async function listTurns(
 }
 
 let generation = 0
-async function findMessage(t: Thread, query: string, seq: number) {
+export async function findMessage(t: Thread, query: string, seq?: number, check?: () => Promise<void>) {
   let cursor: string | undefined
   do {
+    if (check) await check()
     const page = await listTurns(t.id, 'full', 16, cursor)
-    if (seq !== generation) return
+    if (seq !== undefined && seq !== generation) return
     for (const turn of page.data)
       for (const i of turn.items || []) {
         const text =
@@ -979,7 +980,10 @@ function updateEdits(s: Session, turnId: string, items: Item[], diff?: string) {
 export function turnReviewEdits(s?: Session) {
   if (!s) return
   const edits = s.editCard?.edits
-  if (edits) return edits.files.some((file) => !isDocument(file.path)) ? edits : undefined
+  if (edits) {
+    const review = reviewSummary(edits)
+    return review.files.length ? { ...review, cumulative: edits.cumulative } : undefined
+  }
   // Some servers send a patch without file headers. Keep it reviewable
   // without treating the display label as an editable file in the turn.
   if (s.diff?.trim()) return summarizeChanges(s.cwd, [[{ path: '未提供文件名', diff: s.diff }]])

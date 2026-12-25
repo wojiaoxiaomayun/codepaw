@@ -4,6 +4,7 @@ import {
   removeProject,
   sections,
   listThreads,
+  findMessage,
   history,
   marks,
   manageThread,
@@ -158,16 +159,18 @@ register(
   ['offset'],
   direct,
   async (p) => {
-    const s = await call<GitStatus>('Board.GitStatus', project(p.path))
+    const s = await call<GitStatus>('Board.GitStatus', p.path)
     return {
       system: !s.root ? 'none' : s.svn ? 'svn' : 'git',
+      root: s.root,
+      revision: s.version,
       branch: s.branch,
       upstream: s.upstream,
       ahead: s.ahead,
       behind: s.behind,
       operation: s.operation,
       ...page(
-        (s.files ?? []).map(({ path, kind, staged }) => ({ path: safeText(path), kind, staged })),
+        (s.files ?? []).map((f) => ({ ...f, path: safeText(f.path) })),
         p,
       ),
     }
@@ -182,12 +185,14 @@ register(
   direct,
   async (p) => {
     const s = await call<{
+      version: string
       current: string
       dirty: boolean
       blocked: boolean
-      branches: { name: string; remote?: string }[]
-    }>('Board.GitBranches', project(p.path))
+      branches: { ref: string; name: string; remote?: string }[]
+    }>('Board.GitBranches', p.path)
     return {
+      revision: s.version,
       current: s.current,
       dirty: s.dirty,
       blocked: s.blocked,
@@ -272,7 +277,7 @@ register(
   direct,
   async (p) => {
     if (p.path && p.groupId) fail('请选择项目或分组之一')
-    const scope = p.groupId ? group(p.groupId).paths : p.path ? project(p.path) : undefined
+    const scope = p.groupId ? group(p.groupId).paths : p.path || undefined
     if (scope && !scope.length) return { items: [] }
     const result = await listThreads('', scope, p.cursor, p.archived ? { archived: true } : {})
     return {
@@ -286,6 +291,56 @@ register(
         ),
       nextCursor: result.nextCursor,
     }
+  },
+)
+register(
+  'conversations',
+  'search',
+  '按关键词搜索会话标题、提问和回复，返回匹配片段，按 nextCursor 翻页',
+  ['query'],
+  ['path', 'groupId', 'cursor', 'archived', 'pinned', 'favorite'],
+  review,
+  async (p, c) => {
+    if (p.path && p.groupId) fail('请选择项目或分组之一')
+    const scope = p.groupId ? group(p.groupId).paths : p.path || undefined
+    if (scope && !scope.length) return { items: [] }
+    await c.confirm({
+      关键词: safeText(p.query),
+      目录: scope ?? '全部',
+      归档: !!p.archived,
+      范围: '搜索本页会话的标题、提问和回复',
+    })
+    const result = await listThreads('', scope, p.cursor, p.archived ? { archived: true } : {})
+    const items = new Map<
+      string,
+      ReturnType<typeof threadMeta> & { snippet?: string; itemId?: string; error?: string }
+    >()
+    let pos = 0
+    async function search() {
+      while (pos < result.data.length) {
+        const t = result.data[pos++],
+          meta = threadMeta(t)
+        if (
+          (p.pinned !== undefined && p.pinned !== meta.pinned) ||
+          (p.favorite !== undefined && p.favorite !== meta.favorite)
+        )
+          continue
+        if (match(meta.title, p)) {
+          items.set(t.id, meta)
+          continue
+        }
+        try {
+          const hit = await findMessage(t, p.query.trim().toLowerCase(), undefined, c.check)
+          if (hit) items.set(t.id, { ...meta, itemId: hit.itemId, snippet: safeText(hit.snippet) })
+        } catch (e) {
+          await c.check()
+          items.set(t.id, { ...meta, error: safeText(String(e)) })
+        }
+      }
+    }
+    await Promise.all(Array.from({ length: 4 }, search))
+    await c.check()
+    return { items: result.data.flatMap((t) => items.get(t.id) ?? []), nextCursor: result.nextCursor }
   },
 )
 for (const [action, title] of [
@@ -305,7 +360,6 @@ for (const [action, title] of [
       if (action === 'mark' && p.pinned === undefined && p.favorite === undefined)
         fail('请指定 pinned 或 favorite')
       if (p.name) checkText(p.name)
-      if (action === 'archive' && p.id === c.grant.threadId) fail('不能归档当前会话')
       const get = async () => {
         const t = await thread(p.id, action === 'unarchive')
         if (threadMeta(t).revision !== p.revision) fail('会话版本已变化，请重新查询')

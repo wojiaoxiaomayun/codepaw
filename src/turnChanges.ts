@@ -1,4 +1,5 @@
 import type { GitFile, GitPatch } from './git'
+import { ruleFor, showDiff } from './fileRules'
 
 export type FileChange = {
   path: string
@@ -9,8 +10,26 @@ type Counts = { additions: number; deletions: number }
 export type EditedFile = GitFile & Counts & { patch: GitPatch }
 export type EditSummary = Counts & { files: EditedFile[]; cumulative: boolean }
 
+// These binary formats don't participate in text diffs. HTML can be opened
+// externally too, but remains a source file for previews and change review.
 export function isDocument(path: string) {
-  return /\.(?:docx?|xlsx?|pdf)$/i.test(path)
+  return /\.(?:docx?|xlsx?|pptx?|pdf)$/i.test(path)
+}
+
+export function isHtml(path: string) {
+  return /\.html?$/i.test(path)
+}
+
+// Keep the original patches. Changing a rule must also update historical cards.
+export function reviewSummary(edits: EditSummary) {
+  const files = edits.files.filter((f) => showDiff(f.path))
+  let additions = 0,
+    deletions = 0
+  for (const file of files) {
+    additions += file.additions
+    deletions += file.deletions
+  }
+  return { files, additions, deletions }
 }
 
 export function relative(path: string, cwd: string) {
@@ -141,11 +160,15 @@ export function summarizeChanges(
       const from = relative(change.path, cwd)
       const dest = movePath || move_path
       const path = dest ? relative(dest, cwd) : from
-      const document = isDocument(path)
+      const document = isDocument(path) || /\.(?:png|jpe?g|gif|webp)$/i.test(path)
       if (changes === snapshot) {
         covered.add(key(from))
         covered.add(key(path))
-      } else if (useSnapshot && (!document || covered.has(key(path)) || covered.has(key(from)))) continue
+      } else if (useSnapshot) {
+        if (covered.has(key(path)) || covered.has(key(from))) continue
+        const outputOnly = !change.diff && ruleFor(path)
+        if (!document && !outputOnly) continue
+      }
       const kind = type === 'add' ? 'A' : type === 'delete' ? 'D' : dest ? 'R' : 'M'
       let file = files.get(key(from)) || files.get(key(path))
       if (file && !useSnapshot && !document) cumulative = true

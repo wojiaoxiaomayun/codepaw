@@ -12,9 +12,10 @@ function matchFiles(files: File[], paths: string[]): FileSource[] {
 }
 
 export async function chooseFiles(): Promise<FileSource[]> {
-  // MyGo serializes the bounded []byte payloads as base64. Only the native
-  // dialog reads them. Files with no inline payload remain path references.
   const picked = await call<{ path: string; data?: string }[]>('Board.ChooseAttachments', textExtensions)
+  return decodeFiles(picked)
+}
+export function decodeFiles(picked: { path: string; data?: string }[]): FileSource[] {
   return picked.map(({ path, data }) => {
     if (!data) return { path }
     const raw = atob(data)

@@ -76,6 +76,7 @@ async function readText(file: File) {
 // button see the same pending attachments, even across layout changes.
 export type FileSource = { file?: File; path?: string }
 export function attach(draft: Draft, files: FileSource[], report: (s: string) => void) {
+  const reads: Promise<unknown>[] = []
   for (const { file, path } of files) {
     const name = file?.name || path?.split(/[\\/]/).pop()
     if (!name) continue
@@ -102,19 +103,22 @@ export function attach(draft: Draft, files: FileSource[], report: (s: string) =>
     }
     const part = reactive<Attachment>({ kind: image ? 'image' : 'text', name, size: file.size })
     draft.files.push(part)
-    void (image ? readImage(file, type) : readText(file))
-      .then((data) => (part.data = data))
-      .catch(() => {
-        const index = draft.files.indexOf(part)
-        if (index < 0) return
-        if (path) {
-          draft.files[index] = { kind: 'path', name, data: path, size: 0 }
-          return
-        }
-        draft.files.splice(index, 1)
-        fail(image ? '图片损坏或无法读取' : '请使用 UTF-8 文本或代码文件')
-      })
+    reads.push(
+      (image ? readImage(file, type) : readText(file))
+        .then((data) => (part.data = data))
+        .catch(() => {
+          const index = draft.files.indexOf(part)
+          if (index < 0) return
+          if (path) {
+            draft.files[index] = { kind: 'path', name, data: path, size: 0 }
+            return
+          }
+          draft.files.splice(index, 1)
+          fail(image ? '图片损坏或无法读取' : '请使用 UTF-8 文本或代码文件')
+        }),
+    )
   }
+  return Promise.all(reads)
 }
 
 export function restoreDraft(draft: Draft, current: Draft) {

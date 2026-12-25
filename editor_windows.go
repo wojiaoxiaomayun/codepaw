@@ -129,8 +129,31 @@ func readEditors() ([]projectEditor, error) {
 	return list, nil
 }
 
-// Only paths from the native picker or the previously saved list can be enabled.
 func (b *Board) SaveEditors(editors []projectEditor) error {
+	return b.saveEditors(editors, false)
+}
+
+// AppSaveEditors accepts only the list bound to the active app request.
+func (b *Board) AppSaveEditors(id, grant string) error {
+	params, err := b.appInputs(id, grant, "settings", "set_editors")
+	if err != nil {
+		return err
+	}
+	list, ok := params["editors"].([]any)
+	if !ok {
+		return errors.New("编辑器列表无效")
+	}
+	editors := make([]projectEditor, 0, len(list))
+	for _, item := range list {
+		row, _ := item.(object)
+		name, _ := row["name"].(string)
+		path, _ := row["path"].(string)
+		editors = append(editors, projectEditor{Name: name, Path: path})
+	}
+	return b.saveEditors(editors, true)
+}
+
+func (b *Board) saveEditors(editors []projectEditor, fromApp bool) error {
 	b.editorMu.Lock()
 	defer b.editorMu.Unlock()
 	current, err := readEditors()
@@ -143,7 +166,14 @@ func (b *Board) SaveEditors(editors []projectEditor) error {
 	}
 	seen := make(map[string]bool)
 	for i, e := range editors {
-		if !allowed[e.Path] && !b.pickedEditors[e.Path] {
+		if !allowed[e.Path] && fromApp {
+			path, err := editorExecutable(e.Path)
+			if err != nil {
+				return err
+			}
+			e.Path = path
+			editors[i].Path = path
+		} else if !allowed[e.Path] && !b.pickedEditors[e.Path] {
 			return errors.New("请通过文件选择窗口添加编辑器")
 		}
 		key := strings.ToLower(e.Path)
