@@ -332,7 +332,7 @@ onBeforeUnmount(() => view.destroy())
   overflow-wrap: anywhere;
   scrollbar-width: thin;
   padding: 0 4px;
-  min-height: 26px;
+  min-height: max(26px, 1lh * var(--composer-rows, 1));
   max-height: 100px;
   font-size: 13.5px;
 }

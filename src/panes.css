@@ -23,6 +23,7 @@ main:has(.terminal-panel.expanded) .workspace {
 }
 .grid.trio .pane:first-child {
   grid-row: span 2;
+  --composer-rows: 2;
 }
 .grouped .group {
   margin-bottom: 18px;
@@ -617,9 +618,22 @@ main:has(.terminal-panel.expanded) .workspace {
 .composer textarea {
   font-size: 13.5px;
   field-sizing: content;
-  min-height: 24px;
+  min-height: max(24px, 1lh * var(--composer-rows, 1));
   max-height: 99px;
   padding: 0 3px;
+}
+/* A long hint shouldn't make an empty composer taller than a short draft. */
+@container style(--composer-rows: 1) or (max-width: 235px) {
+  .composer > textarea:placeholder-shown {
+    text-overflow: ellipsis;
+  }
+  .composer > textarea::placeholder,
+  .composer > .paste-editor::before {
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    overflow: hidden;
+    max-width: 100%;
+  }
 }
 .tools {
   gap: 5px;
@@ -723,7 +737,6 @@ main:has(.terminal-panel.expanded) .workspace {
   }
   .composer textarea {
     font-size: 14.5px;
-    min-height: 38px;
   }
   .tools .send {
     height: 31px;

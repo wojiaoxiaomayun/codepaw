@@ -186,6 +186,7 @@ function grid(n: number) {
   return {
     '--cols': cols,
     '--rows': Math.ceil(n / cols),
+    '--composer-rows': n > cols || groups.value.length > 1 ? 1 : 2,
   }
 }
 function selectProject(path: string) {
