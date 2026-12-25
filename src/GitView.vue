@@ -43,6 +43,7 @@ import { savedSettings } from './defaults'
 import ChoiceMenu from './ChoiceMenu.vue'
 import { projectOptions } from './projectOptions'
 import GitDiff from './GitDiff.vue'
+import RepoHistory from './RepoHistory.vue'
 import GitChanges from './GitChanges.vue'
 import GitIgnore from './GitIgnore.vue'
 import GitActions from './GitActions.vue'
@@ -69,6 +70,8 @@ async function selectProject(path?: string) {
 }
 
 const repo = shallowRef<GitStatus>()
+const historyMode = ref(false)
+const history = ref<InstanceType<typeof RepoHistory>>()
 const selected = ref('')
 const search = ref('')
 const failure = ref('')
@@ -266,6 +269,10 @@ watch(
 )
 async function reload() {
   if (busy.value) return
+  if (historyMode.value && history.value) {
+    history.value.reload()
+    return
+  }
   const token = epoch
   await refresh()
   if (token === epoch) void actions.value?.checkRemote(true)
@@ -463,7 +470,10 @@ async function copy() {
 </script>
 
 <template>
-  <section class="git-view" :aria-label="repo?.svn ? 'SVN 变更' : 'Git 变更'">
+  <section
+    class="git-view"
+    :aria-label="(repo?.svn ? 'SVN' : 'Git') + (historyMode && repo ? ' 提交历史' : ' 变更')"
+  >
     <div class="repo-bar row">
       <ChoiceMenu
         kind="project"
@@ -482,11 +492,29 @@ async function copy() {
         }}</span></span
       >
       <span class="repo-path truncate" :title="repo?.root || cwd">{{ repo?.root || cwd }}</span>
-      <button class="icon ml" title="选择本地文件夹" @click="selectProject()">
+      <div v-if="repo" class="segments repo-modes ml" role="group" aria-label="版本控制视图">
+        <button :class="{ chosen: !historyMode }" :aria-pressed="!historyMode" @click="historyMode = false">
+          工作区
+        </button>
+        <button
+          :class="{ chosen: historyMode }"
+          :aria-pressed="historyMode"
+          :disabled="writing || generating"
+          @click="historyMode = true"
+        >
+          提交历史
+        </button>
+      </div>
+      <button class="icon" :class="{ ml: !repo }" title="选择本地文件夹" @click="selectProject()">
         <FolderPlus />
       </button>
-      <button class="icon" :disabled="busy || !cwd" title="刷新变更" @click="reload()">
-        <RefreshCw :class="{ spin: loading && !restoring }" />
+      <button
+        class="icon"
+        :disabled="busy || !cwd || history?.loading"
+        :title="historyMode && repo ? '刷新提交历史' : '刷新变更'"
+        @click="reload()"
+      >
+        <RefreshCw :class="{ spin: (loading && !restoring) || history?.loading }" />
       </button>
     </div>
     <div v-if="!repo" class="empty">
@@ -497,6 +525,7 @@ async function copy() {
         <FolderPlus :size="16" />选择本地文件夹
       </button>
     </div>
+    <RepoHistory v-else-if="historyMode" ref="history" :key="repo.root" :repo="repo" />
     <template v-else>
       <section class="git-changes" aria-label="源代码管理">
         <div class="message">
@@ -721,6 +750,9 @@ async function copy() {
   padding: 0 16px;
   background: linear-gradient(105deg, var(--highlight), var(--side) 72%);
 }
+.repo-modes {
+  flex-shrink: 0;
+}
 .repo-bar :deep(.choice-trigger.project) {
   max-width: 40%;
   color: var(--text);
@@ -903,6 +935,21 @@ async function copy() {
   }
   .repo-path {
     display: none;
+  }
+}
+@container (max-width: 545px) {
+  .repo-bar {
+    height: auto;
+    min-height: 51px;
+    flex-wrap: wrap;
+    padding-block: 6px;
+  }
+  .repo-modes {
+    order: 1;
+    margin-left: 0;
+  }
+  .repo-modes + button {
+    margin-left: auto;
   }
 }
 </style>
