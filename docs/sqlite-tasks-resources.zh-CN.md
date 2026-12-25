@@ -25,7 +25,7 @@
 | 任务 | 保存一项可随时执行的工作，按需开启定时执行 | 同一份任务定义，所有运行共用历史和工作目录，每次产出单独保存 |
 | 资源库 | 跨项目复用资料、提示词、模板与连接信息 | 按稳定 ID 引用，记录每次实际使用的版本 |
 
-**智能操作的边界**　用户在普通会话或临时会话中选中内置 `$codepaw` 技能，通过本机 MCP 操作任务、待办、资源、项目、快捷指令和会话。不另设 Agent 窗口。技能和服务随应用更新，工作区保存技能启用状态和操作二次确认选项。普通技能副本和间接引用没有内置权限。
+**智能操作的边界**　用户在普通会话或临时会话中选中内置 `$codepaw` 技能，通过本机 MCP 操作任务、待办、资源、项目、快捷指令、会话和设置。技能和服务随应用更新，工作区保存技能启用状态和操作二次确认选项。普通技能副本和间接引用没有内置权限。
 
 `commands` 模块仅向交互会话开放，按现有项目路径管理快捷指令。读取命令正文、编辑、删除、启动和停止均核对指令 ID 与版本。启动时只使用已保存的配置，复用终端的实例记录、并发检查和停止逻辑。列表返回实例 ID、状态和时间，环境变量只返回名称。多实例停止必须指定实例 ID。技能操作二次确认和指令执行前确认合并为一次启动确认。
 
@@ -33,7 +33,52 @@
 
 服务按会话分配本机连接凭证，每轮开始时重新校验授权，结束时让本轮请求失效。凭证和单次确认结果不写入数据库。通过 `@` 引用的会话正文仍只在当轮可读。服务只开放 `list_modules`、`list_actions`、`describe_action`、`execute_action` 四个工具。客户端根据权限筛选操作，校验参数后复用现有业务接口。通知只传递请求标识，由持有授权的窗口领取请求。接口不能转发任意 Board 方法、SQL 或系统命令。
 
-操作二次确认在「资源库 → Skills → codepaw」详情页控制，默认开启，切换后立即写入工作区。只有明确保存关闭状态时，后续调用才跳过弹窗。已弹出的请求仍需用户处理，超时、拒绝或授权失效后停止。关闭二次确认后，操作白名单、会话和任务授权、参数及版本校验保持不变。
+### 内置 MCP 操作
+
+按 `list_modules` → `list_actions` → `describe_action` 查询当轮可用操作、字段和确认要求。列表有下一页时传回 `nextOffset` 或会话的 `nextCursor`。涉及版本的操作必须使用刚查询的 `id` 和 `revision`，发生冲突后先核对变化。
+
+| 模块 | 操作 | 调用要点 |
+| --- | --- | --- |
+| `tasks` | `list`、`get`、`create`、`update`、`duplicate`、`delete`、`preview_schedule`、`pause`、`resume`、`cancel` | `cancel` 只移除计划。指定已有项目目录时校验 TASK.md，防止覆盖。复制后使用独立目录，清除计划、目标会话和内置授权 |
+| `tasks` | `run`、`retry`、`stop`、`runs`、`diagnose`、`result`、`compare`、`preview`、`get_memory`、`update_memory` | `retry` 沿用原记录的参数和计划时间。取消排队时在同一事务核对版本与状态。预览只接受本次产出清单中的文件，省略文件时返回过滤后的输入快照。写记忆须携带上次读取的 `hash` |
+| `todos` | `list`、`get`、`create`、`update`、`complete`、`reopen`、`delete`、`run`、`run_many`、`queue`、`prioritize`、`unqueue`、`pause_queue`、`resume_queue`、`set_concurrency` | 批量执行按 `items` 中的 ID 和版本逐项排队，入队前复核当轮授权。编辑省略 `refs` 会保留原引用 |
+| `resources` | `list`、`get`、`create`、`update`、`duplicate`、`delete`、`create_group`、`update_group`、`organize`、`used_by`、`capabilities` | 自定义字段和引用按数组整体替换。可整理技能与 MCP，能力查询省略启动配置和凭据 |
+| `projects` | `list`、`add`、`remove`、`move`、`create_group`、`update_group`、`delete_group`、`reorder_group`、`status`、`branches`、`ports`、`stop_port` | `paths` 替换整组成员。仅移除项目列表条目，保留磁盘文件。停止服务须匹配进程标识和端口 |
+| `commands` | `list`、`get`、`create`、`update`、`delete`、`duplicate`、`reorder`、`scripts`、`import_scripts`、`run`、`stop`、`restart` | 导入只保存指令。重启须指定实例，启动前再次校验指令版本 |
+| `conversations` | `list`、`mark`、`rename`、`archive`、`unarchive` | 按标题和标记筛选，列表不返回正文或预览。不能归档发起操作的会话 |
+| `settings` | `models`、`get`、`update`、`set_theme`、`set_time_zone` | 只接受已列出的字段。查询不返回代理配置，不能通过设置关闭操作确认或授予完全访问 |
+
+`tasks.create` 省略 `model`、`effort`、`access` 时沿用面板的默认模型、推理强度和访问权限。模型或推理强度传空字符串表示跟随 Codex。切换模型后，未指定的推理强度跟随新模型。`access` 只能显式指定 `read-only` 或 `workspace`。若默认权限为完全访问，继承该权限须由用户单独确认。`create`、`update`、`duplicate` 成功时直接返回实际保存的 `model`、`effort`、`access`。空模型跟随 Codex，空推理强度跟随模型。
+
+授权聊天调用 `tasks.runs` 可按执行时间、状态和来源查找 `runId`。对单次运行，`tasks.result` 在产出信息中附带诊断，`tasks.diagnose` 仅返回诊断和配置，不读取任务正文或结果文件。使用 `execute_action` 传入下面的参数。省略 `runId` 时默认检查最近一次，无执行记录时 `run` 为 `null`。
+
+```json
+{"module":"tasks","action":"diagnose","params":{"id":"任务 ID","runId":"执行记录 ID"}}
+```
+
+- `task`、`defaults`、`currentWindowsSandbox` 表示当前任务、当前面板默认值和当前工作目录的沙箱状态。
+- `run.configured` 记录当次执行的模型、强度和权限。旧记录仅从原始输入快照读取这三个字段。`configurationSource` 标明来自运行记录、快照或未知。
+- `run.effectiveAccess` 标明启动、恢复或复用会话时的权限，`accessSource` 标明来源。旧记录可依据明确的只读错误或只读降级标记回推。`threadModel`、`threadEffort` 来自会话响应，`turn` 是发送给 `turn/start` 的选项。
+- `run.messageSent` 为 `true` 表示已接收，为 `false` 表示确认未发送，为 `null` 表示无法确认。结合 `turnId`、`stage`、`error`、`reasonCode` 和 `downgradeReason` 判断。收到会话编号不代表消息已发送。
+- `run.windowsSandbox` 是执行前通过 `config/read` 和 `windowsSandbox/readiness` 获取的模式、就绪状态和观测时间。只提取白名单状态，不读取日志，不回传配置原文。沙箱状态与 Codex 返回的文件权限分别记录，不能仅凭当前沙箱状态断定历史失败原因。
+
+内置 MCP 在 `tasks` 和 `resources` 的 `create`、`update` 操作中支持模板参数。`describe_action` 返回控件类型、默认值格式、日期预设和示例。下面的 `execute_action` 调用会创建一个手动任务，运行时用日历选择起止日期。
+
+```json
+{
+  "module": "tasks",
+  "action": "create",
+  "params": {
+    "name": "工作回顾",
+    "text": "整理 {{时间段}} 的工作记录",
+    "params": [{ "name": "时间段", "kind": "range", "required": true }]
+  }
+}
+```
+
+外层 `params` 是操作输入，内层 `params` 是控件定义。未定义的占位符继承引用资源的同名参数，否则成为必填文本。更新按名称替换整项，省略保留，传空数组恢复自动推断和继承。定时任务可用 `preset: "lastWeek"` 等动态默认值。`get` 返回控件类型、约束、预设和是否有默认值，省略固定默认值。运行时可在 `tasks.run` 传 `values` 指定本次值，或用 `prompt: true` 让用户在 CodePaw 填写，两者不能同时使用。取消、超时或本轮授权失效后不排队。
+
+操作二次确认在「资源库 → Skills → codepaw」详情页控制，默认开启，切换后立即写入工作区。只有明确保存关闭状态时，后续调用才跳过弹窗。已弹出的请求仍需用户处理，超时、拒绝或授权失效后停止。关闭二次确认后，新任务继承完全访问权限、任务内置授权、全部会话授权、指定工作目录与指令自身的执行前确认仍会单独提示。操作白名单、会话和任务授权、参数及版本校验保持不变。
 
 任务另存 `appAccess`，计入运行前校验。未设置的任务保持原有行为。只读任务可以查项目、资源目录、任务和执行状态。用户可以额外允许新增待办。无论手动还是定时触发，任务都不能通过此接口启动其他任务或给自己提权。会话记录沿用单独的范围授权。详见[内置技能使用指南](guide.zh-CN.md#用内置技能操作-codepaw)。
 

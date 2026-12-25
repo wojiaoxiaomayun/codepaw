@@ -7,6 +7,7 @@ import {
   CalendarClock,
   ClipboardList,
   ChevronRight,
+  CircleAlert,
   Copy,
   FileText,
   FolderOpen,
@@ -34,6 +35,7 @@ import {
   live,
   levels,
   runStates,
+  runThread,
   planLabel,
   pickTaskFolder,
   formatTime,
@@ -235,7 +237,9 @@ async function stop(r: Run) {
   const s = sessionFor(r)
   if (r.status === 'queued') {
     try {
-      await writeStore('RecordTask', r.id, { status: 'interrupted', error: '已取消排队' })
+      const task = taskList.value.find((t) => t.id === r.taskId)
+      if (!task) throw Error('任务已变化，请刷新后重试')
+      await writeStore('CancelQueuedTask', r.taskId, task.revision, r.id)
     } catch (e) {
       toast(message(e))
     }
@@ -496,6 +500,7 @@ function ask(t: Task) {
                 <td>
                   <div class="run-status">
                     <span :class="['state', r.status]" :title="runError(r)">{{ runStates[r.status] }}</span>
+                    <span v-if="r.readOnlyFallback" class="level warning" title="本次运行仅获只读权限">只读</span>
                     <span v-if="r.result && r.level" :class="['level', r.level]">{{ levels[r.level] }}</span>
                   </div>
                 </td>
@@ -514,8 +519,16 @@ function ask(t: Task) {
                 </td>
                 <td class="operations">
                   <div class="row">
-                    <button v-if="r.threadId" class="plain" @click.stop="conversation(r)">
+                    <button v-if="runThread(r)" class="plain" @click.stop="conversation(r)">
                       <MessageCircle :size="16" />{{ r.status === 'waiting' ? '去回复' : '查看会话' }}
+                    </button>
+                    <button
+                      v-else-if="r.status === 'failed' && runError(r)"
+                      class="plain"
+                      :aria-expanded="expanded === r.id"
+                      @click.stop="toggleRun(r.id)"
+                    >
+                      <CircleAlert :size="16" />{{ expanded === r.id ? '收起原因' : '查看原因' }}
                     </button>
                     <button v-if="live(r)" class="plain" @click.stop="stop(r)">
                       <Square :size="14" />停止
@@ -528,13 +541,16 @@ function ask(t: Task) {
                     >
                       <RotateCcw :size="15" />{{ r.status === 'skipped' ? '补跑' : '重试' }}
                     </button>
-                    <button v-else-if="!r.threadId" class="plain" @click.stop="toggleRun(r.id)">详情</button>
+                    <button v-else-if="!runThread(r)" class="plain" @click.stop="toggleRun(r.id)">详情</button>
                   </div>
                 </td>
               </tr>
               <tr v-if="expanded === r.id" class="run-info">
                 <td colspan="7">
                   <div class="run-details">
+                    <p v-if="r.readOnlyFallback && runThread(r)" class="warning">
+                      Codex 本次仅允许只读。请在会话中查看结果，部分文件可能未写入。任务仍保留项目编辑设置。
+                    </p>
                     <p v-if="runError(r)" :class="{ failed: r.status === 'failed' }">{{ r.error }}</p>
                     <dl class="stats">
                       <div>
@@ -950,6 +966,7 @@ function ask(t: Task) {
   background: color-mix(in srgb, currentColor 10%, transparent);
 }
 .operations .row {
+  gap: 8px;
   justify-content: flex-end;
 }
 .entry-row .plain {

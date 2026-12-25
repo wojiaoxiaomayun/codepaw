@@ -85,7 +85,7 @@ import AccessMenu from './AccessMenu.vue'
 import Settings from './Settings.vue'
 import Quota from './Quota.vue'
 import PortServices from './PortServices.vue'
-import { accents, savedSettings, type Preferences } from './defaults'
+import { accents, light, savedSettings, type Preferences } from './defaults'
 import { useThemeIcons } from './icons'
 import { appVersion, updateHint, useAutoUpdate } from './updates'
 import { loadEditors } from './editors'
@@ -131,8 +131,7 @@ if (customButtons) {
   )
 }
 
-const light = ref(localStorage.getItem('codepaw.theme') === 'light'),
-  collapsed = ref(false)
+const collapsed = ref(false)
 provide('light', light)
 const grouped = ref(false),
   columns = ref(false),
@@ -282,7 +281,6 @@ function key(e: KeyboardEvent) {
       break
   }
 }
-watch(light, (v) => localStorage.setItem('codepaw.theme', v ? 'light' : 'dark'))
 onMounted(() => {
   startTasks()
   void loadEditors()

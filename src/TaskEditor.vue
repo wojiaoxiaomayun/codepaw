@@ -434,7 +434,7 @@ async function save(start = false) {
           <small v-if="original && form.workspace !== original.workspace && !duplicate"
             >原目录与历史文件保留在原位置。</small
           >
-          <div class="setting">
+          <div class="setting task-options">
             <span class="row"><Cpu :size="17" />模型与权限</span>
             <div class="inline opts ml">
               <SessionOptions
@@ -628,6 +628,9 @@ async function save(start = false) {
 .task-directory .plain {
   color: var(--accent);
 }
+.task-options {
+  flex-wrap: wrap;
+}
 .opts {
   min-width: 0;
   color: var(--normal);
@@ -635,6 +638,9 @@ async function save(start = false) {
 }
 .opts :deep(.choice-trigger) {
   max-width: 100%;
+}
+.opts :deep(button.choice-trigger.access .truncate) {
+  display: block;
 }
 .opts :deep(.choice-trigger:not(.caution, :hover, .expanded)) {
   background: var(--raised);

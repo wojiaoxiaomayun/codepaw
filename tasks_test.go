@@ -238,6 +238,44 @@ func TestTaskLifecycle(t *testing.T) {
 		t.Fatal("deleted reports")
 	}
 }
+func TestReviewedTaskQueue(t *testing.T) {
+	b := testBoard(t, t.TempDir())
+	task := testTask(t, b)
+	mustOK(t, b.SaveTask(task, "参数 {{范围}}", ""))
+	task, err := getTask(b.store.db, task.ID)
+	mustOK(t, err)
+	id, err := b.QueueReviewedTask(task.ID, task.Revision)
+	mustOK(t, err)
+	if b.CancelQueuedTask(task.ID, "stale", id) == nil || b.CancelQueuedTask("other", task.Revision, id) == nil {
+		t.Fatal("accepted stale cancellation")
+	}
+	mustOK(t, b.CancelQueuedTask(task.ID, task.Revision, id))
+	if _, err := b.QueueReviewedRetry(task.ID, "stale", id); err == nil {
+		t.Fatal("accepted stale retry")
+	}
+	retry, err := b.QueueReviewedRetry(task.ID, task.Revision, id)
+	mustOK(t, err)
+	c, err := b.ClaimTask(t.Context(), retry, task.Revision)
+	mustOK(t, err)
+	if c.Run.Retry != id || b.CancelQueuedTask(task.ID, task.Revision, retry) == nil {
+		t.Fatal("cancelled a running worker")
+	}
+	_, err = b.RecordTask(retry, runProgress{Status: "running", ReadOnlyFallback: true})
+	mustOK(t, err)
+	_, err = b.RecordTask(retry, runProgress{Status: "done"})
+	mustOK(t, err)
+	record, err := getRun(b.store.db, retry)
+	mustOK(t, err)
+	saved, err := getTask(b.store.db, task.ID)
+	mustOK(t, err)
+	if !record.ReadOnlyFallback || saved.Access != task.Access || saved.Revision != task.Revision {
+		t.Fatal("read-only fallback should only affect this run")
+	}
+	if _, err = b.QueueReviewedRetry(task.ID, task.Revision, retry); err == nil {
+		t.Fatal("retried a successful run")
+	}
+}
+
 func TestTaskMemory(t *testing.T) {
 	b := testBoard(t, t.TempDir())
 	d := testTask(t, b)

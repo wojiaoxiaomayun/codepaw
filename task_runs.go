@@ -44,6 +44,11 @@ type taskRun struct {
 	Summary    string          `json:"summary"`
 	Result     json.RawMessage `json:"result,omitempty"`
 	Files      []taskFile      `json:"files"`
+
+	ReadOnlyFallback bool                  `json:"readOnlyFallback,omitempty"`
+	Configured       *taskRunConfig        `json:"configured,omitempty"`
+	WindowsSandbox   *windowsSandboxStatus `json:"windowsSandbox,omitempty"`
+	Runtime          *taskRuntime          `json:"runtime,omitempty"`
 }
 
 func insertRun(tx *sql.Tx, r taskRun) error {
@@ -96,6 +101,8 @@ func (b *Board) ClaimTask(ctx context.Context, id, revision string) (out claim, 
 			return errConflict
 		}
 		r.Status = "running"
+		r.Configured = t.runConfig()
+		r.Runtime = &taskRuntime{Stage: "prepare"}
 		r.Start = time.Now().UnixMilli()
 		loc, err := workspaceLocation(tx)
 		if err != nil {
@@ -112,6 +119,7 @@ func (b *Board) ClaimTask(ctx context.Context, id, revision string) (out claim, 
 	}
 	// The claim is durable before any file I/O. A crash can
 	// interrupt this run, but another worker cannot dispatch it a second time.
+	out.Run.WindowsSandbox = b.taskSandbox(ctx, t.Workspace)
 	err = s.prepare(ctx, t, &out)
 	if err != nil {
 		cause := err.Error()
@@ -236,16 +244,44 @@ func (s *workspaceStore) prepare(ctx context.Context, t taskDefinition, out *cla
 	if err != nil {
 		return err
 	}
-	return changed(s.db.ExecContext(ctx, "UPDATE task_runs SET snapshot=? WHERE id=? AND status='running'", string(snapshot), out.Run.ID))
+	sandbox, err := json.Marshal(out.Run.WindowsSandbox)
+	if err != nil {
+		return err
+	}
+	return changed(s.db.ExecContext(ctx, "UPDATE task_runs SET snapshot=?,body=json_set(body,'$.windowsSandbox',json(?)) WHERE id=? AND status='running'", string(snapshot), string(sandbox), out.Run.ID))
 }
 
 type runProgress struct {
-	ThreadID string `json:"threadId"`
-	TurnID   string `json:"turnId"`
-	Tokens   int64  `json:"tokens"`
-	Summary  string `json:"summary"`
-	Status   string `json:"status"`
-	Error    string `json:"error"`
+	Runtime  *taskRuntime `json:"runtime,omitempty"`
+	ThreadID string       `json:"threadId"`
+	TurnID   string       `json:"turnId"`
+	Tokens   int64        `json:"tokens"`
+	Summary  string       `json:"summary"`
+	Status   string       `json:"status"`
+	Error    string       `json:"error"`
+
+	ReadOnlyFallback bool `json:"readOnlyFallback,omitempty"`
+}
+
+// A worker may have claimed the run while the user was reviewing the request.
+// Never record an interruption for a worker that is still executing.
+func (b *Board) CancelQueuedTask(id, revision, runID string) error {
+	s, err := b.library()
+	if err != nil {
+		return err
+	}
+	return s.write(func(tx *sql.Tx) error {
+		t, err := getTask(tx, id)
+		if err != nil || t.Revision != revision {
+			return errConflict
+		}
+		r, err := getRun(tx, runID)
+		if err != nil || r.TaskID != id || r.Status != "queued" {
+			return errConflict
+		}
+		r.Status, r.End, r.Error = "interrupted", time.Now().UnixMilli(), "已取消排队"
+		return replaceRun(tx, r, "queued")
+	})
 }
 
 func (b *Board) RecordTask(id string, progress runProgress) (r taskRun, err error) {
@@ -264,6 +300,10 @@ func (b *Board) RecordTask(id string, progress runProgress) (r taskRun, err erro
 	}
 	if progress.ThreadID != "" {
 		r.ThreadID = progress.ThreadID
+	}
+	r.ReadOnlyFallback = r.ReadOnlyFallback || progress.ReadOnlyFallback
+	if progress.Runtime != nil {
+		r.Runtime = progress.Runtime
 	}
 	if progress.TurnID != "" {
 		r.TurnID = progress.TurnID

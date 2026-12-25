@@ -1,5 +1,5 @@
 import { computed, ref, watch } from 'vue'
-import { appInstructions, appEnabled, type TaskAccess } from './codepaw'
+import { taskAppInstructions, appEnabled, type TaskAccess } from './codepaw'
 import { call } from 'mygo-runtime'
 import { timeZone } from './timeZone'
 import { collection, nativeStore, writeStore, refreshStore, schedulerError } from './store'
@@ -15,6 +15,8 @@ import {
   openTask,
   type Thread,
   type Session,
+  type TaskJob,
+  type TaskRuntime,
 } from './board'
 import { savedSettings, type SessionConfig } from './defaults'
 import { busyThreads, destination, followTurn, withExecution } from './todoRuns'
@@ -69,6 +71,10 @@ export type Run = {
   lastMissed: number
   output: string
   threadId: string
+  configured?: SessionConfig
+  windowsSandbox?: WindowsSandboxStatus
+  runtime?: TaskRuntime
+  readOnlyFallback?: boolean
   turnId: string
   tokens: number
   summary: string
@@ -76,6 +82,12 @@ export type Run = {
   level: '' | 'normal' | 'warning' | 'abnormal' | 'unknown'
   files: { path: string; size: number }[]
   result?: { fields?: Record<string, string | number | boolean | null>; metrics?: Record<string, number> }
+}
+export type WindowsSandboxStatus = {
+  observedAt: number
+  mode: 'elevated' | 'unelevated' | 'mxc' | 'disabled' | 'unknown'
+  readiness: 'ready' | 'notConfigured' | 'updateRequired' | 'unknown'
+  enabled: boolean | null
 }
 type Claim = { run: Run; zone: string; text: string; resources: Resource[] }
 export const taskList = computed(() => collection<Task>('tasks'))
@@ -136,7 +148,6 @@ export function newTask(): Task {
   const plan = newPlan()
   return {
     ...sessionDefaults.value,
-    access: 'workspace',
     id: crypto.randomUUID(),
     revision: '',
     name: '',
@@ -164,15 +175,21 @@ export function planLabel(p: Schedule) {
         : schedulerKinds[p.kind]
   return prefix + ' ' + p.time
 }
+// Older versions saved the provisional thread/start ID even if the message
+// never left CodePaw. Completed legacy runs can predate turn tracking.
+export function runThread(r: Run) {
+  return r.turnId || r.status === 'done' || r.status === 'waiting' || r.tokens > 0 ? r.threadId : ''
+}
 export const sessionFor = (r: Run) =>
-  sessions.value.find((s) => s.taskRun === r.id || (r.threadId && r.threadId === s.threadId))
+  sessions.value.find((s) => s.taskRun === r.id || (s.threadId && s.threadId === runThread(r)))
 export function conversation(r: Run) {
   const s = sessionFor(r)
   if (s) return openTask(s)
   if (live(r)) return toast('请在执行此任务的窗口中查看')
-  if (r.threadId)
+  const threadId = runThread(r)
+  if (threadId)
     void openThread({
-      id: r.threadId,
+      id: threadId,
       cwd: r.workspace,
       updatedAt: r.created / 1000,
       name: taskList.value.find((t) => t.id === r.taskId)?.name,
@@ -195,10 +212,7 @@ function prompt(t: Task, c: Claim) {
   const context = c.resources.map(resourceText)
   return [
     c.text,
-    t.appAccess
-      ? appInstructions +
-        (t.appAccess === 'todos' ? '\n本次任务仅可查询元数据与新增待办。' : '\n本次任务仅可查询元数据。')
-      : '',
+    t.appAccess ? taskAppInstructions(t.appAccess) : '',
     ...context,
     t.history
       ? '[会话记录授权] 可按需查阅' +
@@ -255,6 +269,7 @@ async function launch(t: Task, r: Run, target: Todo) {
   let prior: SessionConfig | undefined
   let claimed = false
   let finished = false
+  const runtime: TaskRuntime = { stage: 'prepare' }
   try {
     const c = await writeStore<Claim>('ClaimTask', r.id, t.revision)
     claimed = true
@@ -270,27 +285,34 @@ async function launch(t: Task, r: Run, target: Todo) {
     s.taskRun = r.id
     const startTokens = s.tokens
     Object.assign(s, { model: t.model || (s.loaded ? s.model : ''), access: t.access, effort: t.effort })
-    const sending = send(
-      s,
-      { text, files: [], mcp: taskMcp(t.refs, c.resources) },
-      { appAccess: t.appAccess, paths: t.paths, historyRun: t.history ? r.id : undefined },
-    )
-    if (!s.active && !s.starting && s.status === 'idle') throw Error('任务未能启动，请检查连接或目标会话')
-    const tracking = followTurn(s, async (progress) => {
+    const job: TaskJob = {
+      runtime,
+      appAccess: t.appAccess,
+      paths: t.paths,
+      historyRun: t.history ? r.id : undefined,
+    }
+    const sending = send(s, { text, files: [], mcp: taskMcp(t.refs, c.resources) }, job)
+    if (!s.active && !s.starting) throw Error('任务未能启动，请检查连接或目标会话')
+    const tracking = followTurn(s, async (progress, turnId) => {
       const settled = !['running', 'waiting'].includes(progress.status)
       const summary = settled
         ? s.items
             .findLast(
               (i) =>
                 i.type === 'agentMessage' &&
-                i.turnId === s.turnTime?.turnId &&
+                i.turnId === turnId &&
                 (!i.phase || i.phase === 'final_answer'),
             )
             ?.text?.slice(0, 1000)
         : ''
       const updated = await writeStore<Run>('RecordTask', r.id, {
         ...progress,
-        turnId: s.turnId || s.turnTime?.turnId || '',
+        // thread/start alone does not create readable history. Only publish
+        // a link after Codex has accepted a turn for this run.
+        threadId: turnId ? progress.threadId : '',
+        turnId,
+        runtime: { ...runtime, stage: turnId ? 'execution' : runtime.stage },
+        readOnlyFallback: !!turnId && job.readOnlyFallback,
         summary: summary || '',
         tokens: Math.max(0, s.tokens - startTokens),
       })
@@ -301,6 +323,7 @@ async function launch(t: Task, r: Run, target: Todo) {
   } catch (e) {
     if (claimed && !finished) {
       const failed = await writeStore<Run>('RecordTask', r.id, {
+        runtime,
         status: signal.aborted ? 'interrupted' : 'failed',
         error: signal.aborted ? '已停止准备，未发送给 Codex' : message(e),
       })
@@ -341,7 +364,7 @@ function pump() {
       t.session === 'target'
         ? t.target
         : t.session === 'previous'
-          ? runs.value.find((x) => x.taskId === t.id && x.threadId && same(x.workspace, t.workspace))
+          ? runs.value.find((x) => x.taskId === t.id && runThread(x) && same(x.workspace, t.workspace))
               ?.threadId
           : ''
     const ready = () =>

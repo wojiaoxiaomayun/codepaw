@@ -200,7 +200,7 @@ func (s *workspaceStore) tick(now int64, online bool) error {
 	}
 }
 func newRun(t taskDefinition, source string, now int64) taskRun {
-	return taskRun{ID: uuid.NewString(), TaskID: t.ID, Workspace: t.Workspace, Created: now, Source: source, Status: "queued", Level: "unknown", Files: []taskFile{}}
+	return taskRun{ID: uuid.NewString(), TaskID: t.ID, Workspace: t.Workspace, Configured: t.runConfig(), Created: now, Source: source, Status: "queued", Level: "unknown", Files: []taskFile{}}
 }
 
 func (b *Board) QueueTask(id, retry string) (string, error) {
@@ -219,6 +219,13 @@ func (b *Board) QueueReviewedTask(id, revision string) (string, error) {
 		return "", errConflict
 	}
 	return b.queueTask(id, "", revision, nil)
+}
+
+func (b *Board) QueueReviewedRetry(id, revision, retry string) (string, error) {
+	if revision == "" || retry == "" {
+		return "", errConflict
+	}
+	return b.queueTask(id, retry, revision, nil)
 }
 
 func (b *Board) queueTask(id, retry, revision string, values paramValues) (string, error) {
@@ -246,6 +253,9 @@ func (b *Board) queueTask(id, retry, revision string, values paramValues) (strin
 			prev, err := getRun(tx, retry)
 			if err != nil || prev.TaskID != id {
 				return errors.New("找不到原运行")
+			}
+			if revision != "" && prev.Status != "failed" && prev.Status != "interrupted" && prev.Status != "skipped" {
+				return errors.New("只能重试失败、中断或跳过的记录")
 			}
 			r.Retry = prev.ID
 			r.Planned = prev.Planned

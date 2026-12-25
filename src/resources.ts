@@ -3,6 +3,8 @@ import { collection, library } from './store'
 import { appEnabled, builtins } from './codepaw'
 import type { McpSpec } from './mcp'
 import type { Parameter } from './parameters'
+import type { Todo } from './todos'
+import type { Task } from './tasks'
 
 export type Resource = {
   builtin?: boolean
@@ -41,6 +43,23 @@ export const ordinaryResources = computed(() =>
 export const folders = computed(() => resources.value.filter((r) => r.kind === '分组'))
 export const pickedText = ref('')
 export const byId = (id: string) => resources.value.find((r) => r.id === id)
+export function resourceUsages(id: string) {
+  return [
+    ...resourceDocs.value
+      .filter((r) => r.refs.includes(id))
+      .map((r) => ({ module: 'resources', id: r.id, name: r.name })),
+    ...collection<Task>('tasks')
+      .filter((t) => t.refs.includes(id))
+      .map((t) => ({ module: 'tasks', id: t.id, name: t.name })),
+    ...collection<Todo>('todos')
+      .filter((t) => t.resourceIds?.includes(id))
+      .map((t) => ({
+        module: 'todos',
+        id: t.id,
+        name: t.title.slice(0, 32) || t.files?.names.join('、') || '未命名待办',
+      })),
+  ] as const
+}
 export function folderPath(id: string) {
   const names: string[] = []
   const seen = new Set<string>()

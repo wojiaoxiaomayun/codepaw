@@ -238,15 +238,33 @@ func TestAppLocalCodex(t *testing.T) {
 	b.rpc = c
 	ctx, cancel := context.WithTimeout(t.Context(), 35*time.Second)
 	defer cancel()
+	access := "workspace"
 	call := func(method string, p object) string {
-		p["access"] = "workspace"
+		p["access"] = access
 		data, _ := json.Marshal(p)
 		res, err := b.Request(ctx, method, string(data))
 		mustOK(t, err)
 		return res
 	}
-	var reply struct{ Thread struct{ ID string } }
+	var reply struct {
+		Thread         struct{ ID string }
+		Sandbox        struct{ Type string }
+		ApprovalPolicy string
+	}
 	mustOK(t, json.Unmarshal([]byte(call("thread/start", object{"cwd": home, "codePawApp": true})), &reply))
+	if reply.ApprovalPolicy != "on-request" {
+		t.Fatalf("unexpected approval policy %q", reply.ApprovalPolicy)
+	}
+	// An isolated Windows profile may only allow read-only turns. Verify
+	// the local MCP service works with that narrower file policy as well.
+	switch reply.Sandbox.Type {
+	case "readOnly":
+		access = "read-only"
+	case "workspaceWrite":
+	default:
+		t.Fatalf("unexpected sandbox %q", reply.Sandbox.Type)
+	}
+	t.Logf("requested workspace, running turns with %s", access)
 	id := reply.Thread.ID
 	round := int32(1)
 	start := func() {

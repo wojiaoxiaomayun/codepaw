@@ -37,7 +37,7 @@ const lockName = (item: Todo) => 'codepaw.todo.run.' + item.id
 
 // The view may unmount while an approval dialog or the conversation is open.
 // Follow this turn until it settles, independently of the current route.
-export async function followTurn(s: Session, onUpdate: (run: TodoRun) => Promise<void>) {
+export async function followTurn(s: Session, onUpdate: (run: TodoRun, turnId: string) => Promise<void>) {
   const id = crypto.randomUUID()
   await new Promise<void>((resolve, reject) => {
     let pending = Promise.resolve()
@@ -49,6 +49,9 @@ export async function followTurn(s: Session, onUpdate: (run: TodoRun) => Promise
           : s.status === 'idle'
             ? 'failed'
             : s.status
+      // Capture both identifiers before queuing the write. A fast turn can
+      // already have finished by the time the previous write resolves.
+      const turnId = s.turnId || s.turnTime?.turnId || ''
       const run: TodoRun = {
         id,
         key: s.key,
@@ -63,7 +66,7 @@ export async function followTurn(s: Session, onUpdate: (run: TodoRun) => Promise
       }
       const settled = !s.active && !s.prompts.length
       if (settled) stop()
-      pending = pending.then(() => onUpdate(run))
+      pending = pending.then(() => onUpdate(run, turnId))
       pending.then(
         () => {
           if (settled) resolve()
@@ -74,7 +77,7 @@ export async function followTurn(s: Session, onUpdate: (run: TodoRun) => Promise
         },
       )
     }
-    const stop = watch(() => [s.active, s.status, s.prompts.length, s.threadId], sync)
+    const stop = watch(() => [s.active, s.status, s.prompts.length, s.taskRun ? s.turnId : s.threadId], sync)
     sync()
   })
 }
@@ -231,13 +234,20 @@ export function setConcurrency(value: number) {
     toast('并发上限未能保存')
   }
 }
-export function pauseQueue(value: boolean) {
+function applyPause(value: boolean) {
   paused.value = value
   if (!value) {
     dispatchEnabled = true
     heldProjects.clear()
     schedule()
   }
+}
+export async function saveQueuePause(value: boolean) {
+  await writeStore('SetQueueOption', 'queuePaused', Number(value))
+  applyPause(value)
+}
+export function pauseQueue(value: boolean) {
+  applyPause(value)
   if (nativeStore()) return saveOption('queuePaused', Number(value))
   try {
     localStorage.setItem(pauseKey, JSON.stringify({ value, id: crypto.randomUUID() }))
@@ -255,21 +265,37 @@ export function executeTodo(todo: Todo) {
   queueTasks([todo])
 }
 export async function queueTasks(items: Todo[]) {
-  if (!connected.value) return toast('请先连接 Codex')
-  if (!queuedTodos.value.length) {
-    pauseQueue(false)
-  }
-  dispatchEnabled = true
-  let at = Math.max(Date.now(), (queuedTodos.value.at(-1)?.queue?.at ?? 0) + 1)
   try {
-    for (const todo of items) {
-      if (!todo.cwd || todo.queue || isRunning(todo) || startingTodos.has(todo.id)) continue
-      await queueTodo(todo, at++)
-    }
+    await enqueueTodos(items)
   } catch (e) {
     toast(message(e))
   }
-  schedule()
+}
+export async function enqueueTodos(items: Todo[], check?: () => Promise<void>) {
+  if (!connected.value) throw Error('请先连接 Codex')
+  if (!queuedTodos.value.length) {
+    if (check) {
+      await check()
+      if (paused.value || heldProjects.size) await saveQueuePause(false)
+    } else pauseQueue(false)
+  }
+  dispatchEnabled = true
+  let at = Math.max(Date.now(), (queuedTodos.value.at(-1)?.queue?.at ?? 0) + 1)
+  const queued: string[] = []
+  try {
+    for (const todo of items) {
+      if (check) await check()
+      if (!todo.cwd || todo.queue || isRunning(todo) || startingTodos.has(todo.id)) continue
+      await queueTodo(todo, at++)
+      queued.push(todo.id)
+    }
+  } catch (e) {
+    if (queued.length) throw Error('已排队 ' + queued.length + ' 项，后续停止 · ' + message(e))
+    throw e
+  } finally {
+    schedule()
+  }
+  return queued
 }
 export async function changeQueue(todo: Todo, first = false) {
   if (!todo.queue || startingTodos.has(todo.id)) return

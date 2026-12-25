@@ -350,6 +350,7 @@ defineExpose({ toBottom, reviewCurrent })
         <img src="./crew.webp" alt="" draggable="false" />
         <h3>{{ s.cwd ? nameOf(s.cwd) : '开始新会话' }}</h3>
         <p v-if="isTemporary(s.cwd)">文件保存在独立目录，关闭后可从历史会话继续。</p>
+        <p v-else-if="s.threadId">这段会话暂无可显示的消息。</p>
         <p v-else>{{ s.cwd ? '输入任务，开始这个项目的会话' : '可以先写任务，再选择项目或临时会话' }}</p>
       </div>
       <div class="message-list" ref="list" :style="{ height: total + 'px' }">

@@ -231,7 +231,7 @@ function drop(event: DragEvent) {
         </div>
         <div v-if="s.problem" class="error">
           {{ s.problem }}
-          <button v-if="!s.items.length && s.threadId && !s.active" class="plain" @click="loadTurns(s)">
+          <button v-if="s.historyLoadFailed && !s.items.length && s.threadId && !s.active" class="plain" @click="loadTurns(s)">
             重新读取
           </button>
         </div>

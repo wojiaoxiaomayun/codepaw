@@ -1,4 +1,4 @@
-import { computed, reactive, watch } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import { profileKeys, profileValue, saveProfile } from './profile'
 import accents from './accents.json'
 
@@ -6,6 +6,8 @@ export type Access = 'read-only' | 'workspace' | 'full'
 export type SessionConfig = { model: string; effort: string; access: Access }
 
 export { accents }
+export const light = ref(localStorage.getItem('codepaw.theme') === 'light')
+watch(light, (v) => localStorage.setItem('codepaw.theme', v ? 'light' : 'dark'))
 
 export const markdownThemes = { codepaw: 'CodePaw', github: 'GitHub', notion: 'Notion' } as const
 export const radiusStyles = { square: '直角', compact: '微圆角', classic: '经典', round: '圆润' } as const

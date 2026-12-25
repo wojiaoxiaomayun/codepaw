@@ -1,4 +1,4 @@
-;async (page) => {
+async (page) => {
   page.setDefaultTimeout(5500)
   page.setDefaultNavigationTimeout(30000)
   const errors = []
@@ -27,6 +27,31 @@
       window.dispatchEvent(new Event('focus'))
     }
     const records = (window.records = { tasks: [], todos: [], resources: [], runs: [] })
+    window.legacyUnsent = () => {
+      // Older versions saved a provisional thread ID even if turn/start never ran.
+      const run = records.runs[0]
+      run.threadId = 'unsent'
+      run.error = 'Codex 仅允许只读，已切换到只读模式。消息未发送，请确认权限后重试。'
+      delete run.runtime
+      delete run.windowsSandbox
+      delete run.configured
+      window.snapshotRun = run.id
+      window.oldTab = {
+        id: run.threadId,
+        cwd: run.workspace,
+        name: '未发送的任务',
+        updatedAt: Date.now() / 1000,
+      }
+      version++
+      window.dispatchEvent(new Event('focus'))
+      return run.id
+    }
+    const documents = new Map()
+    const memories = new Map()
+    const options = { concurrency: '3' }
+    let archived = false,
+      chatName = '项目讨论'
+    window.queued = []
     window.threads = []
     window.released = []
     const chatPrefs = JSON.parse(sessionStorage.chatPrefs || '{}')
@@ -74,6 +99,13 @@
       },
       async call(method, ...args) {
         const [a, b, c, d] = JSON.parse(JSON.stringify(args))
+        if (method === 'Board.TaskSandboxStatus')
+          return { observedAt: Date.now(), mode: 'elevated', readiness: 'ready', enabled: true }
+        if (method === 'Board.TaskRunConfigs') {
+          if (b.includes(window.snapshotRun))
+            return { [window.snapshotRun]: { model: 'older-model', effort: 'medium', access: 'workspace' } }
+          return {}
+        }
         if (method === 'Board.ImportProfile' || method === 'Board.SaveProfile') {
           if (method === 'Board.ImportProfile') Object.assign(window.profile, a, { profileImported: '1' })
           else window.profile[a] = b
@@ -85,6 +117,12 @@
           const id = crypto.randomUUID()
           sessionStorage[id] = a
           return id
+        }
+        if (method === 'Board.PutTodoFiles') return void (sessionStorage[a] = b)
+        if (method === 'Board.SetQueueOption') {
+          options[a] = String(b)
+          version++
+          return
         }
         if (method === 'Board.TodoFiles') return sessionStorage[a]
         if (method === 'Board.SaveRecovery') return void (sessionStorage.recovery = a)
@@ -99,7 +137,7 @@
               ...window.profile,
               timeZone: 'Asia/Shanghai',
               todosImported: '1',
-              concurrency: '3',
+              ...options,
               codepawSkill,
               codepawConfirmation: sessionStorage.codepawConfirmation,
             },
@@ -146,6 +184,25 @@
         if (method === 'Board.NewTemporaryWorkspace') return temporaryRoot + '\\T'
         if (method === 'Board.TrayState' || method === 'Board.ReserveSlot') return true
         if (method === 'Board.Projects') return ['D:\\Example']
+        if (method === 'Board.ProjectScripts')
+          return {
+            manager: 'npm',
+            scripts: { build: 'HIDDEN_BODY', publish: 'deploy', test: 'test', 'bad;cmd': 'no' },
+          }
+        if (method === 'Board.GitStatus')
+          return { root: a, branch: 'main', files: [{ path: 'README.md', kind: 'M', staged: false }] }
+        if (method === 'Board.ListPortServices')
+          return [
+            {
+              id: 'service1',
+              pid: 45,
+              name: 'vite',
+              source: 'command',
+              project: 'D:\\Example',
+              addresses: ['127.0.0.1:51389'],
+              executable: 'HIDDEN_EXE',
+            },
+          ]
         if (method === 'Board.CommandStart') {
           window.lastStart = [a, b]
           return 'cmd-' + ++window.commandStarts
@@ -165,19 +222,52 @@
           return
         }
         if (method === 'Board.TaskRoot') return 'D:\\Tasks'
+        if (method === 'Board.TaskDocument') return documents.get(a)
+        if (method === 'Board.DeleteResource' || (method === 'Board.ManageTask' && c === 'delete')) {
+          const k = method === 'Board.DeleteResource' ? 'resources' : 'tasks'
+          records[k] = records[k].filter((t) => t.id !== a || t.revision !== b)
+          version++
+          return
+        }
+        if (method === 'Board.SchedulePreview') return [Date.now() + 60000]
+        if (method === 'Board.TaskMemory') return memories.get(a) || { text: '', hash: '' }
+        if (method === 'Board.SaveTaskMemory') {
+          memories.set(a, { text: d, hash: crypto.randomUUID() })
+          version++
+          return
+        }
+        if (method === 'Board.TaskPreview')
+          return b
+            ? 'test report'
+            : JSON.stringify({
+                text: '记录',
+                task: { hash: 'HIDDEN_HASH' },
+                resources: [{ name: 'test', kind: 'Skill', text: 'HIDDEN_SKILL' }],
+              })
+        if (method === 'Board.QueueTaskWithParams') {
+          window.queued.push({ id: a, revision: b, values: c })
+          if (!window.runWithPolicy) return 'run-with-params'
+        }
         if (method === 'Board.SaveTodo' || method === 'Board.SaveResource' || method === 'Board.SaveTask') {
           const key =
             method === 'Board.SaveTodo' ? 'todos' : method === 'Board.SaveResource' ? 'resources' : 'tasks'
           const data = key === 'todos' ? JSON.parse(a) : a
-          if (key === 'tasks')
-            Object.assign(data, { workspace: 'D:\\Tasks\\' + data.name, approval: 'reviewed', hash: 'x' })
+          if (key === 'tasks') {
+            documents.set(a.id, { hash: 'x', text: b })
+            Object.assign(data, {
+              workspace: data.workspace || 'D:\\Tasks\\' + data.name,
+              approval: 'reviewed',
+              hash: 'x',
+            })
+          }
           version++
           if (key !== 'todos') data.revision = String(version)
           records[key] = [...records[key].filter((t) => t.id !== data.id), data]
           return
         }
-        if (method === 'Board.QueueTask') {
+        if (method === 'Board.QueueTask' || method === 'Board.QueueTaskWithParams') {
           const task = records.tasks.find((t) => t.id === a)
+          const values = method === 'Board.QueueTask' ? records.runs.find((r) => r.id === b)?.values : c
           // Exercise jobs targeting an already enabled interactive chat.
           if (window.taskTarget)
             Object.assign(task, { session: 'target', target: window.taskTarget, workspace: 'D:\\Temp\\T' })
@@ -186,6 +276,10 @@
             id,
             taskId: a,
             workspace: task.workspace,
+            configured: { model: task.model, effort: task.effort, access: task.access },
+            values,
+            labels: values,
+            retry: method === 'Board.QueueTask' ? b : '',
             source: 'manual',
             created: Date.now(),
             status: 'queued',
@@ -198,29 +292,66 @@
         if (method === 'Board.ClaimTask') {
           const run = Object.assign(records.runs[0], {
             status: 'running',
+            windowsSandbox: {
+              observedAt: Date.now(),
+              mode: 'unknown',
+              readiness: 'notConfigured',
+              enabled: false,
+            },
             start: Date.now(),
             output: 'outputs\\run1',
           })
           version++
-          return structuredClone({ run, zone: 'Asia/Shanghai', text: '整理待办', resources: [] })
+          const text = run.values ? '整理 ' + run.values.时间段 : '整理待办'
+          return structuredClone({ run, zone: 'Asia/Shanghai', text, resources: [] })
         }
         if (method === 'Board.RecordTask') {
           version++
-          return structuredClone(Object.assign(records.runs[0], b))
+          if (b.threadId && !b.turnId) window.prematureLink = b.threadId
+          // RecordTask keeps the database run ID, not followTurn's tracker ID.
+          const run = records.runs.find((r) => r.id === a)
+          return structuredClone(Object.assign(run, b, { id: a }))
         }
         if (method === 'Board.Request') {
           const p = JSON.parse(b)
+          if (a === 'model/list')
+            return JSON.stringify({
+              data: ['standard', 'task-pro'].map((model, i) => ({
+                model,
+                displayName: i ? 'Task Pro' : 'Standard',
+                isDefault: i === 0,
+                defaultReasoningEffort: 'medium',
+                supportedReasoningEfforts: [{ reasoningEffort: 'medium' }, { reasoningEffort: 'high' }],
+              })),
+            })
           if (a === 'thread/read' && p.threadId === window.taskTarget)
             return JSON.stringify({
               thread: { id: p.threadId, cwd: 'D:\\Temp\\T', status: { type: 'idle' } },
             })
+          if (a === 'thread/read') {
+            const run = records.runs.find((r) => r.threadId === p.threadId && r.turnId)
+            if (run)
+              return JSON.stringify({
+                thread: { id: p.threadId, cwd: run.workspace, status: { type: 'idle' } },
+              })
+            if (p.threadId === 'unsent') window.openedUnsent = true
+          }
           if (a === 'thread/start' || a === 'thread/resume') {
             const id = p.threadId || crypto.randomUUID()
             window.threads.push(p)
             return JSON.stringify({
               thread: { id, cwd: p.cwd },
-              sandbox: { type: 'workspaceWrite' },
-              approvalPolicy: 'on-request',
+              // A resumed thread can report its previous model.
+              model: p.threadId ? 'standard' : p.model,
+              sandbox: {
+                type:
+                  window.runWithPolicy?.sandbox ||
+                  { workspace: 'workspaceWrite', 'read-only': 'readOnly', full: 'dangerFullAccess' }[
+                    p.access
+                  ],
+              },
+              approvalPolicy:
+                window.runWithPolicy?.approval || (p.access === 'full' ? 'never' : 'on-request'),
             })
           }
           if (a === 'turn/start') {
@@ -230,12 +361,22 @@
             window.emit('turn/started', { threadId: p.threadId, turn })
             return JSON.stringify({ turn })
           }
+          if (a === 'thread/name/set') chatName = p.name
+          if (a === 'thread/turns/list' && p.threadId === 'unsent') {
+            window.emptyReads = (window.emptyReads || 0) + 1
+            throw Error(
+              'thread unsent is not materialized yet; thread/turns/list is unavailable before first user message',
+            )
+          }
+          if (a === 'thread/archive' || a === 'thread/unarchive') archived = a === 'thread/archive'
+          if (a === 'thread/list' && !!p.archived !== archived) return JSON.stringify({ data: [] })
           if (a === 'thread/list')
             return JSON.stringify({
               data: [
+                ...(window.oldTab ? [window.oldTab] : []),
                 {
                   id: 'other',
-                  name: '项目讨论',
+                  name: chatName,
                   cwd: 'D:\\Example',
                   preview: 'HIDDEN_MESSAGE',
                   updatedAt: 123123,
@@ -339,7 +480,33 @@
     'missing or sticky grant',
   )
   const modules = await result(await start(undefined, undefined, {}, 'list_modules'))
-  check(modules.length === 6 && modules.some((m) => m.module === 'commands'), 'missing commands module')
+  check(modules.length === 7 && modules.some((m) => m.module === 'settings'), 'missing module')
+  const catalog = {}
+  for (const { module } of modules) {
+    const actions = await result(await start(module, undefined, {}, 'list_actions'))
+    catalog[module] = actions.map((a) => a.action)
+    check(
+      actions.length && new Set(catalog[module]).size === actions.length,
+      'duplicate or missing actions in ' + module,
+    )
+    for (const { action, policy } of actions) {
+      const { inputSchema: s, outputDescription } = await result(
+        await start(module, action, {}, 'describe_action'),
+      )
+      if (
+        module === 'tasks' &&
+        ['create', 'update', 'duplicate', 'runs', 'diagnose', 'result'].includes(action)
+      )
+        check(!!outputDescription, 'missing response docs for ' + action)
+      check(
+        policy &&
+          s.additionalProperties === false &&
+          s.required.every((k) => s.properties[k]) &&
+          Object.values(s.properties).every((v) => v.description && v.type),
+        'bad schema ' + module + '.' + action,
+      )
+    }
+  }
   const target = { path: 'D:\\Example' }
   const commandRef = ({ id, revision }) => ({ ...target, id, revision })
   const spec = await result(await start('commands', 'create', {}, 'describe_action'))
@@ -487,10 +654,49 @@
   await result(removing)
   await button('开发服务', rail).waitFor({ state: 'hidden' })
   check((await exec('commands', 'list', target)).total === 1, 'wrong command removed')
+  const schema = async (module, action) =>
+    (await result(await start(module, action, {}, 'describe_action'))).inputSchema
+  const createTask = await schema('tasks', 'create')
   check(
-    (await result(await start('tasks', 'create', {}, 'describe_action'))).inputSchema.properties.history,
-    'missing schema',
+    createTask.properties.history && createTask.examples[0].text.includes('{{时间段}}'),
+    'missing template example',
   )
+  for (const module of ['tasks', 'resources']) {
+    for (const action of ['create', 'update']) {
+      const { items } = (await schema(module, action)).properties.params
+      check(
+        items.properties.kind.enum.length === 8 &&
+          items.properties.preset.enum.includes('lastWeek') &&
+          items.additionalProperties === false,
+        'missing parameter schema',
+      )
+    }
+  }
+  check(!(await schema('resources', 'create_group')).properties.params, 'group supports parameters')
+  check((await schema('tasks', 'run')).properties.prompt.type === 'boolean', 'no interactive run')
+  const period = { name: '时间段', kind: 'range' }
+  const draft = { name: '工作回顾', text: '整理 {{时间段}} 的工作记录' }
+  for (const params of [
+    {},
+    [null],
+    [{ name: '时间段' }],
+    [period, period],
+    [{ ...period, kind: 'calendar' }],
+    [{ ...period, name: '错别字' }],
+    [{ ...period, required: 1 }],
+    [{ ...period, preset: 'yesterday', value: '2026-01-01 至 2026-01-02' }],
+    [{ ...period, preset: 'lastYear' }],
+    [{ ...period, kind: 'date', preset: 'month' }],
+    [{ ...period, value: '2026-01-04 至 2026-01-01' }],
+    [{ ...period, kind: 'text', value: 'password=example' }],
+    [{ ...period, kind: 'single', options: ['A', 'A'] }],
+    [{ ...period, kind: 'number', min: 2, max: 1 }],
+    [{ ...period, kind: 'resource', value: 'codepaw:skill' }],
+    [{ ...period, access: 'full' }],
+  ])
+    await exec('tasks', 'create', { ...draft, params }, true)
+  await exec('tasks', 'create', { ...draft, params: [period], kind: 'daily', time: '08:00' }, true)
+  check(!(await exec('tasks', 'list', {})).total, 'invalid parameter definition saved')
   await exec('tasks', 'create', { name: 'oops', text: 'noop', access: 'full' }, true)
   await exec('resources', 'create', { name: 'X', text: 'password=example' }, true)
   await exec('conversations', 'delete', {}, true)
@@ -534,10 +740,16 @@
     (await exec('projects', 'list', { query: '文档组' })).items[0].paths.includes('D:\\Example'),
     'group not updated',
   )
-  await exec('tasks', 'create', { name: '拒绝空范围', text: '整理', groupId: group.id, history: 'projects' }, true)
+  await exec(
+    'tasks',
+    'create',
+    { name: '拒绝空范围', text: '整理', groupId: group.id, history: 'projects' },
+    true,
+  )
   id = await start('tasks', 'create', {
     name: '内容核对',
-    text: '根据格式整理一周的记录',
+    text: '根据格式整理 {{时间段}} 的记录',
+    params: [{ ...period, preset: 'lastWeek' }],
     refs: [template.id],
     groupId: dest.id,
     history: 'projects',
@@ -547,6 +759,7 @@
   })
   await approval.waitFor()
   check((await approval.innerText()).includes('D:\\Example'), 'scope not visible')
+  await approval.getByText('时间段 · 日期范围 · 必填 · 默认 上周').waitFor()
   await gap(button('拒绝'), button('允许一次'))
   await shot('approval')
   await page.setViewportSize({ width: 510, height: 620 })
@@ -554,7 +767,7 @@
   await fits(approval.locator('.editor-body'))
   await shot('approval-narrow')
   await button('允许一次').click()
-  await result(id)
+  const weekly = await result(id)
   check(
     await page.evaluate(
       () => window.records.tasks[0].paths.length === 1 && window.records.tasks[0].plan.days[0] === 5,
@@ -562,6 +775,406 @@
     'task scope',
   )
   await page.setViewportSize({ width: 1280, height: 850 })
+  const key = ({ id, revision }) => ({ id, revision })
+  async function allow(module, action, params) {
+    const id = await start(module, action, params)
+    await page.waitForFunction(
+      (id) => window.responses[id] || document.querySelector('dialog.app-approval[open]'),
+      id,
+    )
+    if (await page.evaluate((id) => !!window.responses[id], id))
+      throw Error(
+        module +
+          '.' +
+          action +
+          ' expected approval ' +
+          JSON.stringify(await page.evaluate((id) => window.responses[id], id)),
+      )
+    await button('允许一次', approval).click()
+    return result(id)
+  }
+  const saved = await allow('tasks', 'get', key(weekly))
+  check(saved.params[0].preset === 'lastWeek' && saved.params[0].hasDefault, 'missing date preset')
+  const manual = await allow('tasks', 'update', { ...key(weekly), params: [period], kind: 'manual' })
+  const ref = key(manual)
+  const manualDoc = await allow('tasks', 'get', ref)
+  check(
+    manualDoc.params[0].kind === 'range' &&
+      manualDoc.params[0].required &&
+      !manualDoc.params[0].hasDefault &&
+      manualDoc.text === saved.text,
+    'failed to clear the preset',
+  )
+  const form = page.locator('.parameter-dialog[open]')
+  const prompt = { ...ref, prompt: true }
+  await page.locator('.tasks-nav').click()
+  await button('立即执行', page.locator('.task-card')).click()
+  await form.getByTitle('时间段开始日期').waitFor()
+  await form.getByTitle('时间段结束日期').waitFor()
+  await button('取消', form).click()
+  await page.locator('nav button').filter({ hasText: '会话面板' }).click()
+  await exec('tasks', 'run', ref, true)
+  await exec('tasks', 'run', { ...prompt, values: {} }, true)
+  await exec('tasks', 'run', { ...ref, values: { 时间段: '上周' } }, true)
+  id = await start('tasks', 'run', prompt)
+  await button('取消', form).click()
+  await result(id, true)
+  id = await start('tasks', 'run', prompt)
+  await form.waitFor()
+  await page.evaluate((id) => window.emit('codepaw/app/closed', { id }), id)
+  await form.waitFor({ state: 'hidden' })
+  await result(id, true)
+  check(await page.evaluate(() => window.queued.length === 0), 'cancelled parameter request queued a task')
+  id = await start('tasks', 'run', prompt)
+  const from = form.getByTitle('时间段开始日期')
+  const until = form.getByTitle('时间段结束日期')
+  await from.waitFor()
+  await gap(from, until)
+  await button('上周', form).hover()
+  await shot('range-empty')
+  await button('上周', form).click()
+  await page.setViewportSize({ width: 480, height: 640 })
+  await fits(form.locator('.editor-body'))
+  await gap(button('今天', form), button('昨天', form))
+  await button('上周', form).focus()
+  check((await button('上周', form).getAttribute('aria-pressed')) === 'true', 'preset not selected')
+  await shot('range-selected')
+  await form.getByTitle('清空时间段').click()
+  await button('继续执行', form).click()
+  await form.getByRole('alert').waitFor()
+  check(
+    (await from.innerText()).includes('选择日期') && (await until.innerText()).includes('选择日期'),
+    'dates not cleared',
+  )
+  await button('今天', form).click()
+  await form.getByTitle('清空时间段').click()
+  await from.click()
+  const calendar = page.locator('.date-panel:popover-open')
+  await calendar.waitFor()
+  const box = await calendar.boundingBox()
+  check(box.x >= 0 && box.y >= 0 && box.x + box.width <= 480 && box.y + box.height <= 640, 'calendar clipped')
+  await shot('range-calendar')
+  const days = calendar.locator('[data-date]:not(.outside)')
+  const first = await days.nth(0).getAttribute('data-date')
+  const last = await days.nth(5).getAttribute('data-date')
+  await days.nth(0).click()
+  await until.click()
+  await days.nth(5).click()
+  await button('继续执行', form).click()
+  await approval.getByText('根据格式整理 ' + first + ' 至 ' + last + ' 的记录').waitFor()
+  await button('允许一次', approval).click()
+  check((await result(id)).status === 'queued', 'interactive run not queued')
+  const queued = await page.evaluate(() => window.queued[0])
+  check(
+    queued.id === ref.id &&
+      queued.revision === ref.revision &&
+      queued.values.时间段 === first + ' 至 ' + last,
+    'calendar dates lost',
+  )
+  await page.setViewportSize({ width: 1280, height: 850 })
+  await allow('tasks', 'run', { ...ref, values: { 时间段: '2026-01-01 至 2026-01-31' } })
+  check(
+    await page.evaluate(
+      () =>
+        window.queued[1].values.时间段 === '2026-01-01 至 2026-01-31' &&
+        window.records.tasks[0].params[0].value === '',
+    ),
+    'run changed the template',
+  )
+  const tpl = await exec('resources', 'create', {
+    name: '工作模板',
+    text: '{{时间段}} {{份数}} {{内容}} {{主题}}',
+    params: [
+      period,
+      { name: '份数', kind: 'number', min: 1, max: 3, value: '2' },
+      { name: '内容', kind: 'multi', options: ['进度', '计划'], value: '["计划"]' },
+    ],
+  })
+  const edited = await allow('resources', 'update', { ...key(tpl), params: [{ ...period, preset: 'month' }] })
+  const fields = (await allow('resources', 'get', key(edited))).params
+  check(
+    fields[0].preset === 'month' &&
+      fields[1].max === 3 &&
+      fields[2].options.length === 2 &&
+      fields[3].kind === 'text' &&
+      fields.every((p) => !('value' in p)),
+    'resource controls lost or defaults exposed',
+  )
+  id = await start('tasks', 'create', {
+    name: '引用测试',
+    text: '查看 {{资料}}',
+    params: [{ name: '资料', kind: 'resource', value: edited.id }],
+  })
+  await approval.getByText('资源 · 工作模板', { exact: true }).waitFor()
+  await button('拒绝', approval).click()
+  await result(id, true)
+  const reset = await allow('resources', 'update', { ...key(edited), params: [] })
+  check(
+    (await allow('resources', 'get', key(reset))).params.every((p) => p.kind === 'text'),
+    'definitions not reset',
+  )
+  const settingsBefore = await exec('settings', 'get', {})
+  check(
+    !('proxyAddress' in settingsBefore) && settingsBefore.timeZone === 'Asia/Shanghai',
+    'private settings',
+  )
+  await exec('settings', 'update', { proxyAddress: 'test' }, true)
+  await exec('settings', 'update', { access: 'full' }, true)
+  await exec('settings', 'set_time_zone', { timeZone: 'Invalid/Zone' }, true)
+  const theme = settingsBefore.theme === 'dark' ? 'light' : 'dark'
+  await allow('settings', 'set_theme', { theme })
+  check((await page.evaluate(() => localStorage.getItem('codepaw.theme'))) === theme, 'theme persistence')
+  await allow('settings', 'set_theme', { theme: settingsBefore.theme })
+  const radius = settingsBefore.radius === 'round' ? 'compact' : 'round'
+  check((await allow('settings', 'update', { radius })).radius === radius, 'radius update')
+  await allow('settings', 'update', { radius: settingsBefore.radius })
+  check(Array.isArray((await exec('settings', 'models', {})).items), 'model catalog')
+
+  const marked = key(chats.items[0])
+  await allow('conversations', 'mark', { ...marked, pinned: true, favorite: true })
+  const pinned = (await exec('conversations', 'list', { pinned: true, favorite: true })).items[0]
+  await exec('conversations', 'mark', { ...marked, favorite: false }, true)
+  await allow('conversations', 'rename', { ...key(pinned), name: '开发讨论' })
+  check((await exec('conversations', 'list', { query: '开发' })).items.length === 1, 'chat title')
+  await allow('conversations', 'archive', key(pinned))
+  check((await exec('conversations', 'list', { archived: true })).items.length === 1, 'archive')
+  await allow('conversations', 'unarchive', key(pinned))
+  check((await exec('projects', 'status', target)).items[0].path === 'README.md', 'status')
+  const services = await exec('projects', 'ports', target)
+  check(services.total === 1 && !JSON.stringify(services).includes('HIDDEN_EXE'), 'ports')
+  await exec('projects', 'stop_port', { id: 'service1', port: 1234 }, true)
+  const tempGroup = await exec('projects', 'create_group', { name: '空组' })
+  await allow('projects', 'reorder_group', { groupId: tempGroup.id, direction: 'up' })
+  await allow('projects', 'update_group', { groupId: tempGroup.id, name: '测试项目', paths: [target.path] })
+  check(
+    (await exec('projects', 'list', {})).items[0].paths.includes(target.path),
+    'project order or membership',
+  )
+  await allow('projects', 'delete_group', { groupId: tempGroup.id })
+
+  const scripts = await exec('commands', 'scripts', target)
+  check(
+    scripts.items.filter((s) => s.available).length === 3 &&
+      !scripts.items.find((s) => s.name === 'bad;cmd').available &&
+      !JSON.stringify(scripts).includes('HIDDEN_BODY'),
+    'script availability',
+  )
+  const imported = await allow('commands', 'import_scripts', { ...target, scripts: ['build', 'publish'] })
+  check(imported[1].confirm && imported[0].revision, 'imported command revision')
+  await exec('commands', 'import_scripts', { ...target, scripts: ['build'] }, true)
+  const copied = await allow('commands', 'duplicate', commandRef(imported[0]))
+  await allow('commands', 'reorder', { ...commandRef(copied), direction: 'up' })
+  for (const cmd of [copied, ...imported]) await allow('commands', 'delete', commandRef(cmd))
+
+  const nested = await allow('resources', 'update', {
+    ...key(reset),
+    favorite: true,
+    refs: [template.id],
+    fields: [{ name: '说明', value: '检查 {{日期}}' }],
+    params: [{ name: '日期', kind: 'date' }],
+  })
+  const extended = await allow('resources', 'get', key(nested))
+  check(
+    extended.favorite &&
+      extended.fields[0].name === '说明' &&
+      extended.refs[0] === template.id &&
+      extended.params.some((p) => p.kind === 'date'),
+    'resource fields and refs',
+  )
+  await exec('resources', 'update', { ...key(template), refs: [nested.id] }, true)
+  await exec(
+    'resources',
+    'update',
+    { ...key(template), fields: [{ name: 'password', value: 'unsafe' }] },
+    true,
+  )
+  const copy = await allow('resources', 'duplicate', key(nested))
+  const moved = await allow('resources', 'organize', { ...key(copy), favorite: false, parent: folder.id })
+  check(!moved.favorite && moved.parent === folder.id, 'move copy')
+  await allow('resources', 'delete', key(moved))
+  await exec('resources', 'delete', key(folder), true)
+  await exec('resources', 'update_group', { ...key(folder), parent: folder.id }, true)
+  const detailTodo = await allow('todos', 'create', {
+    title: '测试项目',
+    ...target,
+    access: 'read-only',
+    target: 'other',
+    refs: [template.id],
+  })
+  const changed = await allow('todos', 'update', { ...key(detailTodo), title: '检查项目' })
+  const full = await allow('todos', 'get', key(changed))
+  check(
+    full.target === 'other' &&
+      full.resourceIds.includes(template.id) &&
+      full.access === 'read-only' &&
+      full.files.includes('格式'),
+    'todo attachment or target lost',
+  )
+  const uses = await exec('resources', 'used_by', key(template))
+  check(new Set(uses.items.map((u) => u.module)).size === 3, 'missing resource usage')
+  await exec('resources', 'delete', key(template), true)
+  await exec('todos', 'run_many', { items: [key(changed), key(changed)] }, true)
+  await exec('todos', 'set_concurrency', { concurrency: 9 }, true)
+  await allow('todos', 'set_concurrency', { concurrency: 2 })
+  await allow('todos', 'pause_queue', {})
+  const queue = await exec('todos', 'queue', {})
+  check(queue.paused && queue.concurrency === 2, 'queue settings')
+  const firstTodo = await exec('todos', 'create', { ...target, title: '暂停中的待办' })
+  await page.evaluate((id) => {
+    const todo = window.records.todos.find((t) => t.id === id)
+    todo.queue = { at: Date.now(), wasDone: false }
+    todo.revision = crypto.randomUUID()
+    window.syncConfirmation('enabled')
+  }, firstTodo.id)
+  const secondTodo = await exec('todos', 'create', { ...target, title: '接下来' })
+  const batch = await allow('todos', 'run_many', { items: [key(changed), key(secondTodo)] })
+  check(
+    batch.paused && batch.queued.join() === [changed.id, secondTodo.id].join(),
+    'batch order or pause lost',
+  )
+  const waiting = (await exec('todos', 'queue', {})).items
+  await allow('todos', 'prioritize', key(waiting[2]))
+  const reordered = (await exec('todos', 'queue', {})).items
+  check(reordered[0].id === secondTodo.id, 'priority')
+  for (const item of reordered) {
+    const unqueued = await allow('todos', 'unqueue', key(item))
+    await allow('todos', 'delete', key(unqueued))
+  }
+  await allow('todos', 'resume_queue', {})
+  await allow('todos', 'set_concurrency', { concurrency: 3 })
+
+  const dates = await exec('tasks', 'preview_schedule', { kind: 'weekly', days: [1], time: '09:00' })
+  check(dates.next.length && dates.timeZone === 'Asia/Shanghai', 'schedule preview')
+  await exec('tasks', 'preview_schedule', { kind: 'once', date: '2027-02-29', time: '12:00' }, true)
+  await exec('tasks', 'update', { ...ref, notify: 'issue' }, true)
+  await exec('tasks', 'update', { ...ref, model: 'unknown' }, true)
+  const mem = await allow('tasks', 'get_memory', ref)
+  await allow('tasks', 'update_memory', { ...ref, hash: mem.hash, memory: '上次进度' })
+  await exec('tasks', 'update_memory', { ...ref, hash: mem.hash, memory: '覆盖' }, true)
+  check((await allow('tasks', 'get_memory', ref)).text === '上次进度', 'memory lost')
+  const advanced = await allow('tasks', 'update', {
+    ...ref,
+    structured: true,
+    notify: 'issue',
+    session: 'target',
+    target: 'other',
+    workspace: target.path,
+    access: 'read-only',
+    history: 'all',
+    appAccess: 'read',
+  })
+  const adv = await allow('tasks', 'get', key(advanced))
+  check(
+    adv.session === 'target' &&
+      adv.target === 'other' &&
+      adv.history === 'all' &&
+      adv.appAccess === 'read' &&
+      adv.structured &&
+      adv.notify === 'issue' &&
+      adv.access === 'read-only',
+    'advanced task options',
+  )
+  const duplicate = await allow('tasks', 'duplicate', key(advanced))
+  const dup = await allow('tasks', 'get', key(duplicate))
+  check(
+    dup.appAccess === 'none' &&
+      dup.session === 'new' &&
+      dup.workspace !== target.path &&
+      dup.status === 'manual',
+    'task copy inherited execution scope',
+  )
+  await allow('tasks', 'delete', key(duplicate))
+  await page.evaluate(
+    (taskId) =>
+      window.records.runs.push({
+        taskId,
+        id: 'sample',
+        status: 'done',
+        source: 'manual',
+        start: 1,
+        created: 1,
+        files: [{ path: 'report.txt', size: 11 }],
+        result: { fields: { state: 'ok' } },
+      }),
+    advanced.id,
+  )
+  await syncPreference('enabled')
+  const run = { id: advanced.id, runId: 'sample' }
+  check((await exec('tasks', 'runs', { id: advanced.id, status: 'done' })).total === 1, 'result filter')
+  check((await allow('tasks', 'result', run)).result.fields.state === 'ok', 'structured result')
+  const diagnosticCall = await start('tasks', 'diagnose', run)
+  await approval.getByText('诊断任务权限、沙箱与发送状态').waitFor()
+  await fits(approval)
+  await shot('task-diagnose')
+  await page.setViewportSize({ width: 510, height: 620 })
+  await fits(approval)
+  await fits(approval.locator('.editor-body'))
+  await gap(button('拒绝', approval), button('允许一次', approval))
+  await button('允许一次', approval).focus()
+  await shot('task-diagnose-narrow')
+  await button('允许一次', approval).click()
+  const old = await result(diagnosticCall)
+  await page.setViewportSize({ width: 1280, height: 850 })
+  check(
+    old.run.configured === null && old.run.windowsSandbox === null && old.run.effectiveAccess === null,
+    'current settings substituted for missing history',
+  )
+  check(
+    !JSON.stringify(old).includes('HIDDEN_') && !old.run.result && !old.run.summary,
+    'diagnostics leaked input or output',
+  )
+  await exec('tasks', 'diagnose', { id: advanced.id, runId: 'missing' }, true)
+  // Failure to receive a turn/start reply is ambiguous. An accepted turn is
+  // positive evidence, even if execution subsequently fails.
+  await page.evaluate(() => {
+    const r = window.records.runs.find((row) => row.id === 'sample')
+    const turn = { model: 'task-pro', effort: 'high', access: 'read-only' }
+    Object.assign(r, {
+      status: 'failed',
+      error: 'token=HIDDEN_SECRET',
+      configured: { ...turn, access: 'workspace' },
+      runtime: { stage: 'turn/start', turn, threadSource: 'start', effectiveAccess: 'read-only' },
+    })
+  })
+  await syncPreference('enabled')
+  const unknownDelivery = await allow('tasks', 'diagnose', run)
+  check(
+    unknownDelivery.run.messageSent === null && !JSON.stringify(unknownDelivery).includes('HIDDEN_SECRET'),
+    'ambiguous delivery or secret leaked',
+  )
+  await page.evaluate(() => {
+    const r = window.records.runs.find((row) => row.id === 'sample')
+    Object.assign(r, {
+      status: 'done',
+      error: '',
+      turnId: 'accepted',
+      threadId: 'accepted-thread',
+      readOnlyFallback: true,
+    })
+  })
+  await syncPreference('enabled')
+  const delivered = await allow('tasks', 'result', run)
+  check(
+    delivered.messageSent &&
+      delivered.turnId === 'accepted' &&
+      delivered.threadId === 'accepted-thread' &&
+      delivered.turn.model === 'task-pro' &&
+      delivered.turn.access === 'read-only' &&
+      delivered.configured.access === 'workspace' &&
+      delivered.readOnlyFallback &&
+      delivered.reasonCode === 'access_downgraded',
+    'accepted read-only turn not diagnosed',
+  )
+  check(
+    (await allow('tasks', 'compare', { id: advanced.id, source: 'manual' })).items[0].fields.state === 'ok',
+    'structured comparison',
+  )
+  check((await allow('tasks', 'preview', { ...run, file: 'report.txt' })).text === 'test report', 'output')
+  check(
+    !(await allow('tasks', 'preview', run)).text.includes('HIDDEN_'),
+    'snapshot included private metadata',
+  )
+  await exec('tasks', 'preview', { ...run, file: '../report.txt' }, true)
   id = await start('resources', 'get', { id: template.id, revision: template.revision })
   await approval.waitFor()
   await page.evaluate(() => window.complete())
@@ -686,9 +1299,16 @@
   await exec('commands', 'delete', commandRef(original), true)
   const actions = await result(await start('tasks', undefined, {}, 'list_actions'))
   check(
-    actions.every((a) => a.policy === '无需确认'),
+    actions.every((a) =>
+      ['create', 'update', 'duplicate', 'update_memory'].includes(a.action)
+        ? a.policy.includes('单独确认')
+        : a.policy === '无需确认',
+    ),
     'stale tool list policy',
   )
+  const scoped = await start('tasks', 'create', { name: '权限', text: '检查', appAccess: 'read' })
+  await button('拒绝', approval).click()
+  await result(scoped, true)
   const current = (await exec('todos', 'list', {})).items[0]
   await exec('todos', 'reopen', { id: current.id, revision: current.revision })
   check(await page.evaluate(() => !window.records.todos[0].done), 'direct write failed')
@@ -698,15 +1318,116 @@
     'direct read failed',
   )
   check(!(await approval.count()), 'unexpected dialog while disabled')
+  // Save non-factory defaults through the actual settings page while an
+  // authorized chat remains open. Both task entry points use the new values.
+  await button('设置').click()
+  await settings.getByRole('tab', { name: '模型与权限' }).click()
+  const pickDefault = async (kind, label) => {
+    await settings.locator('button.' + kind).click()
+    await page
+      .locator('.choice-panel:popover-open')
+      .getByRole('option')
+      .filter({ hasText: label })
+      .first()
+      .click()
+  }
+  await pickDefault('model', 'Task Pro')
+  await pickDefault('effort', '高')
+  await pickDefault('access', '完全访问权限')
+  await button('保存设置', settings).click()
+  await settings.waitFor({ state: 'hidden' })
+  const checkDefaults = (task, access) =>
+    check(
+      task.model === 'task-pro' && task.effort === 'high' && task.access === access,
+      'incorrect task defaults: ' + JSON.stringify([task.model, task.effort, task.access]),
+    )
+  checkDefaults((await exec('settings', 'models', {})).defaults, 'full')
+  const defaultTask = { name: '继承默认值', text: '报告' }
+  const rejectedFull = await start('tasks', 'create', defaultTask)
+  await approval.getByText(/沿用面板默认的完全访问权限/).waitFor()
+  await button('拒绝', approval).click()
+  await result(rejectedFull, true)
+  check(
+    (await exec('tasks', 'list', { query: defaultTask.name })).total === 0,
+    'full access saved without approval',
+  )
+  const inherited = await allow('tasks', 'create', defaultTask)
+  checkDefaults(inherited, 'full')
+  await exec('tasks', 'create', { ...defaultTask, access: 'full' }, true)
+  await page.locator('.tasks-nav').click()
+  await button('新建任务').first().click()
+  const checkEditor = async (access) => {
+    for (const [kind, label] of [
+      ['model', 'Task Pro'],
+      ['effort', '高'],
+      ['access', access],
+    ]) {
+      const control = modal.locator('.opts button.' + kind)
+      check((await control.getAttribute('title')).includes(label), 'new task ' + kind + ' not inherited')
+      const caption = control.locator('.truncate')
+      check((await caption.isVisible()) && (await caption.innerText()) === label, 'hidden task ' + kind)
+      await fits(caption)
+    }
+    await gap(modal.locator('.opts button.model'), modal.locator('.opts button.effort'))
+    await gap(modal.locator('.opts button.effort'), modal.locator('.opts button.access'))
+    await fits(modal.locator('.opts'))
+  }
+  const checkTaskMenu = async (kind, label) => {
+    const control = modal.locator('.opts button.' + kind)
+    await control.hover()
+    await control.focus()
+    await control.press('ArrowDown')
+    const panel = page.locator('.choice-panel:popover-open')
+    await panel.getByRole('option', { selected: true }).filter({ hasText: label }).waitFor()
+    const box = await panel.boundingBox()
+    const view = page.viewportSize()
+    check(
+      box.x >= 0 && box.y >= 0 && box.x + box.width <= view.width && box.y + box.height <= view.height,
+      'task menu outside window',
+    )
+    return panel
+  }
+  await checkEditor('完全访问')
+  await checkTaskMenu('access', '完全访问')
+  await page.keyboard.press('Escape')
+  await shot('task-defaults')
+  const modelPanel = await checkTaskMenu('model', 'Task Pro')
+  await modelPanel.getByRole('option').filter({ hasText: '跟随 Codex 设置' }).click()
+  check((await modal.locator('.opts button.model').innerText()).includes('Standard'), 'clear task model')
+  check((await modal.locator('.opts button.effort').innerText()).includes('中'), 'reset task effort')
+  await button('取消', modal).click()
+  await exec('settings', 'update', { access: 'read-only' })
+  checkDefaults(await exec('tasks', 'get', key(inherited)), 'full')
+  await exec('tasks', 'delete', key(inherited))
+  const readDefault = await exec('tasks', 'create', defaultTask)
+  checkDefaults(readDefault, 'read-only')
+  checkDefaults(await exec('tasks', 'get', key(readDefault)), 'read-only')
+  await exec('tasks', 'delete', key(readDefault))
+  const custom = await exec('tasks', 'create', { ...defaultTask, model: 'standard', access: 'workspace' })
+  check(
+    custom.model === 'standard' && custom.effort === '' && custom.access === 'workspace',
+    'create response lost stored options',
+  )
+  const override = await exec('tasks', 'get', key(custom))
+  check(
+    override.model === 'standard' && !override.effort && override.access === 'workspace',
+    'explicit options ignored',
+  )
+  await exec('tasks', 'delete', key(custom))
   await page.evaluate(() => window.complete())
   await page.locator('.tasks-nav').click()
   await button('新建任务').first().click()
+  await checkEditor('只读')
   await modal.getByLabel('任务名称').fill('提取待办')
   const text = modal.getByLabel('任务说明')
   await text.fill('整理待办 $codepaw')
   await text.press('Enter')
   await modal.locator('.app-scope').waitFor()
   await page.setViewportSize({ width: 530, height: 700 })
+  await checkEditor('只读')
+  await checkTaskMenu('access', '只读')
+  await shot('task-access-narrow')
+  await page.keyboard.press('Escape')
   await fits(modal.locator('.app-scope'))
   await modal.locator('.app-scope button').click()
   await page.getByRole('option').filter({ hasText: '只读并允许新增待办' }).click()
@@ -719,6 +1440,12 @@
   await page.getByRole('option').filter({ hasText: '只读并允许新增待办' }).click()
   await button('保存并运行', modal).click()
   await page.waitForFunction(() => window.turns.length === 6)
+  checkDefaults(await page.evaluate(() => window.records.tasks[1]), 'read-only')
+  checkDefaults(await page.evaluate(() => window.turns[5]), 'read-only')
+  check(
+    await page.evaluate(() => !window.records.runs[0].readOnlyFallback),
+    'explicit read-only marked as downgrade',
+  )
   check(
     await page.evaluate(
       () => window.records.tasks[1].appAccess === 'todos' && !window.records.tasks[1].refs.length,
@@ -726,7 +1453,10 @@
     'wrong task auth',
   )
   await exec('tasks', 'run', token, true)
+  await exec('tasks', 'diagnose', { id: token.id }, true)
   await exec('resources', 'get', { id: template.id, revision: template.revision }, true)
+  await exec('settings', 'get', {}, true)
+  await exec('todos', 'create', { title: '越权', refs: [template.id] }, true)
   await exec('todos', 'create', { title: '待办 2' })
   await page.evaluate(() => window.complete())
   await page.waitForFunction(() => window.records.runs[0].status === 'done')
@@ -740,6 +1470,7 @@
   await page.evaluate(() => (window.taskTarget = window.turns[4].threadId))
   await button('保存并运行', modal).click()
   await page.waitForFunction(() => window.turns.length === 7)
+  checkDefaults(await page.evaluate(() => window.turns[6]), 'read-only')
   check(await page.evaluate(() => window.records.tasks[2].appAccess === 'read'), 'default grant')
   check(
     await page.evaluate(
@@ -796,7 +1527,205 @@
     (await exec('commands', 'list', target)).items[0].revision === legacy.revision,
     'command revision lost on reload',
   )
+  // An MCP-created task and its retries must honor the actual sandbox without
+  // replacing the saved permissions, dates or separately granted history scope.
+  await exec('settings', 'update', { access: 'workspace' })
+  const autoTask = await exec('tasks', 'create', {
+    name: '自动创建的回顾',
+    session: 'previous',
+    text: '整理 {{时间段}}',
+    params: [period],
+    history: 'projects',
+    paths: [target.path],
+  })
+  const rangeValue = '2026-12-21 至 2026-12-25'
+  checkDefaults(autoTask, 'workspace')
+  const beforeRun = await exec('tasks', 'diagnose', { id: autoTask.id })
+  check(
+    !beforeRun.run && beforeRun.currentWindowsSandbox.enabled && beforeRun.task.access === 'workspace',
+    'pre-run check',
+  )
+  checkDefaults(await exec('tasks', 'get', key(autoTask)), 'workspace')
+  await page.evaluate(() => (window.runWithPolicy = { sandbox: 'readOnly', approval: 'never' }))
+  await exec('tasks', 'run', { ...key(autoTask), values: { 时间段: rangeValue } })
+  await page.waitForFunction(() => window.records.runs[0]?.status === 'failed')
+  check(
+    await page.evaluate(() => window.turns.length === 1 && window.records.runs[0].error.includes('审批策略')),
+    'different approval policy allowed a task to send',
+  )
+  check(
+    await page.evaluate(() => !window.prematureLink && !window.records.runs[0].threadId),
+    'unsent task linked to history',
+  )
+  const diagnosis = await exec('tasks', 'diagnose', { id: autoTask.id })
+  checkDefaults(diagnosis.run.configured, 'workspace')
+  check(
+    diagnosis.run.stage === 'permissions' &&
+      diagnosis.run.messageSent === false &&
+      diagnosis.run.turnId === null &&
+      diagnosis.run.effectiveAccess === 'read-only' &&
+      diagnosis.run.approvalPolicy === 'never' &&
+      diagnosis.run.expectedApprovalPolicy === 'on-request' &&
+      diagnosis.run.reasonCode === 'approval_mismatch' &&
+      diagnosis.run.windowsSandbox.enabled === false &&
+      diagnosis.currentWindowsSandbox.enabled === true &&
+      diagnosis.run.downgradeReason.includes('未配置'),
+    'permission diagnosis',
+  )
+  const unsentId = await page.evaluate(() => window.legacyUnsent())
+  const unsent = await exec('tasks', 'result', { id: autoTask.id, runId: unsentId })
+  check(
+    !unsent.threadId &&
+      unsent.error.includes('只读') &&
+      unsent.messageSent === false &&
+      unsent.turnId === null,
+    'legacy empty thread leaked through MCP',
+  )
+  check(
+    unsent.configurationSource === 'snapshot' &&
+      unsent.configured.model === 'older-model' &&
+      unsent.effectiveAccess === 'read-only' &&
+      unsent.accessSource === 'error' &&
+      unsent.windowsSandbox === null,
+    'legacy evidence lost',
+  )
+  await page.evaluate(() => (window.runWithPolicy = { sandbox: 'dangerFullAccess' }))
+  await exec('tasks', 'run', { ...key(autoTask), values: { 时间段: rangeValue } })
+  await page.waitForFunction(
+    () => window.records.runs.length === 2 && window.records.runs[0].status === 'failed',
+  )
+  check(await page.evaluate(() => window.turns.length === 1), 'broader task access was accepted')
+  const diagRuns = (await exec('tasks', 'runs', { id: autoTask.id })).items
+  check(
+    diagRuns[0].reasonCode === 'access_mismatch' &&
+      diagRuns[0].messageSent === false &&
+      diagRuns[1].configured.model === 'older-model',
+    'run summary',
+  )
+  const historic = await exec('tasks', 'diagnose', { id: autoTask.id, runId: unsentId })
+  check(
+    historic.run.configured.model === 'older-model' &&
+      historic.task.model === 'task-pro' &&
+      historic.run.reasonCode === 'access_downgraded',
+    'wrong historical run',
+  )
+  await page.evaluate(() => (window.runWithPolicy = { sandbox: 'readOnly' }))
   await page.evaluate(() => window.complete())
+  await page.locator('.tasks-nav').click()
+  await page.locator('.task-card .title').filter({ hasText: '自动创建的回顾' }).click()
+  const latestRun = page.locator('.entry-row').first()
+  check(
+    await page.evaluate(() => !window.openedUnsent && !window.prematureLink),
+    'previous reused a provisional thread',
+  )
+  check(!(await button('查看会话', page.locator('.entry-row')).count()), 'empty session link on failed task')
+  const unsentRow = page.locator('.entry-row').last()
+  await gap(button('查看原因', unsentRow), button('重试', unsentRow))
+  await button('查看原因', unsentRow).focus()
+  await page.keyboard.press('Enter')
+  await page
+    .locator('.run-details')
+    .getByText(/Codex 仅允许只读/)
+    .waitFor()
+  await button('重试', unsentRow).hover()
+  await shot('task-unsent')
+  await page.setViewportSize({ width: 820, height: 590 })
+  await fits(page.locator('.history-table'))
+  await gap(button('收起原因', unsentRow), button('重试', unsentRow))
+  await shot('task-unsent-narrow')
+  await button('收起原因', unsentRow).click()
+  await page.setViewportSize({ width: 1280, height: 850 })
+  check(await page.evaluate(() => !window.emptyReads), 'task details requested an empty history')
+  await button('重试', latestRun).click()
+  await page.waitForFunction(() => window.turns.length === 2)
+  await button('查看会话', latestRun).waitFor()
+  check(
+    await page.evaluate(() => window.records.runs[0].turnId === window.turns[1].id),
+    'running task lost turn',
+  )
+  checkDefaults(await page.evaluate(() => window.turns.at(-1)), 'read-only')
+  check(
+    await page.evaluate((date) => {
+      const t = window.turns.at(-1)
+      return (
+        t.access === 'read-only' &&
+        window.threads.at(-1).access === 'workspace' &&
+        window.records.tasks[0].access === 'workspace' &&
+        t.input[0].text.includes(date) &&
+        t.input.some((i) => i.text?.includes('文件权限为只读')) &&
+        t.codePawTaskRun === window.records.runs[0].id
+      )
+    }, rangeValue),
+    'retry lost the original date, scope or read-only policy',
+  )
+  await page.evaluate(() => window.complete())
+  await latestRun.getByText('已完成', { exact: true }).waitFor()
+  await latestRun.getByText('只读', { exact: true }).waitFor()
+  check(
+    await page.evaluate(() => {
+      const r = window.records.runs[0]
+      return (
+        r.runtime.stage === 'execution' &&
+        r.runtime.sandboxPolicy === 'readOnly' &&
+        r.runtime.turn.access === 'read-only' &&
+        r.runtime.turn.model === 'task-pro' &&
+        r.turnId === window.turns[1].id
+      )
+    }),
+    'sent options were not recorded',
+  )
+  const expand = latestRun.locator('.run-toggle')
+  await expand.hover()
+  await expand.focus()
+  await page.keyboard.press('Enter')
+  await page
+    .locator('.run-details')
+    .getByText(/Codex 本次仅允许只读/)
+    .waitFor()
+  await shot('task-read-only')
+  await page.setViewportSize({ width: 820, height: 590 })
+  await fits(page.locator('.history-table'))
+  await fits(page.locator('.run-details'))
+  await shot('task-read-only-narrow')
+  await page.setViewportSize({ width: 1280, height: 850 })
+  await page.evaluate(() => (window.runWithPolicy = { sandbox: 'workspaceWrite' }))
+  await button('重试', page.locator('.entry-row').nth(1)).click()
+  await page.waitForFunction(() => window.turns.length === 3)
+  check(
+    await page.evaluate(() => window.turns.at(-1).access === 'workspace'),
+    'fallback persisted into next run',
+  )
+  await page.evaluate(() => window.complete())
+  await page.waitForFunction(
+    () => window.records.runs.length === 4 && window.records.runs[0].status === 'done',
+  )
+  check(await page.evaluate(() => !window.records.runs[0].readOnlyFallback), 'new run inherited warning')
+  check(
+    await page.evaluate(() => window.turns[2].threadId === window.turns[1].threadId),
+    'previous lost valid history',
+  )
+  await button('重试', page.locator('.entry-row').nth(2)).click()
+  await page.waitForFunction(() => window.turns.length === 4)
+  await page.evaluate(() => {
+    const { id, threadId } = window.turns.at(-1)
+    window.emit('turn/completed', {
+      threadId,
+      turn: { id, status: 'failed', error: { message: '执行中失败' } },
+    })
+  })
+  await latestRun.getByText('失败', { exact: true }).waitFor()
+  await button('查看会话', latestRun).waitFor()
+  check(
+    await page.evaluate(() => !window.prematureLink && !window.openedUnsent),
+    'unconfirmed thread recorded',
+  )
+  await page.locator('nav button').filter({ hasText: '历史会话' }).click()
+  await page.locator('.history-item').filter({ hasText: '未发送的任务' }).first().click()
+  const restored = page.locator('.pane').filter({ hasText: '未发送的任务' })
+  await restored.locator('.error').filter({ hasText: 'Codex 仅允许只读' }).waitFor()
+  check(!(await restored.getByText(/历史加载失败|重新读取/).count()), 'failed task offered a history reload')
+  check(await page.evaluate(() => window.emptyReads === 1), 'unexpected history retry')
+  await shot('task-unsent-tab')
   await openSkill()
   check(!(await confirmation.isChecked()), 'preference not persisted')
   await button('恢复默认', detail).click()
@@ -809,5 +1738,10 @@
   check(await confirmation.isChecked(), 'failed save not reverted')
   await page.evaluate(() => (window.failSave = false))
   check(!errors.length, errors.join())
-  return 'Passed project command CRUD, validation, approval, persistence, multi-turn chat, temporary todos and scoped tasks'
+  return {
+    modules: modules.length,
+    actions: Object.values(catalog).flat().length,
+    passed:
+      'catalog, approvals, templates, projects, commands, settings, queue, task defaults, scoped tasks, memory, results and read-only retries',
+  }
 }

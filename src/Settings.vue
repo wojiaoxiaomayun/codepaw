@@ -301,7 +301,7 @@ async function save() {
       >
         <h4 class="hint-title">
           会话默认设置
-          <InfoHint label="会话默认设置" text="用于新建和从历史打开的会话。已打开的会话保持原设置。" />
+          <InfoHint label="会话默认设置" text="用于新建任务、新建会话和从历史打开的会话。已保存的任务和已打开的会话保留原设置。" />
         </h4>
         <SessionOptions
           form
@@ -1019,7 +1019,7 @@ h4 {
   stroke-width: 3;
 }
 .appearance-options {
-  margin-bottom: 12px;
+  margin-bottom: 10px;
   padding-inline: 14px;
   background: color-mix(in srgb, var(--raised) 55%, var(--surface));
   border: 1px solid var(--border);

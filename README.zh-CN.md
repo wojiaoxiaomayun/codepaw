@@ -8,7 +8,7 @@
 
 **CodePaw 是一款 Windows 桌面应用，把 Codex 多会话、项目待办和定时任务放在同一个窗口里。** 一个会话跑测试时，你可以审批另一个会话的命令，顺手检查 Git 或 SVN 的代码差异。每周都要做的项目总结，也可以保存为任务，按时生成报告。
 
-[下载 Windows x64 版](https://github.com/wojiaoxiaomayun/codepaw/releases/latest) · [查看 v0.4.0 更新说明](docs/releases/v0.4.0.md) · [▶ 观看 22 秒演示（MP4）](docs/media/codepaw-demo.mp4)
+[下载 Windows x64 版](https://github.com/wojiaoxiaomayun/codepaw/releases/latest) · [查看 v0.4.1 更新说明](docs/releases/v0.4.1.md) · [▶ 观看 22 秒演示（MP4）](docs/media/codepaw-demo.mp4)
 
 ![CodePaw 的「开始新会话」首屏，抱着笔记本电脑的猫猫和两个小伙伴出现在项目选择器与输入框上方](docs/media/new-session-zh.png)
 

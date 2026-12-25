@@ -28,12 +28,28 @@ async (page) => {
     }))
     let listen
     window.requests = []
+    let version = 1
     window.mygo = {
       on: (_, cb) => {
         listen = cb
         return () => {}
       },
       call: async (m, method, body) => {
+        // The production build reads defaults through the workspace bridge.
+        // Use the same fixtures as the Vite preview, including damaged settings.
+        if (m === 'Board.WorkspaceChanges')
+          return {
+            version,
+            state: { ...localStorage, timeZone: 'Asia/Shanghai', todosImported: '1', profileImported: '1' },
+            records: { resources: [], tasks: [], runs: [], todos: [] },
+          }
+        if (m === 'Board.SaveProfile') {
+          localStorage.setItem(method, body)
+          version++
+          return
+        }
+        if (m === 'Board.SessionRecovery') return ''
+        if (m === 'Board.SaveRecovery') return
         if (m === 'Board.WindowIcon' || m === 'Board.SyncShortcuts') return false
         if (method === 'account/rateLimits/read') return JSON.stringify({ rateLimits: {} })
         if (m === 'Board.Connect') return
@@ -48,6 +64,7 @@ async (page) => {
               data: [{ cwd, name: '原有任务', id: 'prev', updatedAt: Date.now() / 1000 }],
             })
           case 'thread/turns/list':
+            if (window.historyError) throw Error(window.historyError)
             return JSON.stringify({ data: [] })
           case 'thread/start':
           case 'thread/resume':
@@ -198,9 +215,19 @@ async (page) => {
   await verify(pane)
   await send(pane, 'thread/start')
   await page.locator('nav button').last().click()
+  await page.evaluate(() => (window.historyError = 'history storage unavailable'))
   await page.locator('.history-item').first().click()
   await page.locator('.pane').nth(1).waitFor()
   const history = page.locator('.pane').nth(1)
+  await history.getByText(/历史加载失败.*history storage unavailable/).waitFor()
+  await page.evaluate(() => {
+    window.historyError = 'thread prev is not materialized yet; thread/turns/list is unavailable before first user message'
+  })
+  await history.getByRole('button', { name: '重新读取' }).click()
+  await history.getByText('这段会话暂无可显示的消息。').waitFor()
+  assert(!(await history.getByText(/历史加载失败|重新读取/).count()), 'empty thread treated as a storage error')
+  await page.screenshot({ animations: 'disabled', path: 'build/empty-thread.png' })
+  await page.evaluate(() => (window.historyError = ''))
   await verify(history)
   await send(history, 'thread/resume')
   await gear.click()

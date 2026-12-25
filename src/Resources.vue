@@ -25,9 +25,8 @@ import {
   Clock3,
 } from 'lucide-vue-next'
 import { message, toast } from './board'
-import { collection, writeStore } from './store'
+import { writeStore } from './store'
 import { profileKeys, profileValue, saveProfile } from './profile'
-import type { Todo } from './todos'
 import {
   folders,
   resourceDocs,
@@ -36,6 +35,7 @@ import {
   pickedText,
   matches,
   blankResource,
+  resourceUsages,
   expandResources,
   type Resource,
 } from './resources'
@@ -155,15 +155,10 @@ const list = computed(() =>
 const item = computed(() => list.value.find((r) => r.id === selected.value) || list.value[0])
 const usedBy = computed(() => {
   const id = item.value?.id || ''
-  return [
-    ...resourceDocs.value.filter((r) => r.refs.includes(id)).map((r) => '资源 · ' + r.name),
-    ...collection<{ name: string; refs: string[] }>('tasks')
-      .filter((t) => t.refs.includes(id))
-      .map((t) => '任务 · ' + t.name),
-    ...collection<Todo>('todos')
-      .filter((t) => t.resourceIds?.includes(id))
-      .map((t) => '待办 · ' + (t.title.slice(0, 32) || t.files?.names.join('、'))),
-  ]
+  return resourceUsages(id).map(entry => {
+    const kind = entry.module === 'tasks' ? '任务' : entry.module === 'todos' ? '待办' : '资源'
+    return kind + ' · ' + entry.name
+  })
 })
 function openReference(id: string) {
   changeGroup('')

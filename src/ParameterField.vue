@@ -4,7 +4,7 @@ import { Folder, X } from 'lucide-vue-next'
 import ChoiceMenu from './ChoiceMenu.vue'
 import DatePicker from './DatePicker.vue'
 import { folderPath, ordinaryResources, expandResources } from './resources'
-import { presets, relativeDate, selectedValues, type Parameter } from './parameters'
+import { datePresets, relativeDate, selectedValues, type Parameter } from './parameters'
 const props = defineProps<{ param: Parameter; exclude?: string; defaults?: boolean }>()
 const value = defineModel<string>({ required: true })
 const label = computed(() => (props.defaults ? '默认值' : props.param.name))
@@ -84,7 +84,7 @@ const start = day(0),
         <button
           type="button"
           class="secondary"
-          v-for="[key, name] of presets.slice(0, param.kind === 'date' ? 3 : undefined)"
+          v-for="[key, name] of datePresets(param.kind)"
           :key="key"
           :aria-pressed="value === relativeDate(key, param.kind === 'range')"
           @click="value = relativeDate(key, param.kind === 'range')"

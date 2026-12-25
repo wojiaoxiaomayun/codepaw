@@ -1,4 +1,5 @@
 import { shallowRef } from 'vue'
+import type { AppNotice } from './codepaw'
 import { calendarDay } from './timeZone'
 import { expandResources, resourceText, type Resource } from './resources'
 
@@ -37,6 +38,9 @@ export const presets = [
   ['month', '本月至今'],
   ['lastMonth', '上月'],
 ]
+export function datePresets(kind: Parameter['kind']) {
+  return kind === 'range' ? presets : kind === 'date' ? presets.slice(0, 3) : []
+}
 export function relativeDate(preset: string, range: boolean, today = calendarDay(Date.now())) {
   const d = new Date(today + 'T00:00:00Z')
   const day = (n: number) => new Date(d.getTime() + n * 86400000).toISOString().slice(0, 10)
@@ -153,7 +157,7 @@ export function renderParams(s: string, labels: Values) {
   )
 }
 export type Template = { text: string; refs: string[]; params?: Parameter[] }
-export function resolveParameters(source: Template, input: Values = {}, strict = false, editing?: Resource) {
+export function resolveParameters(source: Template, input: Values = {}, strict = false, editing?: Resource, at = Date.now()) {
   const entries = expandResources(source.refs, editing).entries
   const byId = new Map(entries.map((r) => [r.id, r]))
   const fields = new Map<string, Parameter>()
@@ -167,7 +171,7 @@ export function resolveParameters(source: Template, input: Values = {}, strict =
       values[p.name] = Object.hasOwn(input, p.name)
         ? input[p.name]
         : p.preset
-          ? relativeDate(p.preset, p.kind === 'range')
+          ? relativeDate(p.preset, p.kind === 'range', calendarDay(at))
           : p.value
     } else if (p.required) prior.required = true
     const value = values[p.name]
@@ -238,16 +242,20 @@ export function inheritedParameters(source: Template, editing?: Resource) {
 // Local definitions take precedence over inherited defaults. Only store local
 // definitions and explicit overrides, so changes to a nested template propagate.
 export function completeParameters(source: Template, scheduled = false, editing?: Resource) {
+  return completeTemplate(source, scheduled, editing).params
+}
+export function completeTemplate(source: Template, scheduled = false, editing?: Resource) {
   const inherited = inheritedParameters(source, editing)
   const referenced = new Set([...source.text.matchAll(token)].map((m) => m[1].trim()))
   const own = source.params?.filter((p) => referenced.has(p.name) || inherited.some((i) => i.name === p.name))
   const params = definitions(source.text, own, inherited)
   const resolved = resolveParameters({ ...source, params }, {}, scheduled, editing)
   for (const field of resolved.fields) validateParam(field, resolved.values[field.name], scheduled)
-  return params
+  return { params, resolved }
 }
 
 type Request = {
+  notice?: AppNotice
   title: string
   action: string
   source: Template
@@ -255,10 +263,17 @@ type Request = {
   done: (result?: Values) => void
 }
 export const parameterRequest = shallowRef<Request>()
-export function requestValues(title: string, action: string, source: Template, seed: Values = {}) {
+export function requestValues(
+  title: string,
+  action: string,
+  source: Template,
+  seed: Values = {},
+  notice?: AppNotice,
+) {
   if (parameterRequest.value) throw Error('请先完成当前参数填写')
   return new Promise<Values | undefined>((resolve) => {
     parameterRequest.value = {
+      notice,
       title,
       action,
       source,

@@ -26,7 +26,8 @@ import {
 } from './draft'
 import { savedDefaults, savedSettings, type Access, type SessionConfig } from './defaults'
 import { createQuota } from './quota'
-import { library, writeStore } from './store'
+import { collection, library, writeStore } from './store'
+import type { Run } from './tasks'
 import { profileKeys, profileValue, saveProfile } from './profile'
 import { resolveMcp, type McpSelection } from './mcp'
 import { answerText, asyncPrompt, type AsyncQuestion } from './asyncQuestions'
@@ -145,10 +146,12 @@ export type Session = SessionConfig & {
   draftScope?: { project: string; group: string }
   title: string
   loaded: boolean
+  loadedAccess?: Access
   items: Item[]
   cursor?: string | { before: string }
   keepHistory?: boolean
   loading: boolean
+  historyLoadFailed?: boolean
   active: boolean
   turnId: string
   completedTurnId?: string
@@ -434,10 +437,11 @@ if (isMyGo()) {
   document.addEventListener('visibilitychange', check)
   window.setInterval(check, 5000)
 }
-export async function chooseFolder() {
+export async function chooseFolder(check?: () => Promise<void>) {
   try {
     const path = await call<string>('Board.ChooseFolder')
     if (!path) return ''
+    await check?.()
     if (inTemporaryRoot(path)) {
       toast('临时会话目录不加入项目列表，请从历史会话继续使用')
       return ''
@@ -555,17 +559,34 @@ export async function manageThread(t: Thread, action: 'rename' | 'archive' | 'un
   toast(action === 'archive' ? '会话已归档' : '会话已恢复')
 }
 
+async function listTurns(
+  threadId: string,
+  itemsView: 'full' | 'notLoaded',
+  limit: number,
+  cursor?: string,
+): Promise<Page<Turn> & { unmaterialized?: boolean }> {
+  try {
+    return await request<Page<Turn>>('thread/turns/list', {
+      threadId,
+      itemsView,
+      limit,
+      sortDirection: 'desc',
+      cursor,
+    })
+  } catch (e) {
+    // Codex may allocate an ID before accepting the first message. Such a
+    // thread has no history yet. Do not turn other RPC or paging errors into empty pages.
+    if (!cursor && /thread\/turns\/list is unavailable before (?:the )?first user message/i.test(message(e)))
+      return { data: [], unmaterialized: true }
+    throw e
+  }
+}
+
 let generation = 0
 async function findMessage(t: Thread, query: string, seq: number) {
   let cursor: string | undefined
   do {
-    const page: Page<Turn> = await request('thread/turns/list', {
-      threadId: t.id,
-      itemsView: 'full',
-      limit: 16,
-      sortDirection: 'desc',
-      cursor,
-    })
+    const page = await listTurns(t.id, 'full', 16, cursor)
     if (seq !== generation) return
     for (const turn of page.data)
       for (const i of turn.items || []) {
@@ -825,13 +846,7 @@ export function trimTurns(s: Session) {
 
 async function readTurnPage(s: Session, position: Session['cursor']) {
   const read = (itemsView: 'notLoaded' | 'full', limit: number, cursor?: string) =>
-    request<Page<Turn>>('thread/turns/list', {
-      threadId: s.threadId,
-      itemsView,
-      limit,
-      sortDirection: 'desc',
-      cursor,
-    })
+    listTurns(s.threadId, itemsView, limit, cursor)
   if (typeof position !== 'object') return read('full', turnPageSize, position)
 
   // Cursors are opaque. Seek by ID only when paging back after eviction.
@@ -856,10 +871,22 @@ export async function loadTurns(s: Session) {
   // Full-text search also pages backward before the stream jumps to its match.
   if (position) s.keepHistory = true
   s.loading = true
-  if (!position) s.problem = ''
+  if (!position) {
+    s.problem = ''
+    s.historyLoadFailed = false
+  }
   try {
     const page = await readTurnPage(s, position)
     if (!page || position !== s.cursor || (position && !s.keepHistory)) return
+    if (page.unmaterialized && !position && !s.active && !s.items.length) {
+      // A restored tab can still point at an old, unsent task. Only use its
+      // failure after Codex confirms there are no messages in this thread.
+      const failed = collection<Run>('runs').find(
+        (r) => r.threadId === s.threadId && r.status === 'failed' && !r.turnId && !r.tokens && r.error,
+      )
+      s.problem = failed?.error || ''
+      return
+    }
     // Only offer a manual reply to the last unanswered question of an
     // interrupted conversation. Paging backward must never revive prompts.
     const latest = page.data[0]
@@ -900,8 +927,10 @@ export async function loadTurns(s: Session) {
     s.cursor = page.nextCursor || undefined
     return latest?.status
   } catch (e) {
-    if (!position) s.problem = '历史加载失败 · ' + message(e)
-    else if (s.keepHistory) toast('历史加载失败 · ' + message(e))
+    if (!position) {
+      s.historyLoadFailed = true
+      s.problem = '历史加载失败 · ' + message(e)
+    } else if (s.keepHistory) toast('历史加载失败 · ' + message(e))
   } finally {
     s.loading = false
   }
@@ -1023,21 +1052,49 @@ function finish(s: Session, status: Session['status'], err = '', keepQuestions =
   if (!current.value.length) void refresh()
 }
 // Jobs can target an existing chat, but never inherit its interactive permissions.
-type Job = 'todo' | { appAccess?: TaskAccess; paths: string[]; historyRun?: string }
+export type TaskJob = {
+  runtime: TaskRuntime
+  appAccess?: TaskAccess
+  paths: string[]
+  historyRun?: string
+  readOnlyFallback?: boolean
+}
+export type TaskRuntime = {
+  stage: 'prepare' | 'thread/start' | 'thread/resume' | 'permissions' | 'turn/start' | 'execution'
+  threadSource?: 'start' | 'resume' | 'reuse'
+  threadModel?: string
+  threadEffort?: string
+  effectiveAccess?: Access
+  sandboxPolicy?: string
+  approvalPolicy?: string
+  turn?: SessionConfig
+}
+type Job = 'todo' | TaskJob
 function resourceParams(draft: Draft) {
   const refs = draft.files.filter((f) => f.kind === 'resource').map((f) => f.data || '')
   const source = { refs, text: '' }
   if (refs.length && resolveParameters(source).fields.length) return source
 }
 
-async function openSessionSource(s: Session, mcp: ReturnType<typeof resolveMcp>, app: boolean) {
-  const res = await request<Start>(s.threadId ? 'thread/resume' : 'thread/start', {
+async function openSessionSource(
+  s: Session,
+  mcp: ReturnType<typeof resolveMcp>,
+  app: boolean,
+  runtime?: TaskRuntime,
+) {
+  const requested = s.access
+  const method = s.threadId ? 'thread/resume' : 'thread/start'
+  if (runtime) {
+    runtime.stage = method
+    runtime.threadSource = s.threadId ? 'resume' : 'start'
+  }
+  const res = await request<Start>(method, {
     threadId: s.threadId || undefined,
     excludeTurns: s.threadId ? true : undefined,
     codePawMcp: mcp.config,
     codePawApp: app || undefined,
     cwd: s.cwd,
-    access: s.access,
+    access: requested,
     model: s.model || undefined,
   })
   if (s.threadId && (res.thread.id !== s.threadId || (res.thread.cwd && !same(res.thread.cwd, s.cwd))))
@@ -1045,21 +1102,41 @@ async function openSessionSource(s: Session, mcp: ReturnType<typeof resolveMcp>,
   s.threadId = res.thread.id
   s.loaded = true
   s.mcpKey = mcp.key
-  s.model = res.model || s.model
-  if (!s.effort) s.effort = res.reasoningEffort || ''
+  // A resumed thread may report the previous turn's model and effort.
+  // Keep a task's selected model for turn/start, including its own effort default.
+  if (!s.taskRun || !s.model) {
+    s.model = res.model || s.model
+    if (!s.effort) s.effort = res.reasoningEffort || ''
+  }
   const modes: Record<string, Access> = {
     readOnly: 'read-only',
     workspaceWrite: 'workspace',
     dangerFullAccess: 'full',
   }
   const effective = modes[res.sandbox?.type]
-  const approval = s.access === 'full' ? 'never' : 'on-request'
-  if (effective !== s.access || res.approvalPolicy !== approval) {
-    if (effective === 'read-only' || (s.access === 'full' && effective === 'workspace'))
+  if (runtime) {
+    runtime.stage = 'permissions'
+    runtime.threadModel = res.model
+    runtime.threadEffort = res.reasoningEffort || ''
+    runtime.effectiveAccess = effective
+    runtime.sandboxPolicy = effective ? res.sandbox.type : 'unknown'
+    runtime.approvalPolicy = typeof res.approvalPolicy === 'string' ? res.approvalPolicy : 'unknown'
+  }
+  const approval = requested === 'full' ? 'never' : 'on-request'
+  const sameApproval = res.approvalPolicy === approval
+  s.loadedAccess = sameApproval && (effective === requested || effective === 'read-only') ? effective : undefined
+  if (s.access !== requested) return { message: '启动会话期间权限已变更。' }
+  if (effective !== requested || !sameApproval) {
+    if (effective === 'read-only' || (requested === 'full' && effective === 'workspace'))
       s.access = effective
-    return effective === 'read-only'
-      ? 'Codex 仅允许只读，已切换到只读模式。'
-      : 'Codex 返回的权限与选择不一致。'
+    return {
+      message: !sameApproval
+        ? 'Codex 返回的审批策略与选择不一致。'
+        : effective === 'read-only'
+          ? 'Codex 仅允许只读，已切换到只读模式。'
+          : 'Codex 返回的权限与选择不一致。',
+      canRunReadOnly: requested === 'workspace' && effective === 'read-only' && sameApproval,
+    }
   }
 }
 
@@ -1076,7 +1153,7 @@ export async function resumeForPrediction(s: Session, signal: AbortSignal) {
     const mcp = resolveMcp(s.mcp, undefined, app)
     if (mcp.error) throw Error(mcp.error)
     const reason = await openSessionSource(s, mcp, app)
-    if (reason) throw Error(reason)
+    if (reason) throw Error(reason.message)
   } finally {
     s.starting = false
   }
@@ -1126,6 +1203,7 @@ export async function send(s: Session, source?: string | Draft, job?: Job) {
   s.starting = true
   s.interruptedQuestion = undefined
   s.problem = ''
+  s.historyLoadFailed = false
   if (source === undefined) s.draft = emptyDraft()
   s.pending = { type: 'userMessage', id: 'pending', content: input }
   s.plan = []
@@ -1136,13 +1214,26 @@ export async function send(s: Session, source?: string | Draft, job?: Job) {
   try {
     if (Object.keys(skillHashes).length) await call('Board.ValidateSkills', skillHashes)
     if (s.mcpClosing) await s.mcpClosing
-    if (!s.loaded || (s.mcpKey ?? '') !== mcp.key) {
-      const reason = await openSessionSource(s, mcp, !!app)
-      if (reason) {
+    const task = typeof job === 'object' ? job : undefined
+    if (!s.loaded || !s.loadedAccess || (s.mcpKey ?? '') !== mcp.key || (task && s.loadedAccess !== s.access)) {
+      const reason = await openSessionSource(s, mcp, !!app, task?.runtime)
+      // A background task has no composer to confirm a downgrade. Send only
+      // the narrower policy returned by Codex, never retry with more access.
+      if (task && reason?.canRunReadOnly) {
+        task.readOnlyFallback = true
+        input.push({
+          type: 'text',
+          text: '本次运行的文件权限为只读。请在会话中给出结果，明确说明未能写入的文件或未完成的操作。不要绕过权限限制。',
+        })
+      } else if (reason) {
         restore()
-        finish(s, 'failed', reason + '消息未发送，请确认权限后重试。', answer)
+        finish(s, 'failed', reason.message + '消息未发送，请确认权限后重试。', answer)
         return
       }
+    } else if (task) {
+      task.runtime.threadSource = 'reuse'
+      task.runtime.effectiveAccess = s.loadedAccess
+      task.runtime.stage = 'permissions'
     }
     if (unsupportedImage(s, draft)) {
       restore()
@@ -1151,13 +1242,18 @@ export async function send(s: Session, source?: string | Draft, job?: Job) {
     }
     // Keep changes made in the picker while the app-server was connecting.
     if (s.mcp === before) s.mcp = mcp.selection
+    const access = task?.readOnlyFallback ? 'read-only' : s.access
+    if (task) {
+      task.runtime.stage = 'turn/start'
+      task.runtime.turn = { model: s.model, effort: s.effort, access }
+    }
     const result = await request<{ turn: Turn }>('turn/start', {
       threadId: s.threadId,
       codePawReferenceIds: codePawReferenceIds.length ? codePawReferenceIds : undefined,
       codePawTaskRun: job && job !== 'todo' ? job.historyRun : undefined,
       codePawAppGrant: app ? beginAppTurn(s.threadId, s.title, app) : undefined,
       codePawAppContinue: app?.role === 'chat' && !selected ? true : undefined,
-      access: s.access,
+      access,
       input,
       model: s.model || undefined,
       effort: s.effort || undefined,
@@ -1287,11 +1383,14 @@ watch(
   },
 )
 
-export async function interrupt(s: Session) {
+export async function interruptTurn(s: Session) {
   if (s.queue.length) s.queuePaused = true
+  await request('turn/interrupt', { threadId: s.threadId, turnId: s.turnId })
+  endAppTurn(s.threadId)
+}
+export async function interrupt(s: Session) {
   try {
-    await request('turn/interrupt', { threadId: s.threadId, turnId: s.turnId })
-    endAppTurn(s.threadId)
+    await interruptTurn(s)
   } catch (e) {
     toast('停止失败 · ' + message(e))
   }

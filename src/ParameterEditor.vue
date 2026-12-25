@@ -4,7 +4,7 @@ import { computed, nextTick, ref } from 'vue'
 import { X, Braces } from 'lucide-vue-next'
 import ChoiceMenu from './ChoiceMenu.vue'
 import ParameterField from './ParameterField.vue'
-import { blankParam, validateParam, kinds, presets, relativeDate, type Parameter } from './parameters'
+import { blankParam, validateParam, kinds, datePresets, relativeDate, type Parameter } from './parameters'
 const props = defineProps<{ exclude?: string }>()
 const emit = defineEmits<{ save: [p: Parameter, original: string]; remove: [name: string] }>()
 const modal = ref<HTMLDialogElement>()
@@ -21,9 +21,7 @@ const typeOptions = Object.entries(kinds).map(([value, label]) => ({ value, labe
 const dates = computed(() => draft.value.kind === 'range' || draft.value.kind === 'date')
 const rules = computed(() => [
   { value: '', label: '固定值或留空' },
-  ...presets
-    .slice(0, draft.value.kind === 'date' ? 3 : undefined)
-    .map(([value, label]) => ({ value, label })),
+  ...datePresets(draft.value.kind).map(([value, label]) => ({ value, label })),
 ])
 const chosen = computed(() =>
   options.value

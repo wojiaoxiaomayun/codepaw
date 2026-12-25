@@ -8,6 +8,7 @@ import {
   Folder,
   SquareTerminal,
   CalendarClock,
+  Settings2,
   Copy,
   ShieldCheck,
   ArrowUpRight,
@@ -28,6 +29,7 @@ const icons = {
   projects: Folder,
   commands: SquareTerminal,
   conversations: MessagesSquare,
+  settings: Settings2,
 }
 const tools = ['查看授权模块', '列出可用操作', '查看参数和授权要求', '执行单项操作']
 const pending = ref(false)
@@ -92,7 +94,7 @@ async function changeConfirmation(event: Event) {
         {{
           appConfirmation
             ? '修改或删除数据、保存或启停快捷指令、读取正文、运行任务等操作前，会先请你确认。'
-            : '已关闭。此技能可直接修改或删除数据、保存或启停快捷指令、读取正文和运行任务。指令自身的执行前确认仍然有效。'
+            : '已关闭。此技能可直接修改或删除数据、启停指令、读取正文、运行任务和调整设置。新任务继承完全访问权限、任务内置授权、全部会话授权、指定工作目录及指令自身的执行前确认仍须单独确认。'
         }}
       </span>
     </label>
