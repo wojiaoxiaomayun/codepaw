@@ -148,6 +148,7 @@ async function load(append = false, keepID = '') {
       [
         props.repo.root,
         {
+          provider: svn.value ? 'svn' : 'git',
           ref: branch.value,
           search: query.value.trim(),
           day: day.value,
@@ -288,6 +289,7 @@ async function createRef() {
         @change="branch = $event"
       />
       <div v-else class="row timeline-title"><History :size="16" />版本时间线</div>
+      <DatePicker label="按提交日期筛选" v-model="day" clearable />
       <div class="searchbar">
         <Search :size="15" />
         <input
@@ -298,7 +300,6 @@ async function createRef() {
         />
         <button v-if="query" class="icon" title="清空搜索" @click="query = ''"><X /></button>
       </div>
-      <DatePicker label="按提交日期筛选" v-model="day" clearable />
       <div class="row compare-tools">
         <span class="row"
           ><ArrowLeftRight :size="15" />{{
@@ -417,7 +418,7 @@ async function createRef() {
               <span class="revision-title truncate" :title="entry.message">{{ caption(entry) }}</span>
               <span class="author truncate" :title="entry.author">{{ entry.author || '未知作者' }}</span>
               <time v-if="entry.time" :title="calendarDay(entry.time) + ' ' + clockTime(entry.time)">
-                {{ calendarDay(entry.time) }}<span> {{ clockTime(entry.time).slice(0, 5) }}</span>
+                {{ calendarDay(entry.time) }}<span>{{ clockTime(entry.time).slice(0, 5) }}</span>
               </time>
             </button>
             <button class="icon more" :title="'更多操作 · ' + id(entry)" @click="context($event, entry)">
@@ -425,16 +426,32 @@ async function createRef() {
             </button>
           </div>
         </div>
-        <div v-if="error" class="status">
+        <div v-if="error" class="history-state" role="alert">
           <span class="red">{{ error }}</span><button class="secondary" @click="reload">重新加载</button>
         </div>
-        <div v-else-if="loading" class="status">
-          <LoaderCircle class="spin" :size="16" />正在读取提交历史…
+        <div
+          v-else-if="loading && !entries.length"
+          class="history-loading"
+          role="status"
+          aria-label="正在读取提交历史"
+        >
+          <div
+            v-for="(width, i) in [38, 25, 45, 32, 22, 35, 28]"
+            :key="i"
+            aria-hidden="true"
+            class="loading-row"
+            :style="{ opacity: 1 - i / 8 }"
+          >
+            <i /><i /><i :style="{ width: width + '%' }" /><i /><i />
+          </div>
         </div>
-        <div v-else-if="cursor" class="status">
+        <div v-else-if="loading" class="history-state" role="status">
+          <LoaderCircle class="spin" :size="16" />正在读取更多记录…
+        </div>
+        <div v-else-if="cursor" class="history-state">
           <button class="secondary" @click="load(true)">{{ filtered ? '继续搜索' : '加载更多' }}</button>
         </div>
-        <div v-else-if="!entries.length" class="status">
+        <div v-else-if="!entries.length" class="history-state">
           <GitCommitHorizontal :size="20" />{{ filtered ? '没有匹配的提交' : '暂无提交记录' }}
           <button v-if="filtered" class="secondary" @click="query = day = ''">清空筛选</button>
         </div>
@@ -533,19 +550,22 @@ async function createRef() {
   flex: none;
   width: auto;
   max-width: min(210px, 40%);
-  padding: 6px 10px;
+  padding: 6px 8px;
   height: 34px;
   font-size: 13px;
-  background: var(--side);
-  border: 1px solid var(--edge);
-  border-radius: var(--radius-field);
+  color: var(--normal);
+  background: transparent;
+  border: none;
+  border-radius: var(--radius-button);
 }
 .history-tools :deep(.choice-trigger.branch:hover),
-.history-tools :deep(.date-trigger:hover) {
+.history-tools :deep(.date-trigger:hover),
+.history-tools :deep([aria-expanded='true']) {
   background: var(--hover);
 }
 .history-tools .searchbar {
-  flex: 1 1 215px;
+  flex: 1 1 220px;
+  max-width: 420px;
   height: 34px;
   min-width: 165px;
   margin: 0;
@@ -730,11 +750,41 @@ time {
   flex: none;
   font-variant-numeric: tabular-nums;
 }
+time span {
+  margin-left: 6px;
+}
 .more {
   width: 26px;
   height: 26px;
 }
-.status {
+.history-loading {
+  padding: 4px 24px;
+  pointer-events: none;
+}
+.loading-row {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  height: 40px;
+}
+.loading-row i {
+  width: 60px;
+  height: 9px;
+  border-radius: var(--radius-small);
+  background: color-mix(in srgb, var(--muted) 14%, transparent);
+}
+.loading-row i:first-child {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+}
+.loading-row i:nth-last-child(2) {
+  margin-left: auto;
+}
+.loading-row i:last-child {
+  width: 104px;
+}
+.history-state {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -745,8 +795,12 @@ time {
   font-size: 13px;
   overflow-wrap: anywhere;
 }
-.status:only-child {
-  min-height: 100%;
+.history-state:only-child {
+  min-height: min(260px, 100%);
+}
+.history-state .red {
+  min-width: 0;
+  white-space: pre-wrap;
 }
 .modal {
   display: grid;
@@ -767,8 +821,12 @@ time {
   overflow-wrap: anywhere;
 }
 @container (max-width:830px) {
-  .author {
+  .author,
+  .loading-row i:nth-last-child(2) {
     display: none;
+  }
+  .loading-row i:last-child {
+    margin-left: auto;
   }
   .history-tools {
     padding: 8px;
@@ -781,6 +839,7 @@ time {
   .history-tools .searchbar {
     order: 2;
     flex-basis: 100%;
+    max-width: none;
   }
   .revision-main {
     gap: 6px;
@@ -795,12 +854,9 @@ time {
   }
 }
 @container (max-width:455px) {
-  .labels {
+  .labels,
+  .loading-row i:last-child {
     display: none;
-  }
-  .history-tools .searchbar {
-    flex-basis: 160px;
-    order: 0;
   }
   .history-tools :deep(.date-trigger) {
     max-width: unset;

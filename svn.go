@@ -15,23 +15,8 @@ import (
 	"unicode/utf8"
 )
 
-// Follow the nearest checkout boundary, including .git files in worktrees.
-// Checking markers never launches an optional client or contacts a server.
 func svnRoot(cwd string) string {
-	if !filepath.IsAbs(cwd) {
-		return ""
-	}
-	for dir := filepath.Clean(cwd); ; dir = filepath.Dir(dir) {
-		if _, err := os.Lstat(filepath.Join(dir, ".git")); err == nil {
-			return ""
-		}
-		if m, err := os.Lstat(filepath.Join(dir, ".svn")); err == nil && m.IsDir() {
-			return dir
-		}
-		if dir == filepath.Dir(dir) {
-			return ""
-		}
-	}
+	return findRepositories(cwd, true).SVN
 }
 
 func findSvnPath() (string, error) {
@@ -211,6 +196,9 @@ func svnStatus(ctx context.Context, root string, pending bool) (gitStatus, error
 	var props []string
 	for _, e := range entries {
 		w := e.State
+		if w.Item == "unversioned" && strings.Contains("/"+strings.ToLower(e.Path)+"/", "/.git/") {
+			continue
+		}
 		if w.Item == "external" || w.External || w.Item == "ignored" || (w.Item == "unversioned" && artifacts[filepath.Join(root, e.Path)]) {
 			continue
 		}
@@ -297,7 +285,7 @@ func svnStatus(ctx context.Context, root string, pending bool) (gitStatus, error
 }
 
 func checkedSvnStatus(ctx context.Context, root, version string) (gitStatus, error) {
-	if root == "" || svnRoot(root) != root {
+	if !filepath.IsAbs(root) || filepath.Clean(root) != root || !svnCheckout(root) {
 		return gitStatus{}, errSvnChanged
 	}
 	s, err := svnStatus(ctx, root, false)

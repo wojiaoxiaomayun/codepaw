@@ -17,6 +17,7 @@ import (
 const historyPageSize = 100
 
 type historyQuery struct {
+	Provider string `json:"provider"`
 	Ref      string `json:"ref"`
 	Search   string `json:"search"`
 	Day      string `json:"day"`
@@ -43,10 +44,19 @@ type historyPage struct {
 
 var historyOID = regexp.MustCompile(`^(?:[0-9a-f]{40}|[0-9a-f]{64})$`)
 
-func historyRoot(ctx context.Context, root string) (bool, error) {
+func historyRoot(ctx context.Context, root, provider string) (bool, error) {
 	if filepath.IsAbs(root) {
-		if svnRoot(root) == filepath.Clean(root) {
+		if provider == "svn" {
+			if !svnCheckout(root) {
+				return false, errSvnChanged
+			}
 			return true, nil
+		}
+		if provider == "" && svnRoot(root) == filepath.Clean(root) {
+			return true, nil
+		}
+		if provider != "" && provider != "git" {
+			return false, errors.New("未知的版本控制系统")
 		}
 		top, err := runGit(ctx, root, "", 32768, "rev-parse", "--show-toplevel")
 		if err != nil {
@@ -161,7 +171,7 @@ func (b *Board) RepoHistory(ctx context.Context, root string, q historyQuery) (h
 	ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
 	defer cancel()
 	var p historyPage
-	svn, err := historyRoot(ctx, root)
+	svn, err := historyRoot(ctx, root, q.Provider)
 	if err != nil {
 		return p, err
 	}
@@ -235,7 +245,7 @@ func (b *Board) CreateHistoryRef(ctx context.Context, root, id, kind, name strin
 	defer b.gitWrite.Unlock()
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
-	svn, err := historyRoot(ctx, root)
+	svn, err := historyRoot(ctx, root, "git")
 	if err != nil {
 		return err
 	}

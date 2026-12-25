@@ -11,7 +11,9 @@ export type GitFile = {
   blocked?: string
   discardable?: boolean
 }
+export type RepositoryRoots = { git: string; svn: string; preferSvn: boolean }
 export type GitStatus = {
+  roots?: RepositoryRoots
   svn?: boolean
   root: string
   branch: string

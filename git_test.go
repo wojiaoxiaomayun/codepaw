@@ -10,10 +10,16 @@ import (
 
 func newGitFixture(t *testing.T) string {
 	t.Helper()
+	root := t.TempDir()
+	initTestGit(t, root)
+	return root
+}
+
+func initTestGit(t *testing.T, root string) {
+	t.Helper()
 	if _, err := gitPath(); err != nil {
 		t.Skip(err)
 	}
-	root := t.TempDir()
 	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 	t.Setenv("GIT_CONFIG_COUNT", "0")
@@ -22,7 +28,6 @@ func newGitFixture(t *testing.T) string {
 			t.Fatal(err)
 		}
 	}
-	return root
 }
 
 func TestGitPending(t *testing.T) {

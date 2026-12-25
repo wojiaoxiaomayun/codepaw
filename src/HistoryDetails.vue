@@ -37,6 +37,7 @@ const error = ref('')
 const patchError = ref('')
 const retry = ref(0)
 const id = (value: string) => shortID(value, props.svn)
+const provider = props.svn ? 'svn' : 'git'
 const single = computed(() => !props.pair.from)
 const pair = computed(() =>
   single.value && parent.value ? { from: parent.value, to: props.pair.to } : props.pair,
@@ -53,9 +54,13 @@ watch(
     error.value = ''
     changes.value = selected.value = undefined
     try {
-      const result = await callWith<HistoryChanges>('Board.HistoryFiles', [props.root, { from, to }], {
-        signal: job.signal,
-      })
+      const result = await callWith<HistoryChanges>(
+        'Board.HistoryFiles',
+        [props.root, { provider, from, to }],
+        {
+          signal: job.signal,
+        },
+      )
       if (job.signal.aborted) return
       changes.value = result
       selected.value = result.files[0]
@@ -74,7 +79,7 @@ watch(selected, async (file, _, cleanup) => {
   try {
     const value = await callWith<GitPatch>(
       'Board.HistoryPatch',
-      [props.root, { from: changes.value!.base, to: pair.value.to }, file.path, file.from || ''],
+      [props.root, { provider, from: changes.value!.base, to: pair.value.to }, file.path, file.from || ''],
       { signal: job.signal },
     )
     if (!job.signal.aborted) patch.value = value
@@ -134,8 +139,7 @@ watch(selected, async (file, _, cleanup) => {
       <pre>{{ revision.message || '无提交说明' }}</pre>
     </div>
     <div v-if="error" class="detail-state">
-      <span class="red">{{ error }}</span
-      ><button class="secondary" @click="retry++">重试</button>
+      <span class="red">{{ error }}</span><button class="secondary" @click="retry++">重试</button>
     </div>
     <div v-else-if="!changes" class="detail-state"><LoaderCircle class="spin" :size="18" />正在读取变更…</div>
     <div v-else-if="!selected" class="detail-state"><FileDiff :size="18" />两个版本之间没有文件差异</div>

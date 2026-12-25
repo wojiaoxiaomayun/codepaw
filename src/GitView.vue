@@ -1,5 +1,6 @@
 <script lang="ts">
 const drafts = new Map<string, string>()
+const providerChoices = new Map<string, string>()
 let lastRoot = ''
 // A single read-only preview avoids a blank loading page on a quick return.
 // Always revalidate locally before enabling writes or requesting a patch.
@@ -55,6 +56,7 @@ import {
   type GitFile,
   type IgnoreChange,
   type GitStatus,
+  type RepositoryRoots,
   type GitAction,
   type SyncResult,
   type Resolution,
@@ -70,6 +72,19 @@ async function selectProject(path?: string) {
 }
 
 const repo = shallowRef<GitStatus>()
+const roots = shallowRef<RepositoryRoots>()
+const requested = ref('')
+const providers = computed(() =>
+  roots.value?.git && roots.value.svn
+    ? [
+        { value: 'git', label: 'Git', icon: GitBranch, hint: roots.value.git },
+        { value: 'svn', label: 'SVN', icon: Database, hint: roots.value.svn },
+      ]
+    : [],
+)
+const currentProvider = computed(() =>
+  repo.value ? (repo.value.svn ? 'svn' : 'git') : requested.value || (roots.value?.preferSvn ? 'svn' : 'git'),
+)
 const historyMode = ref(false)
 const history = ref<InstanceType<typeof RepoHistory>>()
 const selected = ref('')
@@ -189,7 +204,7 @@ watch(
 let statusJob: AbortController | undefined
 let draftJob: AbortController | undefined
 let epoch = 0
-async function refresh(prefer?: string) {
+async function refresh(prefer?: string): Promise<void> {
   if (!cwd.value || generating.value || writing.value || document.querySelector('.git-view dialog[open]'))
     return
   statusJob?.abort()
@@ -198,8 +213,11 @@ async function refresh(prefer?: string) {
   loading.value = true
   failure.value = ''
   try {
-    const next = await callWith<GitStatus>('Board.GitStatus', [path], { signal: job.signal })
+    const next = requested.value
+      ? await callWith<GitStatus>('Board.RepositoryStatus', [path, requested.value], { signal: job.signal })
+      : await callWith<GitStatus>('Board.GitStatus', [path], { signal: job.signal })
     if (job.signal.aborted) return
+    roots.value = next.roots
     const old = draftKey.value
     const changed = repo.value?.version !== next.version
     const newConflict = !conflicts.value.length && next.files.some((f) => f.kind === 'U')
@@ -229,6 +247,14 @@ async function refresh(prefer?: string) {
     selected.value = file ? fileKey(file) : ''
   } catch (e) {
     if (!job.signal.aborted) {
+      const detected = await call<RepositoryRoots>('Board.RepositoryRoots', path).catch(() => undefined)
+      if (job.signal.aborted) return
+      roots.value = detected
+      if (!providers.value.length && requested.value) {
+        requested.value = ''
+        providerChoices.delete(normalize(path))
+        return refresh()
+      }
       repo.value = undefined
       failure.value = message(e)
     }
@@ -248,25 +274,29 @@ function reset() {
   checked.value.clear()
   loading.value = restoring.value = writing.value = generating.value = false
 }
-watch(
-  cwd,
-  (path) => {
-    reset()
-    repo.value = undefined
-    selected.value = search.value = failure.value = draft.value = generatedNote.value = ''
-    if (path) {
-      if (preview && same(path, preview.path) && preview.revision === branchRevision.value) {
-        restoring.value = true
-        repo.value = preview.repo
-        draft.value = drafts.get(draftKey.value) || ''
-      }
-      preview = undefined
-      lastRoot = path
-      void refresh()
-    }
-  },
-  { immediate: true },
-)
+function loadProject(path: string, switching = false) {
+  reset()
+  repo.value = undefined
+  if (!switching) roots.value = undefined
+  requested.value = providerChoices.get(normalize(path)) || ''
+  selected.value = search.value = failure.value = draft.value = generatedNote.value = replacedDraft.value = ''
+  if (!path) return
+  if (!switching && preview && same(path, preview.path) && preview.revision === branchRevision.value) {
+    restoring.value = true
+    repo.value = preview.repo
+    roots.value = preview.repo.roots
+    draft.value = drafts.get(draftKey.value) || ''
+  }
+  preview = undefined
+  lastRoot = path
+  void refresh()
+}
+function switchProvider(value: string) {
+  if (busy.value || value === currentProvider.value || !providers.value.some((p) => p.value === value)) return
+  providerChoices.set(normalize(cwd.value), value)
+  loadProject(cwd.value, true)
+}
+watch(cwd, (path) => loadProject(path), { immediate: true })
 async function reload() {
   if (busy.value) return
   if (historyMode.value && history.value) {
@@ -472,9 +502,9 @@ async function copy() {
 <template>
   <section
     class="git-view"
-    :aria-label="(repo?.svn ? 'SVN' : 'Git') + (historyMode && repo ? ' 提交历史' : ' 变更')"
+    :aria-label="(currentProvider === 'svn' ? 'SVN' : 'Git') + (historyMode && repo ? ' 提交历史' : ' 变更')"
   >
-    <div class="repo-bar row">
+    <div class="repo-bar row" :class="{ mixed: providers.length }">
       <ChoiceMenu
         kind="project"
         label="选择版本控制项目"
@@ -483,14 +513,25 @@ async function copy() {
         :caption="cwd ? nameOf(cwd) : '选择项目'"
         @change="selectProject"
       />
+      <ChoiceMenu
+        v-if="providers.length"
+        kind="field"
+        label="版本控制系统"
+        :options="providers"
+        :value="currentProvider"
+        :disabled="busy"
+        @change="switchProvider"
+      />
       <span
         v-if="repo"
         class="branch-name row"
         :title="repo.svn ? '工作副本根目录版本 · ' + repo.branch : repo.branch"
-        ><Database v-if="repo.svn" :size="15" /><GitBranch v-else :size="15" /><span class="truncate">{{
-          repo.branch
-        }}</span></span
       >
+        <template v-if="!providers.length">
+          <Database v-if="repo.svn" :size="15" /><GitBranch v-else :size="15" />
+        </template>
+        <span class="truncate">{{ repo.svn && providers.length ? repo.branch.replace(/^SVN /, '') : repo.branch }}</span>
+      </span>
       <span class="repo-path truncate" :title="repo?.root || cwd">{{ repo?.root || cwd }}</span>
       <div v-if="repo" class="segments repo-modes ml" role="group" aria-label="版本控制视图">
         <button :class="{ chosen: !historyMode }" :aria-pressed="!historyMode" @click="historyMode = false">
@@ -525,7 +566,7 @@ async function copy() {
         <FolderPlus :size="16" />选择本地文件夹
       </button>
     </div>
-    <RepoHistory v-else-if="historyMode" ref="history" :key="repo.root" :repo="repo" />
+    <RepoHistory v-else-if="historyMode" ref="history" :key="currentProvider + repo.root" :repo="repo" />
     <template v-else>
       <section class="git-changes" aria-label="源代码管理">
         <div class="message">
@@ -753,6 +794,20 @@ async function copy() {
 .repo-modes {
   flex-shrink: 0;
 }
+.repo-bar :deep(.choice-trigger.field) {
+  flex: none;
+  width: auto;
+  padding: 5px 9px;
+  gap: 6px;
+  background: var(--surface);
+  border-radius: var(--radius-button);
+}
+.repo-bar :deep(.choice-trigger.field:hover) {
+  background: var(--hover);
+}
+.repo-bar.mixed .branch-name {
+  max-width: 20%;
+}
 .repo-bar :deep(.choice-trigger.project) {
   max-width: 40%;
   color: var(--text);
@@ -937,7 +992,7 @@ async function copy() {
     display: none;
   }
 }
-@container (max-width: 545px) {
+@container (max-width:680px) {
   .repo-bar {
     height: auto;
     min-height: 51px;

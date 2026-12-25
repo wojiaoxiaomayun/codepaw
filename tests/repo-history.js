@@ -17,14 +17,28 @@
       on: () => () => {},
       call: async (method, ...args) => {
         if (method === 'Board.Projects') return paths
+        if (method === 'Board.RepositoryRoots') return { git: paths[0], svn: paths[0] }
         if (method === 'Board.Request') return JSON.stringify({ data: [] })
         if (method === 'Board.CreateHistoryRef') window.created.push(args)
       },
       callWith: async (method, [root, q, path]) => {
-        const svn = root === paths[1]
-        if (method === 'Board.GitStatus')
-          return { svn, root, branch: svn ? 'SVN r205' : 'main', version: 'ok', files: [] }
+        const svn = root === paths[1] || q === 'svn' || q?.provider === 'svn'
+        if (method === 'Board.RepositoryStatus' && svn && window.svnMissing) throw Error('未找到 SVN 客户端')
+        if (method === 'Board.GitStatus' || method === 'Board.RepositoryStatus')
+          return {
+            svn,
+            root,
+            branch: svn ? 'SVN r205' : 'main',
+            version: 'ok',
+            files: [],
+            roots: root === paths[0] ? { git: root, svn: root } : undefined,
+          }
         if (method === 'Board.RepoHistory') {
+          if (q.search === 'error') throw Error('读取失败 ' + 'x'.repeat(280))
+          if (!window.queries.length)
+            await new Promise((resolve) => {
+              window.finishLoading = resolve
+            })
           window.queries.push(q)
           const refs = svn
             ? {}
@@ -66,8 +80,10 @@
             ],
           }
         }
-        if (method === 'Board.HistoryPatch')
+        if (method === 'Board.HistoryPatch') {
+          window.patchProvider = q.provider
           return { text: '@@ -1,3 +1,3 @@\n ' + path + '\n-const page = 1\n+const page = 2\n load(page)\n' }
+        }
         throw Error(method)
       },
     }
@@ -104,6 +120,23 @@
   await page.locator('.git-nav').click()
   await git.locator('textarea').first().fill('未提交草稿')
   await mode('提交历史')
+  const skeleton = history.locator('.history-loading')
+  await skeleton.waitFor()
+  check(
+    await skeleton.evaluate((el) => {
+      const css = getComputedStyle(el)
+      return (
+        css.backgroundColor === 'rgba(0, 0, 0, 0)' &&
+        css.borderRadius === '0px' &&
+        el.getBoundingClientRect().height < 330 &&
+        el.querySelectorAll('.loading-row').length > 3
+      )
+    }),
+    'full-page badge returned',
+  )
+  check((await history.locator('.searchbar').boundingBox()).width <= 424, 'unbounded search field')
+  await shot('loading')
+  await page.evaluate(() => window.finishLoading())
   await checkLayout()
   await main.nth(1).hover()
   await shot('git')
@@ -135,7 +168,7 @@
   check(await main.nth(1).evaluate((el) => el === document.activeElement), 'keyboard selection')
   const reads = await page.evaluate(() => window.ranges.length)
   await boxes.nth(1).check()
-  check(await page.evaluate(() => window.ranges.length) === reads, 'same selection reloaded')
+  check((await page.evaluate(() => window.ranges.length)) === reads, 'same selection reloaded')
   await boxes.nth(3).check()
   const pair = await range()
   check(pair.from.startsWith(await history.locator('.revision-id').nth(3).innerText()), 'range order')
@@ -165,6 +198,15 @@
   await filter.click()
   await page.getByRole('option', { name: /全部分支/ }).click()
   const search = history.getByLabel('搜索提交历史')
+  await search.fill('error')
+  const error = history.getByRole('alert')
+  await error.waitFor()
+  check(
+    await error.evaluate(
+      (el) => el.scrollWidth <= el.clientWidth && getComputedStyle(el).borderRadius === '0px',
+    ),
+    'error layout',
+  )
   await search.fill('无结果')
   await history.getByText('清空筛选').click()
   await main.first().waitFor()
@@ -197,11 +239,36 @@
   await shot('branches')
   await page.keyboard.press('Escape')
   await page.setViewportSize({ width: 775, height: 645 })
+  const switchTo = async (kind) => {
+    await git.locator('.repo-bar .choice-trigger.field').click()
+    await page
+      .locator('.choice-panel:visible')
+      .evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)))
+    await shot('provider-menu')
+    await page.getByRole('option', { name: new RegExp('^' + kind) }).click()
+  }
+  await boxes.first().check()
+  await switchTo('SVN')
+  await history.getByText('版本时间线').waitFor()
+  await checkLayout()
+  check(
+    !(await boxes.first().isChecked()) &&
+      (await range()).provider === 'svn' &&
+      (await page.evaluate(() => window.patchProvider === 'svn')),
+    'mixed history leaked selection or provider',
+  )
+  await shot('mixed')
   await mode('工作区')
+  check((await git.locator('textarea').first().inputValue()) === '', 'Git draft in SVN')
+  await git.locator('textarea').first().fill('SVN 草稿')
+  await switchTo('Git')
   check((await git.locator('textarea').first().inputValue()) === '未提交草稿', 'draft lost')
+  await switchTo('SVN')
+  check((await git.locator('textarea').first().inputValue()) === 'SVN 草稿', 'svn draft lost')
   await page.locator('.project-label').filter({ hasText: '文档中心' }).click()
   await mode('提交历史')
   await history.getByText('版本时间线').waitFor()
+  check(!(await git.locator('.repo-bar .choice-trigger.field').count()), 'selector for single repository')
   await checkLayout()
   check(
     !(await filter.count()) &&
@@ -227,6 +294,14 @@
     'svn menu',
   )
   await page.keyboard.press('Escape')
+  await page.evaluate(() => {
+    window.svnMissing = true
+  })
+  await page.locator('.project-label').filter({ hasText: 'Atlas' }).click()
+  await git.getByText('未找到 SVN 客户端').waitFor()
+  await switchTo('Git')
+  await history.locator('.hunk').waitFor()
+  check((await range()).provider === 'git', 'could not recover by switching to Git')
   check(!errors.length, errors.join(','))
   return 'Git history and SVN timeline OK'
 }

@@ -14,8 +14,9 @@ import (
 )
 
 type historyRange struct {
-	From string `json:"from"`
-	To   string `json:"to"`
+	Provider string `json:"provider"`
+	From     string `json:"from"`
+	To       string `json:"to"`
 }
 
 type historyChanges struct {
@@ -242,7 +243,7 @@ func (b *Board) HistoryFiles(ctx context.Context, root string, pair historyRange
 	ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
 	defer cancel()
 	var out historyChanges
-	svn, err := historyRoot(ctx, root)
+	svn, err := historyRoot(ctx, root, pair.Provider)
 	if err != nil {
 		return out, err
 	}
@@ -286,7 +287,7 @@ func (b *Board) HistoryFiles(ctx context.Context, root string, pair historyRange
 func (b *Board) HistoryPatch(ctx context.Context, root string, pair historyRange, path, previous string) (gitPatch, error) {
 	ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
 	defer cancel()
-	svn, err := historyRoot(ctx, root)
+	svn, err := historyRoot(ctx, root, pair.Provider)
 	if err != nil {
 		return gitPatch{}, err
 	}

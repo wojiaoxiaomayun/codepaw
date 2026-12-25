@@ -28,15 +28,16 @@ type gitFile struct {
 }
 
 type gitStatus struct {
-	SVN       bool      `json:"svn,omitempty"`
-	Root      string    `json:"root"`
-	Branch    string    `json:"branch"`
-	Version   string    `json:"version"`
-	Files     []gitFile `json:"files"`
-	Upstream  string    `json:"upstream,omitempty"`
-	Ahead     int       `json:"ahead"`
-	Behind    int       `json:"behind"`
-	Operation string    `json:"operation,omitempty"`
+	Roots     *repositoryRoots `json:"roots,omitempty"`
+	SVN       bool             `json:"svn,omitempty"`
+	Root      string           `json:"root"`
+	Branch    string           `json:"branch"`
+	Version   string           `json:"version"`
+	Files     []gitFile        `json:"files"`
+	Upstream  string           `json:"upstream,omitempty"`
+	Ahead     int              `json:"ahead"`
+	Behind    int              `json:"behind"`
+	Operation string           `json:"operation,omitempty"`
 	head      string
 }
 
@@ -146,6 +147,11 @@ func parseGitStatus(root, raw string) (gitStatus, error) {
 	for raw != "" {
 		var line string
 		line, raw, _ = strings.Cut(raw, "\x00")
+		// An SVN working copy may share this root or live below it. Its
+		// untracked database must never be offered for staging in Git.
+		if strings.HasPrefix(line, "? ") && strings.Contains("/"+strings.ToLower(line[2:])+"/", "/.svn/") {
+			continue
+		}
 		// A background fetch can change these counts without changing the user's selection.
 		if strings.HasPrefix(line, "# branch.ab ") {
 			fmt.Sscanf(line, "# branch.ab +%d -%d", &s.Ahead, &s.Behind)
@@ -298,10 +304,7 @@ func (b *Board) GitPending(ctx context.Context, cwd string) (gitPending, error) 
 // The existing status RPC serves both views. Keep Git-only operations on
 // their own status reader so they can never consume an SVN selection.
 func (b *Board) GitStatus(ctx context.Context, cwd string) (gitStatus, error) {
-	if root := svnRoot(cwd); root != "" {
-		return svnStatus(ctx, root, false)
-	}
-	return b.gitStatus(ctx, cwd)
+	return b.RepositoryStatus(ctx, cwd, "")
 }
 
 func (b *Board) gitStatus(ctx context.Context, cwd string) (gitStatus, error) {
