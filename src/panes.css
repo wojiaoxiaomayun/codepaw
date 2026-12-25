@@ -602,6 +602,11 @@ main:has(.terminal-panel.expanded) .workspace {
   border-radius: var(--radius-card);
   background: var(--raised);
 }
+@container style(--composer-rows: 1) {
+  .pane > .composer {
+    border-radius: var(--radius-panel);
+  }
+}
 .pane-targets {
   flex-shrink: 0;
   margin: 6px 13px 0;
