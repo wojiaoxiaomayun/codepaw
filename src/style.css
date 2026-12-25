@@ -308,6 +308,15 @@ button.lit {
   box-shadow: var(--shadow);
   pointer-events: none;
 }
+.app-tooltip.code-tip {
+  width: max-content;
+  max-width: min(680px, 100vw - 16px);
+  max-height: min(55vh, 460px);
+  overflow: auto;
+  font-family: 'Geist Mono', 'Cascadia Mono', Consolas, monospace;
+  pointer-events: auto;
+  user-select: text;
+}
 .centered {
   margin: 12px auto;
 }

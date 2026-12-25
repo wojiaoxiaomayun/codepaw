@@ -12,7 +12,7 @@ import {
   SquareTerminal,
 } from 'lucide-vue-next'
 import { now, type Item } from './board'
-import { formatTime, stepState, stepTime, stepTitle } from './execution'
+import { commandSummary, formatTime, stepState, stepTime, stepTitle } from './execution'
 import ExecutionResult from './ExecutionResult.vue'
 
 const props = defineProps<{ steps: Item[] }>()
@@ -56,7 +56,10 @@ const total = computed(() => {
           <LoaderCircle v-if="step.live" :size="14" class="spin accent" />
           <CircleCheck v-else-if="stepState(step) === '完成'" :size="14" class="plus" />
           <CircleAlert v-else :size="14" class="issue" />
-          <span class="step-title">{{ stepTitle(step) }}</span>
+          <span class="step-title truncate" :title="stepTitle(step)">{{ stepTitle(step) }}</span>
+          <code v-if="step.command" tabindex="0" class="command truncate" :data-tooltip="step.command">{{
+            commandSummary(step.command)
+          }}</code>
           <span class="ml" :class="{ issue: !step.live && stepState(step) !== '完成' }">{{
             stepState(step)
           }}</span>
@@ -68,7 +71,6 @@ const total = computed(() => {
             >退出码 {{ step.exitCode }}</span
           >
         </div>
-        <pre v-if="step.command" class="command">{{ step.command }}</pre>
         <ExecutionResult :step="step" />
       </div>
     </div>
@@ -136,12 +138,14 @@ strong {
   padding-left: 20px;
 }
 .command {
-  margin: 6px 0 0;
+  flex: 1 1 0;
+  min-width: 2em;
   font-size: 12px;
   color: var(--text);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  max-height: 140px;
+  user-select: text;
+}
+.step-title:has(+ .command) {
+  max-width: 36%;
 }
 @container (max-width: 325px) {
   .execution-summary {

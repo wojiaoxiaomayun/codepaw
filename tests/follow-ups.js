@@ -28,7 +28,7 @@ async page => {
           {id:'tool',type:'mcpToolCall',server:'repo',tool:'list',status:'completed',durationMs:72,arguments:{key:'hidden'},result:{content:[{type:'text',text:'Found 4 files'}]}},
           {id:'files',type:'fileChange',status:'completed',changes:[{path:'old.ts',kind:{type:'update',movePath:'new.ts'},diff:''}]},
           {id:'empty',type:'dynamicToolCall',tool:'image',contentItems:[{type:'image',data:'hidden'}]},
-          {id:'large',type:'commandExecution',command:'npm run build',exitCode:1,aggregatedOutput:'hidden-prefix'+'x'.repeat(100000)+'end',error:{message:'编译出错'}},
+          {id:'large',type:'commandExecution',command:'"C:\\Windows\\powershell.exe" -NoProfile -Command "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; npm run build ' + 'long-'.repeat(35) + 'end"',exitCode:1,aggregatedOutput:'hidden-prefix'+'x'.repeat(100000)+'end',error:{message:'编译出错'}},
           {id:'old-answer',type:'agentMessage',text:'项目选择器已支持分组和搜索。'}
         ]}]})
         const p = JSON.parse(body)
@@ -67,6 +67,21 @@ async page => {
   const results = page.locator('.execution-list .result-toggle')
   check(await results.count()===4 && !await page.locator('.step-result').count(), 'empty result button or eager history output')
   await page.locator('.command').getByText('Get-Content src/App.vue').waitFor()
+  const command = page.locator('.step-head .command').last()
+  for (const width of [1330, 720]) {
+    await page.setViewportSize({ width, height: 860 })
+    await command.hover()
+    const tip = page.locator('.app-tooltip.code-tip')
+    await tip.waitFor()
+    check(await tip.textContent() === await command.getAttribute('data-tooltip'), 'command tooltip truncated')
+    check(await command.evaluate(el => el.textContent.startsWith('npm run build') &&
+      el.clientWidth < el.scrollWidth && getComputedStyle(el).textOverflow === 'ellipsis' &&
+      el.parentElement.scrollWidth <= el.parentElement.clientWidth && el.offsetHeight < 30), 'command layout')
+    await page.screenshot({path:'build/inline-command-'+width+'.png', animations:'disabled'})
+    await page.mouse.move(1,1)
+    await tip.waitFor({state:'hidden'})
+  }
+  await page.setViewportSize({ width: 1330, height: 860 })
   await results.first().click()
   check(await page.locator('.log').count()===1 && !await page.getByText('Found 4 files').count(), 'opened sibling log')
   await results.nth(1).press('Enter')

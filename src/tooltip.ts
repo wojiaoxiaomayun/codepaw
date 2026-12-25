@@ -57,6 +57,7 @@ function show(el: HTMLElement, pin = false) {
     el.title = ''
   }
   tip.textContent = message
+  tip.classList.toggle('code-tip', el.matches('code.command'))
   host.append(tip)
   tip.showPopover()
   resize.observe(el)
@@ -78,6 +79,10 @@ export function installTooltips() {
     'pointerover',
     (event) => {
       if (pinned || event.buttons || event.pointerType === 'touch') return
+      if (event.target === tip || event.target === anchor) {
+        clearTimeout(timer)
+        return
+      }
       const el = target(event.target)
       if (!el || el === anchor || el === target(event.relatedTarget)) return
       hide()
@@ -88,7 +93,11 @@ export function installTooltips() {
   document.addEventListener(
     'pointerout',
     (event) => {
-      if (!pinned && target(event.target) !== target(event.relatedTarget)) hide()
+      if (pinned || (event.target !== tip && target(event.target) === target(event.relatedTarget))) return
+      if (anchor && tip.classList.contains('code-tip')) {
+        clearTimeout(timer)
+        timer = window.setTimeout(hide, 180)
+      } else hide()
     },
     true,
   )
@@ -113,7 +122,7 @@ export function installTooltips() {
   document.addEventListener(
     'pointerdown',
     (event) => {
-      if (!anchor?.dataset.tooltip || target(event.target) !== anchor) hide()
+      if (event.target !== tip && (!anchor?.dataset.tooltip || target(event.target) !== anchor)) hide()
     },
     true,
   )
@@ -131,5 +140,11 @@ export function installTooltips() {
   )
   window.addEventListener('blur', hide)
   window.addEventListener('resize', hide)
-  window.addEventListener('scroll', hide, true)
+  window.addEventListener(
+    'scroll',
+    (event) => {
+      if (event.target !== tip) hide()
+    },
+    true,
+  )
 }

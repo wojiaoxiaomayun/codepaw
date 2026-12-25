@@ -63,6 +63,23 @@ export function formatTime(ms?: number) {
   return Math.floor(ms / 60000) + ' 分 ' + Math.floor((ms / 1000) % 60) + ' 秒'
 }
 
+// Only shorten the common PowerShell launcher for display. The tooltip keeps the exact input.
+export function commandSummary(command: string) {
+  const body = command.replace(
+    /^(?:"[^"]*\\(?:powershell|pwsh)\.exe"|(?:powershell|pwsh)(?:\.exe)?)\s+(?:-NoProfile\s+)?-Command\s+/i,
+    '',
+  )
+  if (body === command) return command
+  return (
+    body
+      .replace(/^(['"])([\s\S]*)\1$/, '$2')
+      .replace(
+        /^(?:\[Console\]::OutputEncoding\s*=\s*\[System\.Text\.Encoding\]::UTF8;\s*)?(?:\$OutputEncoding\s*=\s*\[System\.Text\.Encoding\]::UTF8;\s*)?/i,
+        '',
+      ) || command
+  )
+}
+
 export function stepTitle(i: Item) {
   const actions = i.commandActions
     ?.map((a) => {
