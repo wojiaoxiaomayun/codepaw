@@ -137,17 +137,14 @@ register('commands', 'run', '启动已保存的快捷指令', commandKey, ['anot
   const running = history(path, item.id).filter(active)
   if (p.another && !item.parallel) fail('此指令未允许多个实例')
   if (running.length && !p.another) return { alreadyRunning: true, runs: running.map(runMeta) }
-  await c.confirm(
-    {
-      项目: path,
-      指令: item.name,
-      命令: item.command,
-      工作目录: item.dir || '项目根目录',
-      环境变量名: Object.keys(parseEnv(item.env)).join('、') || '无',
-      操作: p.another ? '再启动一个实例' : '启动指令',
-    },
-    item.confirm,
-  )
+  await c.confirm({
+    项目: path,
+    指令: item.name,
+    命令: item.command,
+    工作目录: item.dir || '项目根目录',
+    环境变量名: Object.keys(parseEnv(item.env)).join('、') || '无',
+    操作: p.another ? '再启动一个实例' : '启动指令',
+  })
   const run = startCommand(project(path), item, p.another)
   if (!(await run.ready)) fail('快捷指令未启动')
   return runMeta(run)
@@ -305,17 +302,14 @@ register(
       item = currentCommand(path, p.id, p.revision)
     const previous =
       history(path, p.id).find((r) => r.key === p.runId && active(r)) ?? fail('运行实例不存在或已结束')
-    await c.confirm(
-      {
-        项目: path,
-        实例: p.runId,
-        指令: item.name,
-        命令: item.command,
-        工作目录: item.dir || '项目根目录',
-        环境变量名: Object.keys(parseEnv(item.env)),
-      },
-      item.confirm,
-    )
+    await c.confirm({
+      项目: path,
+      实例: p.runId,
+      指令: item.name,
+      命令: item.command,
+      工作目录: item.dir || '项目根目录',
+      环境变量名: Object.keys(parseEnv(item.env)),
+    })
     currentCommand(project(path), p.id, p.revision)
     if (!active(previous) || !(await stop(previous))) fail('该实例已结束或停止失败，未重新启动')
     await c.check()

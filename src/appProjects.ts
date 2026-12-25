@@ -1,6 +1,6 @@
 import { call } from 'mygo-runtime'
 import {
-  chooseFolder,
+  addProjectFolder,
   removeProject,
   sections,
   listThreads,
@@ -57,20 +57,12 @@ register('projects', 'list', '查看项目、分组、颜色和顺序', [], perP
     p,
   ),
 )
-register(
-  'projects',
-  'add',
-  '让用户在本机选择要加入项目列表的文件夹',
-  [],
-  [],
-  '用户选择文件夹',
-  async (_, c) => {
-    await c.check()
-    const path = await chooseFolder(c.check)
-    if (!path) fail('未添加项目，请停止操作')
-    return { path }
-  },
-)
+register('projects', 'add', '将已有文件夹加入项目列表', [], ['path'], review, async (p, c) => {
+  const path = p.path || (await call<string>('Board.ChooseFolder'))
+  if (!path) fail('未添加项目，请停止操作')
+  await c.confirm({ 项目目录: path })
+  return { path: await addProjectFolder(path) }
+})
 register('projects', 'remove', '从项目列表移除，保留磁盘文件和会话', ['path'], [], review, async (p, c) => {
   const path = project(p.path),
     before = snapshot()
@@ -86,7 +78,7 @@ for (const update of [false, true]) {
     update ? '编辑分组，paths 替换全部成员' : '新建项目分组',
     update ? ['groupId'] : ['name'],
     update ? ['name', 'color', 'paths'] : ['color', 'paths'],
-    update ? review : '指定项目时须确认',
+    review,
     async (p, c) => {
       const prior = update
         ? (projectGroups.value.find((g) => g.id === p.groupId) ?? fail('请选择已有自定义分组'))
@@ -104,16 +96,14 @@ for (const update of [false, true]) {
         paths,
       }
       const before = snapshot()
-      if (update || paths.length)
-        await c.confirm({
-          原分组: prior?.name,
-          分组: name,
-          颜色: next.color,
-          原成员: prior?.paths,
-          保存后成员: paths,
-          操作: '已选项目从原组移入，移出的项目回到未分组，不移动磁盘文件',
-        })
-      else await c.check()
+      await c.confirm({
+        原分组: prior?.name,
+        分组: name,
+        颜色: next.color,
+        原成员: prior?.paths,
+        保存后成员: paths,
+        操作: '已选项目从原组移入，移出的项目回到未分组，不移动磁盘文件',
+      })
       checkGroups(before)
       await saveGroup(next)
       return { id: next.id, name, color: next.color, paths: group(next.id).paths }

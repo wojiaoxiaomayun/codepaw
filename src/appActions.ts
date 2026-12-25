@@ -2,7 +2,7 @@ import { call } from 'mygo-runtime'
 import { message } from './board'
 import { appConfirmation, appGrant, appModules, approveApp, type AppNotice, type AppGrant } from './codepaw'
 import { refreshStore } from './store'
-import { available, direct, fail, parse, safeText, schema, type Action } from './appRegistry'
+import { available, direct, fail, parse, review, safeText, schema, type Action } from './appRegistry'
 import { taskOutputs } from './appTaskDiagnostics'
 import './appProjects'
 import './appCommands'
@@ -27,17 +27,7 @@ async function dispatch(notice: AppNotice, g: AppGrant, { threadId, tool, args }
     }))
   const actions = all.filter((a) => a.module === args.module)
   if (!actions.length) fail('无权访问该模块')
-  const policyFor = (action: Action) => {
-    if (appConfirmation.value || (action.module === 'projects' && action.action === 'add'))
-      return action.policy
-    if (action.module === 'tasks' && action.action === 'create')
-      return '继承完全访问、应用授权、全部会话或指定工作目录须单独确认'
-    if (action.module === 'tasks' && ['update', 'duplicate', 'update_memory'].includes(action.action))
-      return '应用授权、全部会话或指定工作目录须单独确认'
-    return action.module === 'commands' && ['run', 'restart'].includes(action.action)
-      ? '指令开启执行前确认时须确认'
-      : direct
-  }
+  const policyFor = (action: Action) => (appConfirmation.value ? action.policy : direct)
   if (tool === 'list_actions')
     return actions.map((a) => ({ action: a.action, title: a.title, policy: policyFor(a) }))
   const a = actions.find((a) => a.action === args.action) ?? fail('无权执行该操作')
@@ -77,14 +67,11 @@ async function dispatch(notice: AppNotice, g: AppGrant, { threadId, tool, args }
     notice,
     grant: g,
     check,
-    confirm: async (details, required = false) => {
+    confirm: async (details) => {
       if (g.role !== 'chat') fail('任务不能执行此操作')
       await check()
       const summary = Object.fromEntries(Object.entries(details).filter(([, value]) => value !== undefined))
-      if (
-        (required || appConfirmation.value) &&
-        !(await approveApp(notice, g.title || g.threadId, a.title, summary))
-      )
+      if (policyFor(a) === review && !(await approveApp(notice, g.title || g.threadId, a.title, summary)))
         fail('用户已拒绝或授权已失效，请停止操作')
       await refreshStore()
       await check()

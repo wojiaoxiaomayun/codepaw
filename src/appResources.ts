@@ -163,7 +163,7 @@ for (const action of ['create_group', 'update_group', 'create', 'update', 'dupli
         : create
           ? ['text', 'parent', 'tags', 'params', 'refs', 'fields', 'favorite']
           : ['name', 'text', 'parent', 'tags', 'params', 'refs', 'fields', 'favorite'],
-    create ? (folder ? direct : '引用资源时须确认') : review,
+    review,
     async (p, c) => {
       if (!create && !copy && Object.keys(p).length === 2) fail('请提供要修改的字段')
       const before = create ? undefined : folder ? find(folders.value, p) : ordinary(p)
@@ -185,24 +185,22 @@ for (const action of ['create_group', 'update_group', 'create', 'update', 'dupli
       const { params, resolved } = prepareTemplate({ ...r, text }, p.params, false, r)
       r.params = params
       if (!folder) expandResources([r.id], r)
-      if (!create || resolved.entries.length) {
-        await c.confirm({
-          原名称: before?.name,
-          名称: r.name,
-          目标分组: dest,
-          ...(!folder && {
-            标签: r.tags || '无',
-            收藏: r.favorite ? '是' : '否',
-            正文: r.text,
-            自定义字段: r.fields.length ? r.fields : '无',
-            模板参数: parameterSummary(resolved, true) || '无',
-            引用资源: resolved.entries.map((v) => v.kind + ' · ' + v.name).join('、') || '无',
-          }),
-        })
-        if (before) find(resources.value, p)
-        if (dest !== parent(r.parent)) fail('分组已变化')
-        checkDependencies(resolved.entries)
-      } else await c.check()
+      await c.confirm({
+        原名称: before?.name,
+        名称: r.name,
+        目标分组: dest,
+        ...(!folder && {
+          标签: r.tags || '无',
+          收藏: r.favorite ? '是' : '否',
+          正文: r.text,
+          自定义字段: r.fields.length ? r.fields : '无',
+          模板参数: parameterSummary(resolved, true) || '无',
+          引用资源: resolved.entries.map((v) => v.kind + ' · ' + v.name).join('、') || '无',
+        }),
+      })
+      if (before) find(resources.value, p)
+      if (dest !== parent(r.parent)) fail('分组已变化')
+      checkDependencies(resolved.entries)
       await writeStore('SaveResource', r)
       return meta(byId(r.id) ?? fail('保存后未找到资源'))
     },

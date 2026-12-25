@@ -133,18 +133,14 @@ for (const update of [false, true]) {
     update ? '编辑待办并保留未修改的附件' : '新增待办，不执行',
     update ? existing : ['title'],
     update ? ['title', ...options] : options,
-    update ? review : '指定目标会话或引用资源时须确认',
+    review,
     async (p, c) => {
       if (update && Object.keys(p).length === 2) fail('请指定要更新的内容')
       const t = update ? idle(find(todos.value, p)) : undefined
       const path = p.path === undefined ? (t?.cwd ?? '') : p.path ? project(p.path) : ''
       if (path && c.grant.role !== 'chat' && !c.grant.paths?.some((x) => normalize(x) === normalize(path)))
         fail('未授权此项目，请创建无项目待办')
-      const base = t
-        ? (t.options ?? sessionDefaults.value)
-        : { ...sessionDefaults.value, access: 'workspace' as const }
-      if (t && base.access === 'full') fail('请在待办编辑器核对完全访问权限')
-      const settings = config(base, p)
+      const settings = config(t?.options ?? sessionDefaults.value, p)
       const draft = t ? await todoDraft(t) : { text: p.title, files: [] }
       if (p.title) {
         draft.text = p.title
@@ -174,7 +170,7 @@ for (const update of [false, true]) {
       }
       if (target && draft.files.some((f) => f.kind === 'thread' && f.threadId === target?.id))
         fail('目标会话不能引用自身')
-      if (t || target || entries.length) {
+      if (c.grant.role === 'chat') {
         await c.confirm({
           原待办: t ? safeText(t.title) : undefined,
           待办: draft.text,
@@ -232,7 +228,6 @@ for (const batch of [false, true]) {
           const t = idle(find(todos.value, key))
           if (!t.cwd) fail('请先关联项目')
           project(t.cwd)
-          if ((t.options ?? sessionDefaults.value).access === 'full') fail('完全访问待办请手动执行')
           return t
         })
       const items = get()

@@ -437,24 +437,22 @@ if (isMyGo()) {
   document.addEventListener('visibilitychange', check)
   window.setInterval(check, 5000)
 }
-export async function chooseFolder(check?: () => Promise<void>) {
+export async function addProjectFolder(path: string) {
+  if (inTemporaryRoot(path)) throw Error('临时会话目录不加入项目列表，请从历史会话继续使用')
+  const key = normalize(path)
+  const existing = projectByPath.value.get(key)
+  if (existing) return existing.path
+  await call('Board.AddProject', path)
+  await refreshProjects()
+  const added = projectByPath.value.get(key)
+  if (!added) throw Error(projectError.value || '未能在 Codex 项目列表中找到该目录，请刷新后重试')
+  toast('已添加项目。若 Codex 未刷新，请完全退出后重新打开。')
+  return added.path
+}
+export async function chooseFolder() {
   try {
     const path = await call<string>('Board.ChooseFolder')
-    if (!path) return ''
-    await check?.()
-    if (inTemporaryRoot(path)) {
-      toast('临时会话目录不加入项目列表，请从历史会话继续使用')
-      return ''
-    }
-    const key = normalize(path)
-    const existing = projectByPath.value.get(key)
-    if (existing) return existing.path
-    await call('Board.AddProject', path)
-    await refreshProjects()
-    const added = projectByPath.value.get(key)
-    if (!added) throw Error(projectError.value || '未能在 Codex 项目列表中找到该目录，请刷新后重试')
-    toast('已添加项目。若 Codex 未刷新，请完全退出后重新打开。')
-    return added.path
+    return path ? await addProjectFolder(path) : ''
   } catch (e) {
     toast(message(e))
     return ''
@@ -566,13 +564,17 @@ async function listTurns(
   cursor?: string,
 ): Promise<Page<Turn> & { unmaterialized?: boolean }> {
   try {
-    return await request<Page<Turn>>('thread/turns/list', {
+    const page = await request<Page<Turn>>('thread/turns/list', {
       threadId,
       itemsView,
       limit,
       sortDirection: 'desc',
       cursor,
     })
+    for (const turn of page.data) {
+      if (turn.items) turn.items = turn.items.filter((item) => !isBrowserCompletion(item))
+    }
+    return page
   } catch (e) {
     // Codex may allocate an ID before accepting the first message. Such a
     // thread has no history yet. Do not turn other RPC or paging errors into empty pages.
@@ -983,12 +985,39 @@ export function turnReviewEdits(s?: Session) {
   if (s.diff?.trim()) return summarizeChanges(s.cwd, [[{ path: '未提供文件名', diff: s.diff }]])
 }
 
+// The browser tool emits a standalone UI directive as an assistant message.
+// Only match the entire item, leaving quotes, code samples and user input intact.
+const browserPrefix = '::browser-complete{title="'
+const pendingMessages = new WeakMap<Session, Map<string, Item>>()
+function isBrowserCompletion(item: Item, streaming = false) {
+  if (item.type !== 'agentMessage' || item.questions?.length) return false
+  const value = item.text?.trim() || ''
+  if (!value.startsWith(browserPrefix)) return streaming && browserPrefix.startsWith(value)
+  const title = value.slice(browserPrefix.length)
+  return (
+    /^(?:[^"\\\r\n]|\\.)*"\}$/.test(title) ||
+    (streaming && /^(?:[^"\\\r\n]|\\.)*(?:\\|")?$/.test(title))
+  )
+}
 function displayable(i: Item) {
   return isExecution(i) || ['agentMessage', 'userMessage', 'reasoning', 'plan'].includes(i.type)
 }
 function upsert(s: Session, item: Item, turnId: string, started = false) {
   if (!displayable(item)) return
   if (turnId) item.turnId = turnId
+  if (item.type === 'agentMessage') {
+    // Wait for enough of the stream to distinguish a directive from normal text.
+    const pending = pendingMessages.get(s)
+    pending?.delete(item.id)
+    if (isBrowserCompletion(item, started)) {
+      if (started) {
+        const buffer = pending ?? new Map<string, Item>()
+        buffer.set(item.id, item)
+        if (!pending) pendingMessages.set(s, buffer)
+      }
+      return
+    }
+  }
   const old = s.items.findLast((x) => x.id === item.id)
   // Only live messages can prompt. Both started and completed can carry the
   // same questions, even if a reply arrived between those notifications.
@@ -1029,6 +1058,7 @@ function upsert(s: Session, item: Item, turnId: string, started = false) {
   }
 }
 function finish(s: Session, status: Session['status'], err = '', keepQuestions = false, turn?: Turn) {
+  pendingMessages.delete(s)
   endAppTurn(s.threadId)
   for (const item of s.items) if (item.live) settleStep(item, status)
   if (status !== 'done' && s.queue.length) s.queuePaused = true
@@ -1543,6 +1573,12 @@ function update(raw: string) {
     case 'item/plan/delta':
     case 'item/reasoning/summaryTextDelta':
     case 'item/commandExecution/outputDelta': {
+      const pending = method === 'item/agentMessage/delta' && pendingMessages.get(s)?.get(p.itemId)
+      if (pending) {
+        pending.text = (pending.text || '') + p.delta
+        if (!isBrowserCompletion(pending, true)) upsert(s, pending, pending.turnId || s.turnId)
+        break
+      }
       const i = s.items.findLast((x) => x.id === p.itemId)
       if (!i) break
       if (i.type === 'commandExecution') {

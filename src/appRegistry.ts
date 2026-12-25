@@ -13,7 +13,7 @@ export type Context = {
   notice: AppNotice
   grant: AppGrant
   check: () => Promise<void>
-  confirm: (details: Record<string, unknown>, required?: boolean) => Promise<void>
+  confirm: (details: Record<string, unknown>) => Promise<void>
 }
 export type Params = {
   id: string
@@ -49,7 +49,7 @@ export type Params = {
   offset: number
   model: string
   effort: string
-  access: 'workspace' | 'read-only'
+  access: SessionConfig['access']
   appAccess: 'read' | 'todos' | 'none'
   session: Task['session']
   target: string
@@ -99,7 +99,7 @@ const description: Record<keyof Params, string> = {
   dir: '项目内相对工作目录，空字符串使用项目根目录',
   icon: '快捷指令图标',
   env: '替换全部环境变量，每行 NAME=value，空字符串清空，省略则保留。本机明文保存，请勿填写密钥',
-  confirm: '启动指令前是否必须确认，适用于手动和技能启动',
+  confirm: '手动启动指令前是否确认。通过内置技能启动时使用技能的操作二次确认设置',
   parallel: '是否允许同时运行多个实例',
   another: '明确要求再启动一个实例时才传 true，指令必须已允许多实例',
   groupId: '项目分组 ID，按当前成员展开',
@@ -123,11 +123,11 @@ const description: Record<keyof Params, string> = {
   cursor: '上页 nextCursor',
   model: '模型 ID，先查 settings.models，空字符串跟随 Codex。更换模型会重置推理强度',
   effort: '该模型支持的推理强度，空字符串跟随模型',
-  access: '文件权限，read-only 只读，workspace 项目编辑。完全访问须手动设置',
-  appAccess: '仅任务的 CodePaw 权限。read 查目录和状态，todos 还可新增待办，none 移除。需用户明确授权',
+  access: '文件权限，read-only 只读，workspace 项目编辑，full 完全访问',
+  appAccess: '任务的 CodePaw 权限。read 查目录和状态，todos 还可新增待办，none 移除。更新时省略保留原授权',
   session: 'new 每次新建，previous 延续上次，target 指定同一工作目录的会话并提供 target',
   target: 'conversations.list 返回的同目录会话 ID。待办传空字符串取消指定',
-  workspace: '现有项目完整路径，省略时新任务自动创建独立目录。不能覆盖其他 TASK.md',
+  workspace: '已有目录的绝对路径，无需加入项目列表。新任务省略时自动创建独立目录。不能覆盖其他 TASK.md',
   notify: 'all 每次完成，failed 仅失败，issue 仅异常或提醒（需要 structured），silent 静默',
   structured: '附加 result.json 以便结果对比',
   memory: '覆盖任务记忆 MEMORY.md，空字符串清空',
@@ -179,7 +179,7 @@ export type Action = {
   title: string
   required: Field[]
   optional: Field[]
-  policy: string
+  policy: typeof direct | typeof review
   run: (p: Params, c: Context) => unknown
 }
 const catalog: Action[] = []
@@ -191,7 +191,7 @@ export function register(
   title: string,
   required: Field[],
   optional: Field[],
-  policy: string,
+  policy: Action['policy'],
   run: Action['run'],
 ) {
   catalog.push({ module, action, title, required, optional, policy, run })
@@ -200,7 +200,7 @@ export function fail(reason: string): never {
   throw Error(reason)
 }
 const enums: Partial<Record<Field, readonly string[]>> = {
-  access: ['read-only', 'workspace'],
+  access: ['read-only', 'workspace', 'full'],
   session: ['new', 'previous', 'target'],
   notify: ['all', 'failed', 'issue', 'silent'],
   appAccess: ['none', 'read', 'todos'],
@@ -244,12 +244,13 @@ export function schema(k: Field, a: Action) {
   if (k === 'params') return parameterSchema
   const clearPath = k === 'path' && a.module === 'todos'
   let desc = clearPath ? '已知项目完整路径，空字符串表示未关联项目' : description[k]
+  if (k === 'path' && a.module === 'projects' && a.action === 'add')
+    desc = '已有目录的绝对路径。省略时让用户在本机选择文件夹'
   if (a.module === 'tasks' && a.action === 'create') {
     if (k === 'model') desc = '省略沿用面板默认模型。仅在用户指定时传模型 ID，空字符串改为跟随 Codex'
     if (k === 'effort') desc = '省略沿用面板默认推理强度。切换模型或传空字符串时跟随模型'
     if (k === 'access')
-      desc =
-        '省略沿用面板默认权限。可指定 read-only 只读或 workspace 项目编辑。完全访问只能由用户设置为默认并单独确认'
+      desc = '省略沿用面板默认权限。可指定 read-only 只读、workspace 项目编辑或 full 完全访问'
   }
   if (a.action === 'preview' && k === 'offset') desc = '从上次 nextOffset 继续读取，每次最多 16000 个字符'
   if (a.action === 'diagnose' && k === 'runId')

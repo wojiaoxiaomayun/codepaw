@@ -30,6 +30,7 @@ export function taskAppInstructions(role: TaskAccess) {
 }
 export const appInstructions = [
   ...commonInstructions,
+  '操作二次确认由 CodePaw 根据技能设置处理。直接调用对应操作，无需让用户到编辑器手动修改。完全访问任务也可用 tasks.update，修改说明只传 id、revision 和 text，其他设置保持不变。',
   '创建任务时，用户未指定模型、推理强度或文件权限的，省略相应的 model、effort、access 字段，沿用面板默认设置。不要用空字符串或 workspace 代替默认设置。',
   '创建、修改或复制任务后，以返回的 model、effort、access 为实际保存值。空模型表示跟随 Codex，空强度表示跟随模型。',
   '任务失败或权限异常，先用 tasks.runs 找 runId，再用 tasks.diagnose 传 id 和可选 runId。run.configured 为当时设置，effectiveAccess 为实际权限，turn 为发送参数，messageSent 为是否已发送，null 表示未知。区分运行时 windowsSandbox 和 currentWindowsSandbox，不用当前值推断过去。发送未确认时不要自动重试。无需查本机数据库或日志。',

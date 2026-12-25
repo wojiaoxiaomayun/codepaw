@@ -19,6 +19,8 @@ async (page) => {
           user('u2', '检查界面'),
           { ...note('q', '先检查哪个页面？'), delivery: 'async', questions: [{ title: '选择页面' }] },
           note('n2', '先检查布局。'),
+          note('browser-history', ' ::browser-complete{title="Checked task editor availability"}\n'),
+          note('browser-sample', '```text\n::browser-complete{title="Code sample"}\n```'),
           { id: 'r', type: 'reasoning', summary: ['检查布局'] },
           { id: 'c', type: 'commandExecution', status: 'completed', command: 'npm test' },
           note('n4', '306 个测试通过，仍有一条表单警告。'),
@@ -69,6 +71,8 @@ async (page) => {
     check(!missing.length, 'missing ' + missing.join(', ') + ' in ' + content)
   }
   await stream.getByText('布局已修复。').waitFor()
+  await expectText('Code sample')
+  check(!(await stream.innerText()).includes('Checked task editor availability'), 'history directive shown')
   await toggle.click()
   await expectText(
     '依赖已经安装。',
@@ -94,6 +98,40 @@ async (page) => {
     window.fire('item/started', { item: { id: 'check', type: 'commandExecution', command: 'npm test' } })
   })
   await stream.locator('.answer strong').getByText('按钮').waitFor()
+  await page.evaluate(() => {
+    window.fire('item/started', {
+      item: { id: 'b', type: 'agentMessage', phase: 'commentary', text: '' },
+    })
+    window.fire('item/agentMessage/delta', { itemId: 'b', delta: '::browser-comp' })
+  })
+  check(!(await stream.getByText('::browser-comp', { exact: true }).count()), 'partial directive flashed')
+  await page.evaluate(() => {
+    window.fire('item/agentMessage/delta', { itemId: 'b', delta: 'lete{title="Checked live browser"}' })
+  })
+  check(!(await page.locator('body').innerText()).includes('Checked live browser'), 'live directive shown')
+  await page.evaluate(() => {
+    window.fire('item/completed', {
+      item: {
+        id: 'b',
+        type: 'agentMessage',
+        phase: 'commentary',
+        text: '::browser-complete{title="Checked live browser"}',
+      },
+    })
+    window.fire('item/completed', {
+      item: {
+        id: 'example',
+        type: 'userMessage',
+        content: [{ type: 'text', text: '::browser-complete{title="User text"}' }],
+      },
+    })
+    window.fire('item/started', {
+      item: { id: 'prose', type: 'agentMessage', phase: 'commentary', text: '::browser-complete' },
+    })
+    window.fire('item/agentMessage/delta', { itemId: 'prose', delta: ' 是本次讨论的标记。' })
+  })
+  await expectText('User text', '::browser-complete 是本次讨论的标记。')
+  check(!(await stream.innerText()).includes('Checked live browser'), 'completed directive shown')
   await expectText('继续检查', '正在检查按钮。', '布局已修复。', '执行命令')
   check(!(await stream.locator('.execution').count()), 'command log visible')
   await toggle.click()

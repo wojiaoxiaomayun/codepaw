@@ -74,9 +74,10 @@ function taskMeta(t: Task) {
     timeZone: timeZone.value,
   }
 }
-function taskScope(t: Task, entries: Resource[]) {
+function taskScope(t: Task, entries: Resource[], text?: string) {
   return {
     任务: t.name,
+    任务说明: text,
     执行计划: t.plan.kind
       ? planLabel(t.plan) + (t.plan.paused ? '（已暂停）' : '') + ' · ' + timeZone.value
       : '仅手动执行',
@@ -127,7 +128,7 @@ function schedule(p: Params): Schedule | undefined {
 async function configureTask(t: Task, p: Params) {
   Object.assign(t, config(t, p))
   if (p.workspace) {
-    const path = project(p.workspace)
+    const path = p.workspace
     if (normalize(t.workspace) !== normalize(path)) {
       if (taskList.value.some((v) => normalize(v.workspace) === normalize(path))) fail('此目录已有任务')
       t.workspace = path
@@ -368,23 +369,20 @@ for (const update of [false, true]) {
     async (p, c) => {
       const t = find(taskList.value, p)
       const doc = await call<{ text: string; hash: string }>('Board.TaskMemory', t.id)
-      if (update && (p.hash !== doc.hash || !t.approval || t.access === 'full'))
-        fail('记忆已变化或需要在任务编辑器核对授权')
+      if (update && p.hash !== doc.hash) fail('任务记忆已变化，请重新读取')
       checkText(update ? p.memory : doc.text)
-      await c.confirm(
-        {
-          任务: t.name,
-          ...(update
-            ? {
-                工作目录: t.workspace,
-                应用授权: t.appAccess,
-                原记忆: safeText(doc.text),
-                新记忆: p.memory || '清空',
-              }
-            : { 发送给当前会话: doc.text || '（空）' }),
-        },
-        update && !!(t.appAccess || t.history === 'all'),
-      )
+      await c.confirm({
+        任务: t.name,
+        ...(update
+          ? {
+              工作目录: t.workspace,
+              ...configDetails(t),
+              应用授权: t.appAccess,
+              原记忆: safeText(doc.text),
+              新记忆: p.memory || '清空',
+            }
+          : { 发送给当前会话: doc.text || '（空）' }),
+      })
       find(taskList.value, p)
       if (!update) return doc
       await writeStore('SaveTaskMemory', t.id, t.revision, doc.hash, p.memory)
@@ -431,12 +429,10 @@ for (const action of ['create', 'update', 'duplicate'] as const) {
     copy ? '复制为独立手动任务，不继承内置授权和会话目标' : update ? '修改任务' : '创建任务',
     update || copy ? existing : ['name', 'text'],
     copy ? ['name'] : update ? [...taskFields, 'name', 'text'] : taskFields,
-    update || copy ? review : '继承完全访问或带计划、授权、会话目标、工作目录或引用时须确认',
+    review,
     async (p, c) => {
       if (update && Object.keys(p).length === 2) fail('请指定要更新的内容')
       const previous = update || copy ? find(taskList.value, p) : undefined
-      if (previous && (!previous.approval || previous.access === 'full'))
-        fail('请在任务编辑器核对该任务的授权后手动修改')
       const original = previous ? await taskText(previous) : ''
       const t = previous ? { ...previous } : newTask()
       if (copy)
@@ -458,46 +454,22 @@ for (const action of ['create', 'update', 'duplicate'] as const) {
       checkText(t.name, text)
       const { params, resolved } = prepareTemplate({ ...t, text }, p.params, !!t.plan.kind)
       t.params = params
-      // Only the user's default can supply full access. The model cannot select it.
-      const inheritedFull = !previous && t.access === 'full'
-      const sensitive = !!(
-        inheritedFull ||
-        t.appAccess ||
-        previous?.appAccess ||
-        t.history === 'all' ||
-        p.workspace
-      )
-      if (
-        previous ||
-        sensitive ||
-        t.plan.kind ||
-        t.history ||
-        resolved.entries.length ||
-        t.session === 'target'
-      ) {
-        const zone = timeZone.value
-        await c.confirm(
-          {
-            ...(previous && { 原任务: previous.name, '任务 ID': previous.id }),
-            ...taskScope(t, resolved.entries),
-            ...(inheritedFull && {
-              权限提示: '沿用面板默认的完全访问权限。任务可读写项目外文件、联网和执行命令，无需逐次审批。',
-            }),
-            任务说明: text,
-            模板参数: resolved.fields.length ? parameterSummary(resolved, true) : undefined,
-          },
-          sensitive,
-        )
-        if (previous) find(taskList.value, p)
-        if (inheritedFull && sessionDefaults.value.access !== 'full') fail('默认权限已变化，请重新创建任务')
-        if (zone !== timeZone.value) fail('时区已变化，请重新确认计划')
-        if (p.workspace) project(p.workspace)
-        checkDependencies(resolved.entries)
-        if (t.session === 'target') {
-          await thread(t.target, false, t.workspace)
-          await c.check()
-        }
-      } else await c.check()
+      const zone = timeZone.value
+      await c.confirm({
+        ...(previous && {
+          原任务: previous.name !== t.name ? previous.name : undefined,
+          '任务 ID': previous.id,
+        }),
+        ...taskScope(t, resolved.entries, text),
+        模板参数: resolved.fields.length ? parameterSummary(resolved, true) : undefined,
+      })
+      if (previous) find(taskList.value, p)
+      if (zone !== timeZone.value) fail('时区已变化，请重新确认计划')
+      checkDependencies(resolved.entries)
+      if (t.session === 'target') {
+        await thread(t.target, false, t.workspace)
+        await c.check()
+      }
       await writeStore('SaveTask', t, text, t.hash)
       const saved = taskList.value.find((x) => x.id === t.id) ?? fail('保存后未找到任务')
       return { ...taskMeta(saved), workspace: saved.workspace, ...savedOptions(saved) }
@@ -586,7 +558,7 @@ for (const [action, title] of [
         '任务 ID': t.id,
         原执行记录: prior?.id,
         ...(resolved
-          ? { ...taskScope(t, resolved.entries), 任务说明: resolved.text, 执行参数: resolved.labels }
+          ? { ...taskScope(t, resolved.entries, resolved.text), 执行参数: resolved.labels }
           : { 任务: t.name }),
       })
       find(taskList.value, p)

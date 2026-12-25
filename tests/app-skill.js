@@ -183,7 +183,9 @@ async (page) => {
         }
         if (method === 'Board.NewTemporaryWorkspace') return temporaryRoot + '\\T'
         if (method === 'Board.TrayState' || method === 'Board.ReserveSlot') return true
-        if (method === 'Board.Projects') return ['D:\\Example']
+        if (method === 'Board.Projects') return ['D:\\Example', ...(window.addedProjects ?? [])]
+        if (method === 'Board.AddProject') return (window.addedProjects ??= []).push(a)
+        if (method === 'Board.ChooseFolder') throw Error('unexpected folder picker')
         if (method === 'Board.ProjectScripts')
           return {
             manager: 'npm',
@@ -697,12 +699,13 @@ async (page) => {
     await exec('tasks', 'create', { ...draft, params }, true)
   await exec('tasks', 'create', { ...draft, params: [period], kind: 'daily', time: '08:00' }, true)
   check(!(await exec('tasks', 'list', {})).total, 'invalid parameter definition saved')
-  await exec('tasks', 'create', { name: 'oops', text: 'noop', access: 'full' }, true)
+  check(createTask.properties.access.enum.includes('full'), 'full access missing in MCP schema')
+  await exec('tasks', 'create', { name: 'oops', text: 'noop', access: 'invalid' }, true)
   await exec('resources', 'create', { name: 'X', text: 'password=example' }, true)
   await exec('conversations', 'delete', {}, true)
   const chats = await exec('conversations', 'list', {})
   check(!JSON.stringify(chats).includes('HIDDEN_MESSAGE'), 'private preview exposed')
-  const todo = await exec('todos', 'create', { title: '审核文档' })
+  const todo = await allow('todos', 'create', { title: '审核文档' })
   const token = { id: todo.id, revision: todo.revision }
   let id = await start('todos', 'complete', token)
   await approval.waitFor()
@@ -724,15 +727,15 @@ async (page) => {
   await result(id)
   check(await page.evaluate(() => window.records.todos[0].done), 'approved change failed')
   await exec('todos', 'delete', token, true)
-  const folder = await exec('resources', 'create_group', { name: '文档' })
-  const template = await exec('resources', 'create', {
+  const folder = await allow('resources', 'create_group', { name: '文档' })
+  const template = await allow('resources', 'create', {
     name: '格式',
     text: '输出三项',
     tags: ['通用'],
     parent: folder.id,
   })
   const group = (await exec('projects', 'list', {})).items.find((g) => g.paths.includes('D:\\Example'))
-  const dest = await exec('projects', 'create_group', { name: '文档组' })
+  const dest = await allow('projects', 'create_group', { name: '文档组' })
   id = await start('projects', 'move', { groupId: dest.id, path: group.paths[0] })
   await button('允许一次').click()
   await result(id)
@@ -881,7 +884,7 @@ async (page) => {
     ),
     'run changed the template',
   )
-  const tpl = await exec('resources', 'create', {
+  const tpl = await allow('resources', 'create', {
     name: '工作模板',
     text: '{{时间段}} {{份数}} {{内容}} {{主题}}',
     params: [
@@ -919,7 +922,8 @@ async (page) => {
     'private settings',
   )
   await exec('settings', 'update', { proxyAddress: 'test' }, true)
-  await exec('settings', 'update', { access: 'full' }, true)
+  check((await allow('settings', 'update', { access: 'full' })).access === 'full', 'full default unavailable')
+  await allow('settings', 'update', { access: settingsBefore.access })
   await exec('settings', 'set_time_zone', { timeZone: 'Invalid/Zone' }, true)
   const theme = settingsBefore.theme === 'dark' ? 'light' : 'dark'
   await allow('settings', 'set_theme', { theme })
@@ -943,7 +947,7 @@ async (page) => {
   const services = await exec('projects', 'ports', target)
   check(services.total === 1 && !JSON.stringify(services).includes('HIDDEN_EXE'), 'ports')
   await exec('projects', 'stop_port', { id: 'service1', port: 1234 }, true)
-  const tempGroup = await exec('projects', 'create_group', { name: '空组' })
+  const tempGroup = await allow('projects', 'create_group', { name: '空组' })
   await allow('projects', 'reorder_group', { groupId: tempGroup.id, direction: 'up' })
   await allow('projects', 'update_group', { groupId: tempGroup.id, name: '测试项目', paths: [target.path] })
   check(
@@ -1019,14 +1023,16 @@ async (page) => {
   await allow('todos', 'pause_queue', {})
   const queue = await exec('todos', 'queue', {})
   check(queue.paused && queue.concurrency === 2, 'queue settings')
-  const firstTodo = await exec('todos', 'create', { ...target, title: '暂停中的待办' })
+  const firstTodo = await allow('todos', 'create', { ...target, title: '暂停中的待办' })
   await page.evaluate((id) => {
     const todo = window.records.todos.find((t) => t.id === id)
     todo.queue = { at: Date.now(), wasDone: false }
     todo.revision = crypto.randomUUID()
     window.syncConfirmation('enabled')
   }, firstTodo.id)
-  const secondTodo = await exec('todos', 'create', { ...target, title: '接下来' })
+  const newTodo = await allow('todos', 'create', { ...target, title: '接下来', access: 'full' })
+  const secondTodo = await allow('todos', 'update', { ...key(newTodo), title: '接下来 2' })
+  check((await allow('todos', 'get', key(secondTodo))).access === 'full', 'full todo changed')
   const batch = await allow('todos', 'run_many', { items: [key(changed), key(secondTodo)] })
   check(
     batch.paused && batch.queued.join() === [changed.id, secondTodo.id].join(),
@@ -1240,7 +1246,7 @@ async (page) => {
     await page.evaluate(() => window.turns[3].codePawAppGrant && window.threads[2].cwd === 'D:\\Temp\\T'),
     'temporary session not granted',
   )
-  const hello = await exec('todos', 'create', { title: '你好' })
+  const hello = await allow('todos', 'create', { title: '你好' })
   await page.evaluate(() => window.complete())
   await temp.fill('把刚刚加的删掉')
   await temp.press('Enter')
@@ -1291,24 +1297,52 @@ async (page) => {
     confirm: true,
   })
   check(legacy.envKeys.length === 0 && legacy.confirm, 'legacy command was not updated')
-  const guarded = await start('commands', 'run', commandRef(legacy))
-  await approval.getByText('启动已保存的快捷指令').waitFor()
-  await button('允许一次', approval).click()
-  await result(guarded)
+  const guarded = await exec('commands', 'run', commandRef(legacy))
+  const restarted = await exec('commands', 'restart', { ...commandRef(legacy), runId: guarded.runId })
+  check(restarted.runId !== guarded.runId, 'command restart failed')
   check((await exec('commands', 'stop', commandRef(legacy))).state === 'stopped', 'single stop failed')
   await exec('commands', 'delete', commandRef(original), true)
-  const actions = await result(await start('tasks', undefined, {}, 'list_actions'))
+  for (const { module } of modules) {
+    const actions = await result(await start(module, undefined, {}, 'list_actions'))
+    check(
+      actions.length && actions.every((a) => a.policy === '无需确认'),
+      'stale tool list policy for ' + module,
+    )
+  }
+  const newProject = 'D:\\Projects\\Second'
   check(
-    actions.every((a) =>
-      ['create', 'update', 'duplicate', 'update_memory'].includes(a.action)
-        ? a.policy.includes('单独确认')
-        : a.policy === '无需确认',
-    ),
-    'stale tool list policy',
+    (await exec('projects', 'add', { path: newProject })).path === newProject,
+    'known path should not open a picker',
   )
-  const scoped = await start('tasks', 'create', { name: '权限', text: '检查', appAccess: 'read' })
-  await button('拒绝', approval).click()
-  await result(scoped, true)
+  const scoped = await exec('tasks', 'create', {
+    name: '权限',
+    text: '检查',
+    access: 'full',
+    appAccess: 'read',
+    history: 'all',
+    workspace: 'D:\\Outside',
+  })
+  await page.evaluate((id) => {
+    delete window.records.tasks.find((t) => t.id === id).approval
+    window.syncConfirmation('disabled')
+  }, scoped.id)
+  const revised = await exec('tasks', 'update', { ...key(scoped), text: '新的检查' })
+  const actual = await exec('tasks', 'get', key(revised))
+  check(
+    actual.text === '新的检查' &&
+      actual.access === 'full' &&
+      actual.appAccess === 'read' &&
+      actual.history === 'all' &&
+      actual.workspace === 'D:\\Outside',
+    'direct edit changed full task scope',
+  )
+  const memory = await exec('tasks', 'get_memory', key(revised))
+  await exec('tasks', 'update_memory', { ...key(revised), hash: memory.hash, memory: '直接更新' })
+  check((await exec('tasks', 'get_memory', key(revised))).text === '直接更新', 'full task memory not saved')
+  const cloned = await exec('tasks', 'duplicate', key(revised))
+  check(cloned.access === 'full', 'cannot duplicate full task')
+  await exec('tasks', 'delete', key(cloned))
+  await exec('tasks', 'delete', key(revised))
   const current = (await exec('todos', 'list', {})).items[0]
   await exec('todos', 'reopen', { id: current.id, revision: current.revision })
   check(await page.evaluate(() => !window.records.todos[0].done), 'direct write failed')
@@ -1343,17 +1377,45 @@ async (page) => {
     )
   checkDefaults((await exec('settings', 'models', {})).defaults, 'full')
   const defaultTask = { name: '继承默认值', text: '报告' }
-  const rejectedFull = await start('tasks', 'create', defaultTask)
-  await approval.getByText(/沿用面板默认的完全访问权限/).waitFor()
+  const inheritedFull = await exec('tasks', 'create', {
+    ...defaultTask,
+    text: '整理 {{时间段}}',
+    params: [period],
+    history: 'all',
+    appAccess: 'todos',
+  })
+  checkDefaults(inheritedFull, 'full')
+  check(!(await approval.count()), 'inherited full task forced a second confirmation')
+  await syncPreference('enabled')
+  const changePrompt = { ...key(inheritedFull), text: '按成果汇总 {{时间段}}' }
+  const rejectedFull = await start('tasks', 'update', changePrompt)
+  await approval.getByText('修改任务', { exact: true }).waitFor()
+  await approval.getByText('完全访问', { exact: true }).waitFor()
+  await approval.getByText(changePrompt.text, { exact: true }).waitFor()
+  await fits(approval)
+  await page.setViewportSize({ width: 510, height: 620 })
+  await fits(approval)
+  await fits(approval.locator('.editor-body'))
+  await gap(button('拒绝', approval), button('允许一次', approval))
+  await button('允许一次', approval).hover()
+  await button('拒绝', approval).focus()
+  await shot('full-update-narrow')
   await button('拒绝', approval).click()
   await result(rejectedFull, true)
-  check(
-    (await exec('tasks', 'list', { query: defaultTask.name })).total === 0,
-    'full access saved without approval',
-  )
-  const inherited = await allow('tasks', 'create', defaultTask)
+  await page.setViewportSize({ width: 1280, height: 850 })
+  const unchanged = await allow('tasks', 'get', key(inheritedFull))
+  check(unchanged.text === '整理 {{时间段}}', 'rejected edit changed prompt')
+  const inherited = await allow('tasks', 'update', changePrompt)
   checkDefaults(inherited, 'full')
-  await exec('tasks', 'create', { ...defaultTask, access: 'full' }, true)
+  await syncPreference('disabled')
+  const updatedFull = await exec('tasks', 'get', key(inherited))
+  check(
+    updatedFull.text === changePrompt.text &&
+      updatedFull.history === 'all' &&
+      updatedFull.appAccess === 'todos' &&
+      updatedFull.params[0].kind === 'range',
+    'approved prompt edit lost settings',
+  )
   await page.locator('.tasks-nav').click()
   await button('新建任务').first().click()
   const checkEditor = async (access) => {
@@ -1457,7 +1519,11 @@ async (page) => {
   await exec('resources', 'get', { id: template.id, revision: template.revision }, true)
   await exec('settings', 'get', {}, true)
   await exec('todos', 'create', { title: '越权', refs: [template.id] }, true)
-  await exec('todos', 'create', { title: '待办 2' })
+  const addedByTask = await exec('todos', 'create', { title: '待办 2' })
+  checkDefaults(
+    await page.evaluate((id) => window.records.todos.find((t) => t.id === id).options, addedByTask.id),
+    'read-only',
+  )
   await page.evaluate(() => window.complete())
   await page.waitForFunction(() => window.records.runs[0].status === 'done')
   await page.setViewportSize({ width: 1280, height: 850 })

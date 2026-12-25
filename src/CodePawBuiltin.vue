@@ -93,8 +93,8 @@ async function changeConfirmation(event: Event) {
       <span id="skill-confirmation-hint" :class="{ unconfirmed: !appConfirmation }">
         {{
           appConfirmation
-            ? '修改或删除数据、保存或启停快捷指令、读取正文、运行任务等操作前，会先请你确认。'
-            : '已关闭。此技能可直接修改或删除数据、启停指令、读取正文、运行任务和调整设置。新任务继承完全访问权限、任务内置授权、全部会话授权、指定工作目录及指令自身的执行前确认仍须单独确认。'
+            ? '新增、修改或删除数据、读取正文、运行任务、启停指令和调整设置前，会先请你确认。'
+            : '已关闭。此技能可直接执行操作，包括修改完全访问任务、调整授权、读取正文、启停指令和删除数据。'
         }}
       </span>
     </label>

@@ -35,7 +35,15 @@ async (page) => {
         if (name !== 'Board.Request') return false
         if (method === 'account/rateLimits/read') return '{"rateLimits":{}}'
         if (method === 'thread/list') return JSON.stringify({ data: [thread] })
-        if (method === 'thread/turns/list') return JSON.stringify({ data: history })
+        if (method === 'thread/turns/list') {
+          const { cursor, limit, itemsView } = JSON.parse(body)
+          const start = Number(cursor || 0)
+          const rows = history.slice(start, start + limit)
+          return JSON.stringify({
+            data: itemsView === 'notLoaded' ? rows.map(({ id }) => ({ id })) : rows,
+            nextCursor: start + limit < history.length ? String(start + limit) : undefined,
+          })
+        }
         if (method === 'thread/resume') return JSON.stringify({thread, model:'test', sandbox:{type:'workspaceWrite'}, approvalPolicy:'on-request'})
         if (method === 'turn/start') {
           turnId = 'live' + ++count
@@ -131,6 +139,11 @@ async (page) => {
   await send('本地计时')
   await page.evaluate(() => window.finish('completed'))
   await page.locator('.stop').waitFor({state:'hidden'})
+  await page.locator('.message-footer .turn-time').getByText(/^用时 /).waitFor()
+  // The stream keeps the latest five turns until older messages are requested.
+  check(await times.count() === 5, 'missing local timing or recent turns')
+  await page.getByText('加载更早的消息', {exact:true}).click()
+  await stopped.waitFor()
   check(await times.count() === 6, 'lost local timing or earlier turns')
   await send('检查长回复滚动到末尾')
   await page.evaluate(() => {
