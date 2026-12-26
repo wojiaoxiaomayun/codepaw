@@ -16,6 +16,8 @@
 
 Tile conversations or group them by project. The preview panel shows which sessions are running, which have finished, and where Codex needs your input. Double-click a session title to focus on it, then press `Esc` to return to the grid.
 
+For more horizontal space, use the Dock button in the preview panel header. Each tick represents a session, grouped by project. Hover to preview the latest exchange or click to switch sessions. The grid button shows all sessions, and the rightmost button restores the side panel.
+
 While Codex is working, press `Ctrl+Enter` to steer the current task or `Enter` to queue a follow-up.
 
 CodePaw follows the local project list in Codex. Add or remove a folder in either app and keep your own groups in CodePaw. Removing a project keeps its files and conversations. For a quick question outside a project, press `Ctrl+Shift+N` to start a temporary session in a separate folder.

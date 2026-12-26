@@ -1,21 +1,30 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import {
   CircleAlert,
   CircleCheck,
   CircleStop,
+  Dock,
   History,
   LoaderCircle,
   MessageCircleQuestion,
   MessageSquareDashed,
   PanelRightClose,
   PanelRightOpen,
+  X,
 } from 'lucide-vue-next'
-import { color, focus, nameOf, openTask, previewSessions, state, stateLabel } from './board'
+import { color, focus, nameOf, openTask, previewSessions, state, stateLabel, type Session } from './board'
 import TaskPreview from './TaskPreview.vue'
 
+const props = defineProps<{ overview?: Session[] }>()
+const emit = defineEmits<{ dock: []; close: [] }>()
+const cards = computed(() => props.overview ?? previewSessions.value)
 const folded = ref(false)
 const previews = ref<HTMLDivElement>()
+function select(s: Session) {
+  if (props.overview) emit('close')
+  openTask(s)
+}
 const icons = {
   idle: MessageSquareDashed,
   stored: History,
@@ -28,7 +37,7 @@ const icons = {
 }
 
 watch(
-  [previewSessions, focus],
+  [cards, focus],
   ([list, key], [previous]) => {
     if (!key && list.length <= previous.length) return
     const index = key ? list.findIndex((s) => s.key === key) : list.findIndex((s, i) => s !== previous[i])
@@ -39,12 +48,25 @@ watch(
 </script>
 
 <template>
-  <section v-if="previewSessions.length" class="task-cards" :class="{ folded }" aria-label="会话预览">
+  <section v-if="cards.length" class="task-cards" :class="{ folded, overview }" aria-label="会话预览">
     <div class="preview-heading row">
-      <template v-if="!folded"
-        >会话预览<span class="count">{{ previewSessions.length }}</span></template
-      >
+      <template v-if="!folded">
+        {{ overview ? '会话概览' : '会话预览' }}<span class="count">{{ cards.length }}</span>
+      </template>
+      <button v-if="overview" class="icon ml" title="关闭概览" aria-label="关闭概览" @click="emit('close')">
+        <X />
+      </button>
       <button
+        v-if="!overview && !folded"
+        class="icon ml"
+        title="切换到底部 Dock"
+        aria-label="切换到底部 Dock"
+        @click="emit('dock')"
+      >
+        <Dock />
+      </button>
+      <button
+        v-if="!overview"
         class="icon"
         :title="folded ? '展开会话预览' : '收起会话预览'"
         :aria-expanded="!folded"
@@ -55,7 +77,7 @@ watch(
     </div>
     <div ref="previews" class="thumbnails scroll">
       <div
-        v-for="s in previewSessions"
+        v-for="s in cards"
         :key="s.key"
         class="task-card"
         :class="{ selected: focus === s.key }"
@@ -66,7 +88,7 @@ watch(
           :title="s.title + '\n' + s.cwd + ' · ' + stateLabel(s)"
           :aria-label="'打开会话 · ' + s.title + ' · ' + stateLabel(s)"
           :aria-current="focus === s.key || undefined"
-          @click="openTask(s)"
+          @click="select(s)"
         >
           <template v-if="!folded">
             <strong class="truncate">{{ s.title }}</strong>
@@ -105,16 +127,43 @@ watch(
   font-size: 13px;
   font-weight: 550;
 }
-.preview-heading button {
-  margin-left: auto;
+.task-cards.overview {
+  width: 100%;
+  max-height: inherit;
+  border: none;
+  animation: none;
+}
+.overview .thumbnails {
+  grid-template-columns: repeat(auto-fit, minmax(min(190px, 100%), 1fr));
+}
+.overview .task-card {
+  min-width: 0;
+}
+.overview .task-link {
+  height: 100%;
+  min-height: 116px;
+}
+.overview .task-meta {
+  margin-top: auto;
+}
+@media (max-width: 1200px) {
+  .preview-heading {
+    gap: var(--item-gap);
+    padding-inline: 7px;
+    white-space: nowrap;
+  }
+  .preview-heading .count {
+    padding-inline: 4px;
+  }
 }
 .thumbnails {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-auto-rows: max-content;
+  gap: 10px;
   padding: 1px 11px 12px;
   overscroll-behavior: contain;
   overflow-anchor: none;
-}
-.task-card + .task-card {
-  margin-top: 10px;
 }
 .task-card .task-link {
   display: flex;

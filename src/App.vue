@@ -32,6 +32,7 @@ import {
   connecting,
   current,
   focus,
+  groupSessions,
   history,
   isTemporary,
   make,
@@ -42,6 +43,7 @@ import {
   normalize,
   notice,
   offline,
+  previewSessions,
   send,
   setSessionProject,
   sessions,
@@ -70,6 +72,7 @@ import { restoreWorkspace } from './workspace'
 import { storeError } from './store'
 import Pane from './Pane.vue'
 import TaskCards from './TaskCards.vue'
+import SessionDock from './SessionDock.vue'
 import TerminalPanel from './TerminalPanel.vue'
 import CommandManager from './CommandManager.vue'
 import { commandDialog } from './projectCommands'
@@ -132,6 +135,8 @@ if (customButtons) {
 }
 
 const collapsed = ref(false)
+const docked = ref(localStorage.getItem('codepaw.sessionDock') === 'true')
+watch(docked, (value) => localStorage.setItem('codepaw.sessionDock', String(value)))
 provide('light', light)
 const grouped = ref(false),
   columns = ref(false),
@@ -167,16 +172,9 @@ watch(preview, (src) => {
 const introProject = ref<InstanceType<typeof ProjectPicker>>()
 const composer = ref<InstanceType<typeof DraftInput>>()
 const groupedByProject = computed(() => grouped.value && !focus.value && visible.value.length > 1)
-const groups = computed(() => {
-  if (!groupedByProject.value) return [{ path: '', list: visible.value }]
-  const map = new Map<string, { path: string; list: Session[] }>()
-  for (const s of visible.value) {
-    const key = isTemporary(s.cwd) ? 'temporary' : normalize(s.cwd)
-    if (!map.has(key)) map.set(key, { path: s.cwd, list: [] })
-    map.get(key)!.list.push(s)
-  }
-  return [...map.values()]
-})
+const groups = computed(() =>
+  groupedByProject.value ? groupSessions(visible.value) : [{ path: '', list: visible.value }],
+)
 const workspace = ref<HTMLElement>()
 watch([groups, columns], () => {
   if (workspace.value) animatePaneLayout(workspace.value)
@@ -596,7 +594,8 @@ onUnmounted(() => window.removeEventListener('keydown', key))
           <HistoryList v-if="connected && (history.length || !projectFilter)" compact />
         </div>
       </div>
-      <TaskCards v-show="view === 'all'" />
+      <TaskCards v-if="!docked" v-show="view === 'all'" @dock="docked = true" />
+      <SessionDock v-else-if="view === 'all' && previewSessions.length" @undock="docked = false" />
       <TerminalPanel ref="terminalPanel" :light="light" />
     </main>
 

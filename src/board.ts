@@ -219,6 +219,16 @@ const inProject = (s: Session) =>
 export const scopedSessions = computed(() => sessions.value.filter(inGroup))
 // The preview rail follows the windows, independent of project filters and zoom.
 export const previewSessions = computed(() => sessions.value.filter((s) => s.visibility !== 'closed'))
+export function groupSessions(list: Session[]) {
+  const map = new Map<string, { path: string; list: Session[] }>()
+  for (const s of list) {
+    const key = isTemporary(s.cwd) ? 'temporary' : normalize(s.cwd)
+    if (!map.has(key)) map.set(key, { path: s.cwd, list: [] })
+    map.get(key)!.list.push(s)
+  }
+  return [...map.values()]
+}
+
 // Drop an obsolete MCP connection while the thread is idle. A subsequent send
 // waits for thread/closed and resumes the same conversation with the new tools.
 watch(
