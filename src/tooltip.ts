@@ -86,7 +86,9 @@ export function installTooltips() {
       const el = target(event.target)
       if (!el || el === anchor || el === target(event.relatedTarget)) return
       hide()
-      timer = window.setTimeout(() => show(el), el.dataset.tooltip ? 130 : 300)
+      timer = window.setTimeout(() => {
+        if (el.matches(':hover')) show(el)
+      }, el.dataset.tooltip ? 130 : 300)
     },
     true,
   )
@@ -143,7 +145,11 @@ export function installTooltips() {
   window.addEventListener(
     'scroll',
     (event) => {
-      if (event.target !== tip) hide()
+      // A streaming pane may scroll while another control is hovered.
+      // Pending tooltips check hover or keyboard focus after scrolling settles.
+      if (!anchor || event.target === tip) return
+      if (event.target instanceof Element && !event.target.contains(anchor)) return
+      hide()
     },
     true,
   )

@@ -1,12 +1,17 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
-import { ChevronLeft, ChevronRight, Folder, LayoutGrid, PanelRightOpen } from 'lucide-vue-next'
+import { ChevronLeft, ChevronRight, LayoutGrid, PanelRightOpen } from 'lucide-vue-next'
 import {
-  color,
+  focus,
   groupSessions,
+  isTemporary,
   nameOf,
+  navigate,
   openTask,
   previewSessions,
+  projectFilter,
+  same,
+  show,
   state,
   stateLabel,
   visible,
@@ -20,7 +25,23 @@ const dock = ref<HTMLElement>()
 const track = ref<HTMLElement>()
 const overview = ref<HTMLElement>()
 const expanded = ref(false)
-const groups = computed(() => groupSessions(previewSessions.value))
+// Let the browser ellipsize only the leading part. A branch or platform
+// suffix often distinguishes projects that share a long prefix.
+const segmenter = new Intl.Segmenter()
+const groups = computed(() =>
+  groupSessions(previewSessions.value).map(({ path, list }) => {
+    const name = nameOf(path)
+    const letters = Array.from(segmenter.segment(name), (part) => part.segment)
+    return {
+      path,
+      list,
+      name,
+      prefix: letters.slice(0, -5).join(''),
+      suffix: letters.slice(-5).join(''),
+      project: !!path && !isTemporary(path),
+    }
+  }),
+)
 const sessions = computed(() => groups.value.flatMap((group) => group.list))
 const current = computed(() => (visible.value.length === 1 ? sessions.value.indexOf(visible.value[0]) : -1))
 const peek = shallowRef<{ s: Session; list: Session[]; position: number; x: number; keyboard: boolean }>()
@@ -60,6 +81,13 @@ function open(s: Session) {
   peek.value = undefined
   openTask(s)
 }
+function tileProject(path: string, list: Session[]) {
+  const reset = !focus.value && same(path, projectFilter.value)
+  if (!reset) {
+    for (const s of list) if (s.visibility === 'background') show(s)
+  }
+  navigate('all', { project: reset ? '' : path })
+}
 function step(delta: number) {
   const list = sessions.value
   if (current.value < 0) open(delta < 0 ? list[list.length - 1] : list[0])
@@ -69,7 +97,7 @@ function tick(i: number) {
   return track.value?.querySelectorAll<HTMLButtonElement>('.dock-tick')[i]
 }
 function move(i: number) {
-  tick(i)?.focus()
+  reveal(i)?.focus({ preventScroll: true })
 }
 function wheel(event: WheelEvent) {
   const el = track.value!
@@ -78,7 +106,13 @@ function wheel(event: WheelEvent) {
   el.scrollLeft += event.deltaY
 }
 function reveal(i: number) {
-  if (i >= 0) tick(i)?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  if (i < 0) return
+  const mark = tick(i)
+  if (!mark) return
+  const group = mark.closest<HTMLElement>('.dock-project')!
+  const target = group.offsetWidth <= track.value!.clientWidth ? group : mark
+  target.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  return mark
 }
 watch(
   [sessions, current],
@@ -147,13 +181,24 @@ onBeforeUnmount(() => resize.disconnect())
         @keydown.esc.stop="peek = undefined"
       >
         <div
-          v-for="{ path, list } in groups"
+          v-for="{ path, list, name, prefix, suffix, project } in groups"
           :key="path"
-          class="dock-project row"
+          class="dock-project"
           role="group"
-          :aria-label="nameOf(path)"
+          :aria-label="name"
         >
-          <Folder :size="15" :style="{ color: color(path) }" aria-hidden="true" />
+          <button
+            v-if="project"
+            class="dock-project-name"
+            :title="name + '\n' + path"
+            :aria-label="name"
+            :aria-pressed="!focus && same(path, projectFilter)"
+            @pointerenter="leave"
+            @click="tileProject(path, list)"
+          >
+            <span class="truncate">{{ prefix }}</span><span>{{ suffix }}</span>
+          </button>
+          <span v-else class="dock-project-name" @pointerenter="leave">{{ name }}</span>
           <div class="dock-ticks row" @pointermove="preview($event, list)">
             <button
               v-for="(s, i) in list"
@@ -205,9 +250,7 @@ onBeforeUnmount(() => resize.disconnect())
         <strong class="truncate">{{ peek.s.title }}</strong>
         <span class="row" :class="state(peek.s)"><i class="dot" />{{ stateLabel(peek.s) }}</span>
       </div>
-      <div class="dock-path truncate">
-        <Folder :size="13" :style="{ color: color(peek.s.cwd) }" />{{ nameOf(peek.s.cwd) }}
-      </div>
+      <div class="dock-path">{{ nameOf(peek.s.cwd) }}</div>
     </div>
     <div
       id="dock-overview"
@@ -225,42 +268,28 @@ onBeforeUnmount(() => resize.disconnect())
 <style scoped>
 .session-dock {
   grid-area: dock;
+  container-type: inline-size;
   position: relative;
   display: flex;
   justify-content: center;
   margin: 0 12px 10px;
   min-width: 0;
   user-select: none;
-  --shell: color-mix(in srgb, var(--surface) 6%, #19191f);
-  --running: light-dark(color-mix(in srgb, var(--green) 42%, #adffdb), var(--green));
-  --completed: light-dark(color-mix(in srgb, var(--blue) 36%, #b9e2ff), var(--blue));
-  --approval: light-dark(color-mix(in srgb, var(--amber) 27%, #ffdb9c), var(--amber));
-  --failure: light-dark(color-mix(in srgb, var(--red) 28%, #ffbaba), var(--red));
 }
 .dock-bar,
 .dock-preview {
-  --green: var(--running);
-  --blue: var(--completed);
-  --amber: var(--approval);
-  --red: var(--failure);
-  --dim: #b7b6c3;
-  background: linear-gradient(#ffffff0c, transparent), var(--shell);
-  border: 1px solid #ffffff24;
+  background: color-mix(in srgb, var(--surface) 94%, transparent);
+  backdrop-filter: blur(18px);
+  border: 1px solid var(--border);
   box-shadow:
-    0 5px 16px #0003,
-    0 1px 3px #0002;
+    0 5px 16px light-dark(#35236114, #0004),
+    0 1px 3px light-dark(#3523610d, #0003);
 }
 .dock-bar {
-  --text: white;
-  --muted: #d6d6df;
-  --hover: #ffffff1c;
   max-width: 100%;
   height: calc(var(--dock-space) - 10px);
   padding: 0 8px;
-  border-radius: var(--radius-full);
-}
-.dock-bar button:focus-visible {
-  outline-color: white;
+  border-radius: var(--radius-editor);
 }
 .dock-bar .icon {
   border-radius: var(--radius-pill);
@@ -271,21 +300,52 @@ onBeforeUnmount(() => resize.disconnect())
 }
 .dock-divider {
   width: 1px;
-  height: 18px;
-  background: #ffffff30;
+  height: 24px;
+  background: var(--edge);
 }
 .dock-track {
-  gap: 15px;
+  gap: 8px;
   overflow-x: auto;
   overscroll-behavior: contain;
   scrollbar-width: none;
 }
 .dock-project {
-  gap: 6px;
+  display: grid;
+  justify-items: center;
+  gap: var(--item-gap);
+  flex: none;
+  min-width: 84px;
+  padding: 3px 6px;
+  background: var(--raised);
+  border-radius: var(--radius-menu);
+}
+.dock-project:has([aria-current], [aria-pressed='true']) {
+  background: var(--highlight);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 30%, transparent);
+}
+.dock-project-name {
+  position: sticky;
+  inset-inline: 6px;
+  display: flex;
+  align-items: center;
+  gap: 0;
+  max-width: clamp(108px, 20cqw, 148px);
+  height: 19px;
+  padding-inline: 5px;
+  border-radius: var(--radius-small);
+  color: var(--normal);
+  font-size: 12px;
+  font-weight: 550;
+  white-space: nowrap;
+}
+.dock-project-name span:last-child {
   flex: none;
 }
-.dock-project svg {
-  fill: color-mix(in srgb, currentColor 18%, transparent);
+.dock-project:has([aria-current], [aria-pressed='true']) .dock-project-name {
+  color: var(--accent);
+}
+button.dock-project-name:not(:disabled):hover {
+  background: color-mix(in srgb, var(--text) 8%, transparent);
 }
 .dock-ticks {
   gap: var(--item-gap);
@@ -294,32 +354,33 @@ onBeforeUnmount(() => resize.disconnect())
 .dock-tick {
   position: relative;
   width: 14px;
-  height: 36px;
+  height: 27px;
   border-radius: var(--radius-small);
 }
 .dock-tick i {
   width: 3px;
-  height: 11px;
+  height: 9px;
   background: currentColor;
   border-radius: var(--radius-pill);
 }
 .dock-tick[aria-current] i {
   width: 4px;
+  background: var(--accent);
 }
 .dock-tick[aria-current]::after {
   content: '';
   position: absolute;
-  bottom: 1px;
-  width: 4px;
-  height: 4px;
+  bottom: 0;
+  width: 3px;
+  height: 3px;
   border-radius: 50%;
-  background: white;
+  background: var(--accent);
 }
 .dock-bar .dock-tick:hover {
   background: transparent;
 }
 .dock-tick.highlighted i {
-  background: white;
+  background: var(--text);
 }
 .dock-count {
   color: var(--muted);
@@ -338,10 +399,10 @@ onBeforeUnmount(() => resize.disconnect())
   left: clamp(0px, var(--x) - var(--width) / 2, 100% - var(--width));
   padding: 5px;
   border-radius: var(--radius-card);
-  color: #fcfcff;
+  color: var(--text);
   box-shadow:
-    0 12px 36px #0004,
-    0 1px 6px #0003;
+    0 12px 36px light-dark(#3523611c, #0004),
+    0 1px 6px light-dark(#35236112, #0003);
 }
 .dock-preview :deep(.exchange) {
   padding: 10px;
@@ -364,11 +425,12 @@ onBeforeUnmount(() => resize.disconnect())
 .dock-path {
   margin: 0 7px 4px;
   font-size: 12px;
-  color: #c5c4d0;
-}
-.dock-path svg {
-  vertical-align: -2px;
-  margin-right: 6px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
 }
 .dock-overview {
   position: fixed;
@@ -378,7 +440,7 @@ onBeforeUnmount(() => resize.disconnect())
   padding: 0;
   border-radius: var(--radius-pane);
   border: 1px solid var(--edge);
-  box-shadow: 0 12px 42px #0004;
+  box-shadow: 0 12px 42px light-dark(#35236126, #0004);
   background: var(--side);
   color: var(--text);
 }
