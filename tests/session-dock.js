@@ -5,22 +5,22 @@ async (page) => {
   const errors = []
   page.on('pageerror', (e) => errors.push(e.message))
   await page.setViewportSize({ width: 1360, height: 850 })
-  await page.addInitScript(() => {
+  const titles = [
+    '优化项目列表',
+    '同步订单状态',
+    '更新组件文档',
+    '调整侧栏间距',
+    '检查支付回调',
+    '整理发布说明',
+    '改进搜索体验',
+    '修复时区转换',
+    '添加动效示例',
+  ]
+  await page.addInitScript((titles) => {
     const paths = [
       'D:\\Work\\Atlas',
       'D:\\Work\\CodePaw-workspace-management-console-admin',
       'D:\\Work\\CodePaw-workspace-management-console-store',
-    ]
-    const titles = [
-      '优化项目列表',
-      '同步订单状态',
-      '更新组件文档',
-      '调整侧栏间距',
-      '检查支付回调',
-      '整理发布说明',
-      '改进搜索体验',
-      '修复时区转换',
-      '添加动效示例',
     ]
     if (!sessionStorage.seeded) {
       localStorage.clear()
@@ -79,7 +79,7 @@ async (page) => {
         })
       },
     }
-  })
+  }, titles)
   await page.goto('http://127.0.0.1:51389/')
   const button = (name) => page.getByRole('button', { name, exact: true })
   const ticks = page.locator('.dock-tick')
@@ -88,9 +88,10 @@ async (page) => {
   const panel = page.locator('.dock-overview:popover-open')
   const dock = page.locator('.session-dock')
   const active = page.locator('.pane-heading strong')
-  await page.locator('.task-card .mini-answer').nth(8).waitFor()
-  await button('切换到右侧 Dock').click()
   await ticks.nth(8).waitFor()
+  await page.waitForFunction(() => window.reads === 9)
+  assert(!(await page.locator('.task-cards,.task-link').count()), 'preview rail still mounted')
+  assert((await dock.locator('.dock-bar > button').count()) === 3, 'extra Dock controls')
   assert((await projects.count()) === 3, 'expected three project groups')
   const checkTrack = async () => {
     assert(
@@ -124,7 +125,9 @@ async (page) => {
   const beside = async (loc) => {
     const rect = await loc.boundingBox()
     const rail = await dock.boundingBox()
-    return rect.x + rect.width <= rail.x - 8 && rect.y >= rail.y && rect.y + rect.height <= rail.y + rail.height
+    return (
+      rect.x + rect.width <= rail.x - 8 && rect.y >= rail.y && rect.y + rect.height <= rail.y + rail.height
+    )
   }
   await checkTrack()
   assert((await ticks.nth(1).getAttribute('aria-label')).includes('调整侧栏间距'), 'project order')
@@ -174,6 +177,54 @@ async (page) => {
   await page.screenshot({ path: 'build/dock-hover.png' })
   await ticks.nth(3).click()
   await active.getByText('同步订单状态').waitFor()
+  const order = panel.getByRole('button', { name: '顺序预览' })
+  const grouped = panel.getByRole('button', { name: '按项目分组' })
+  const cards = panel.locator('.task-link')
+  const selected = panel.locator('.task-link[aria-current]')
+  const inspect = async (byProject) => {
+    assert((await bounds(panel)) && (await beside(panel)) && !(await peek.count()), 'overview bounds')
+    assert((await order.getAttribute('aria-pressed')) === String(!byProject), 'order toggle state')
+    assert((await grouped.getAttribute('aria-pressed')) === String(byProject), 'group toggle state')
+    assert(
+      await panel.evaluate((el) => {
+        const [a, b] = [...el.querySelectorAll('.segments button')].map((n) => n.getBoundingClientRect())
+        const list = el.querySelector('.thumbnails')
+        return (
+          b.left - a.right >= 4 &&
+          el.scrollWidth <= el.clientWidth &&
+          el.scrollHeight <= el.clientHeight &&
+          list.scrollWidth <= list.clientWidth &&
+          [...el.querySelectorAll('.segments button, .task-state')].every(
+            (n) => n.scrollWidth <= n.clientWidth,
+          )
+        )
+      }),
+      'overflow or crowded controls in overview',
+    )
+    const names = await cards.locator('strong').allTextContents()
+    const expected = byProject ? [0, 3, 6, 1, 4, 7, 2, 5, 8].map((i) => titles[i]) : titles
+    assert(names.join() === expected.join(), 'wrong overview order')
+    assert((await panel.locator('.project-heading').count()) === (byProject ? 3 : 0), 'project headings')
+    assert((await panel.locator('.task-project').count()) === (byProject ? 0 : 9), 'repeated project names')
+    if (byProject) {
+      assert(
+        (await panel.locator('.project-heading .count').allTextContents()).join() === '3,3,3',
+        'wrong project counts',
+      )
+    }
+  }
+  await button('会话总览').click()
+  await panel.locator('.task-link[aria-current]:focus').waitFor()
+  await inspect(false)
+  assert((await selected.locator('strong').innerText()) === '同步订单状态', 'wrong focus in board order')
+  await cards.nth(2).hover()
+  await page.screenshot({ path: 'build/dock-sequence.png', animations: 'disabled' })
+  await grouped.click()
+  await inspect(true)
+  assert((await selected.locator('strong').innerText()) === '同步订单状态', 'selection changed on grouping')
+  await page.screenshot({ path: 'build/dock-grouped.png', animations: 'disabled' })
+  await button('关闭总览').click()
+  await panel.waitFor({ state: 'hidden' })
   await button('下一个会话').click()
   await active.getByText('检查支付回调').waitFor()
   assert((await ticks.nth(4).getAttribute('aria-current')) === 'true', 'background selection')
@@ -200,16 +251,20 @@ async (page) => {
     'terminal overlap',
   )
   await page.screenshot({ path: 'build/dock-narrow.png' })
-  await button('会话概览').click()
-  await panel.locator('.task-link').nth(8).waitFor()
-  await panel.locator('.selected .task-link:focus').waitFor()
-  assert((await bounds(panel)) && (await beside(panel)) && !(await peek.count()), 'overview bounds')
+  await button('会话总览').click()
+  await panel.locator('.task-link[aria-current]:focus').waitFor()
+  await inspect(true)
   await page.screenshot({ path: 'build/dock-overview.png', animations: 'disabled' })
+  await order.click()
+  await inspect(false)
+  await page.keyboard.press('Tab')
+  await page.keyboard.press('Enter')
+  await inspect(true)
   await page.keyboard.press('Escape')
   await panel.waitFor({ state: 'hidden' })
-  assert(await button('会话概览').evaluate((el) => el === document.activeElement), 'lost focus on dismiss')
+  assert(await button('会话总览').evaluate((el) => el === document.activeElement), 'lost focus on dismiss')
   assert((await active.count()) === 1, 'Escape also left focus mode')
-  await button('会话概览').click()
+  await button('会话总览').click()
   await panel.locator('.task-link').last().click()
   await active.getByText('添加动效示例').waitFor()
   await panel.waitFor({ state: 'hidden' })
@@ -220,14 +275,29 @@ async (page) => {
   assert(await dock.isHidden(), 'dock visible outside session board')
   await page.reload()
   await ticks.nth(8).waitFor()
-  await button('切换到会话预览卡片').click()
-  await page.locator('.task-card').nth(8).waitFor()
-  assert(
-    await page.locator('.preview-heading').evaluate((el) => el.scrollWidth <= el.clientWidth),
-    'preview toolbar overflow',
-  )
-  await button('切换到右侧 Dock').click()
+  await button('会话总览').click()
+  await inspect(true)
+  await order.click()
+  await cards.nth(2).click()
+  await active.getByText('更新组件文档').waitFor()
+  await page.setViewportSize({ width: 1920, height: 1000 })
+  await button('返回平铺').click()
+  await page.getByTitle('拖动交换位置').first().dragTo(active.nth(1))
+  await active.first().getByText('同步订单状态').waitFor()
+  await button('会话总览').click()
+  assert((await cards.first().locator('strong').innerText()) === titles[1], 'board swap not reflected')
+  await grouped.click()
+  assert(!(await page.locator('.workspace.grouped').count()), 'overview changed board grouping')
+  await order.click()
+  await button('关闭总览').click()
+  await page.setViewportSize({ width: 820, height: 590 })
   for (let n = 9; n > 0; n--) {
+    if (n === 1) {
+      await button('会话总览').click()
+      const grid = await panel.locator('.overview-grid').boundingBox()
+      assert((await cards.boundingBox()).width === grid.width, 'empty columns around single session')
+      await button('关闭总览').click()
+    }
     await ticks.first().click()
     await page.getByTitle('收起会话，保留后台任务').click()
     assert((await ticks.count()) === n - 1, 'closed session still in dock')
@@ -253,12 +323,21 @@ async (page) => {
   await peek.locator('strong').getByText('会话 33', { exact: true }).waitFor()
   await page.mouse.wheel(0, 80)
   await peek.locator('strong').getByText('会话 38', { exact: true }).waitFor()
-  await button('会话概览').click()
-  await panel.locator('.selected .task-link:focus').waitFor()
+  await button('会话总览').click()
+  await panel.locator('.task-link[aria-current]:focus').waitFor()
   assert(
     await panel.locator('.thumbnails').evaluate((el) => el.scrollTop > 0),
     'overview did not reveal selection',
   )
+  await grouped.click()
+  const heading = await panel.locator('.project-heading').boundingBox()
+  const mark = await selected.boundingBox()
+  const frame = await panel.locator('.thumbnails').boundingBox()
+  assert(
+    heading.y >= frame.y && heading.y + heading.height <= mark.y,
+    'group name scrolled away or covered card',
+  )
+  assert(mark.y + mark.height <= frame.y + frame.height + 1, 'mode change hid selected card')
   await page.keyboard.press('Escape')
   await page.locator('[popovertarget="dock-overview"][aria-expanded="false"]:focus').waitFor()
   await page.keyboard.press('Shift+Tab')

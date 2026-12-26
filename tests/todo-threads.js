@@ -167,11 +167,11 @@ async (page) => {
     (await calls('thread/resume')).length === 1 && !(await calls('thread/start')).length,
     'duplicate session',
   )
-  check(await page.locator('.task-cards').isHidden(), 'running Todo exposed the preview rail')
+  check(await page.locator('.session-dock').isHidden(), 'running Todo exposed the Dock')
   await page.evaluate(() => window.finish())
   await card('整理搜索组件', 'done').waitFor()
   await old.locator('.target-link').click()
-  check((await page.locator('.task-link:visible').count()) === 1, 'missing or duplicate preview')
+  check((await page.locator('.dock-tick:visible').count()) === 1, 'missing or duplicate preview')
   check((await composer.inputValue()) === '保留的原会话草稿', 'draft overwritten')
   check(
     (await page.locator('.composer .choice-trigger.access').getAttribute('title')).includes('只读'),

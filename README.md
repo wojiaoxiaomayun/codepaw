@@ -14,9 +14,9 @@
 
 ## Keep track of each session
 
-Tile conversations or group them by project. The preview panel shows which sessions are running, which have finished, and where Codex needs your input. Double-click a session title to focus on it, then press `Esc` to return to the grid.
+Tile conversations or group them by project. Double-click a session title to focus on it, then press `Esc` to return to the grid. Each tick in the Dock on the right represents a session. Colors indicate status, and thin lines separate projects. Hover or use the up and down arrow keys to preview the project and latest exchange. Click or press Enter to open the session.
 
-Use the Dock button in the preview panel header to switch to a narrow strip on the right. Each tick represents a session, with a thin divider between projects. Hover over a tick or use the up and down arrow keys to preview the project name and latest exchange on the left. Click or press Enter to open the session. The grid button shows all sessions, and the bottom button restores the preview cards.
+Click the grid button at the bottom of the Dock to see all sessions in board order or grouped by project. The overview remembers your choice independently of the board layout.
 
 While Codex is working, press `Ctrl+Enter` to steer the current task or `Enter` to queue a follow-up.
 

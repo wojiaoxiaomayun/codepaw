@@ -127,7 +127,7 @@ async (page) => {
   check((await projects.count()) === 1, 'restore prior folds')
   await page.getByTitle('展开分组', { exact: true }).click()
   await row('Atlas').getByTitle('在此项目中新建会话').click()
-  await page.locator('.task-cards').waitFor()
+  await page.locator('.session-dock').waitFor()
   await page.keyboard.press('Control+Backquote')
   await checkEmpty()
   await panel.locator('.panel-toggle').click()
@@ -162,7 +162,7 @@ async (page) => {
   }
   await verifyStyle()
   const dock = await panel.boundingBox()
-  const cards = await page.locator('.task-cards').boundingBox()
+  const cards = await page.locator('.session-dock').boundingBox()
   check(
     Math.abs(dock.x - main.x) < 1 && dock.width === main.width && cards.y + cards.height <= dock.y + 1,
     'terminal must span whole main area below content and previews',
@@ -205,8 +205,10 @@ async (page) => {
   await page.locator('nav button').last().click()
   check((await panel.boundingBox()).width === main.width, 'history width')
   await page.locator('nav button').first().click()
-  await page.getByTitle('收起会话预览').click()
-  check((await panel.boundingBox()).width === main.width, 'preview toggle')
+  await page.getByTitle('会话总览').click()
+  await page.locator('.dock-overview:popover-open .task-link').waitFor()
+  await page.getByTitle('关闭总览').click()
+  check((await panel.boundingBox()).width === main.width, 'Dock overview changed terminal width')
   await page.setViewportSize({ width: 820, height: 590 })
   await page.getByTitle('浅色主题').click()
   await page.waitForTimeout(250)

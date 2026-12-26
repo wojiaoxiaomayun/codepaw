@@ -163,23 +163,17 @@
   .terminal-panel.expanded .terminal-bar {
     animation: surface-in 210ms var(--ease-out);
   }
-  .task-cards:not(.folded) {
-    animation: rail-in 240ms var(--ease-out);
-  }
-  .task-cards.folded .task-card {
-    animation: surface-in 200ms var(--ease-out);
-  }
-  .task-cards .task-card .task-link {
+  .dock-overview .task-link {
     animation: fade-in 180ms ease-out;
     transition:
       border-color 150ms,
       box-shadow 150ms,
       scale 120ms;
   }
-  .task-card .task-link:hover {
+  .dock-overview .task-link:hover {
     box-shadow: 0 3px 10px color-mix(in srgb, var(--project) 12%, transparent);
   }
-  .task-card .task-link:active {
+  .dock-overview .task-link:active {
     scale: 0.985;
   }
 
@@ -244,14 +238,6 @@
   from {
     opacity: 0.45;
     translate: 0 7px;
-  }
-}
-@keyframes rail-in {
-  from {
-    clip-path: inset(0 0 0 calc(100% - 48px));
-  }
-  to {
-    clip-path: inset(0);
   }
 }
 @keyframes todo-in {

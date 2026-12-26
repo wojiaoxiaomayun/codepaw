@@ -71,7 +71,6 @@ import { incomplete, queuedTodos } from './todos'
 import { restoreWorkspace } from './workspace'
 import { storeError } from './store'
 import Pane from './Pane.vue'
-import TaskCards from './TaskCards.vue'
 import SessionDock from './SessionDock.vue'
 import TerminalPanel from './TerminalPanel.vue'
 import CommandManager from './CommandManager.vue'
@@ -135,8 +134,6 @@ if (customButtons) {
 }
 
 const collapsed = ref(false)
-const docked = ref(localStorage.getItem('codepaw.sessionDock') === 'true')
-watch(docked, (value) => localStorage.setItem('codepaw.sessionDock', String(value)))
 provide('light', light)
 const grouped = ref(false),
   columns = ref(false),
@@ -594,8 +591,7 @@ onUnmounted(() => window.removeEventListener('keydown', key))
           <HistoryList v-if="connected && (history.length || !projectFilter)" compact />
         </div>
       </div>
-      <TaskCards v-if="!docked" v-show="view === 'all'" @dock="docked = true" />
-      <SessionDock v-else-if="view === 'all' && previewSessions.length" @undock="docked = false" />
+      <SessionDock v-if="view === 'all' && previewSessions.length" />
       <TerminalPanel ref="terminalPanel" :light="light" />
     </main>
 

@@ -177,7 +177,8 @@ async (page) => {
   const pane = page.locator('.pane').first(),
     input = pane.locator('textarea')
   await pane.locator('.sent-images img').waitFor()
-  await page.locator('.task-card .mini-question img').waitFor()
+  await page.locator('.dock-tick').hover()
+  await page.locator('.dock-preview .mini-question img').waitFor()
   check(await page.locator('.mini-question img').evaluate((img) => img.src === window.picture), 'thumbnail image mismatch')
   const a = (await sent())[0]
   check(

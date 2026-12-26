@@ -210,7 +210,7 @@ async (page) => {
   })
   await verify(96, 100)
   await page.setViewportSize({ width: 1320, height: 1480 })
-  await page.locator('.task-link').first().click()
+  await page.locator('.dock-tick').first().click()
   await stream.getByText('回复 100', { exact: true }).waitFor()
   await settle()
   check(await stream.evaluate((el) => el.scrollHeight === el.clientHeight), 'expected a short chat')

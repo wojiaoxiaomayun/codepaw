@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
-import { ChevronDown, ChevronUp, LayoutGrid, PanelRightOpen } from 'lucide-vue-next'
+import { ChevronDown, ChevronUp, LayoutGrid } from 'lucide-vue-next'
 import {
   groupSessions,
   nameOf,
@@ -11,10 +11,9 @@ import {
   visible,
   type Session,
 } from './board'
-import TaskCards from './TaskCards.vue'
+import SessionOverview from './SessionOverview.vue'
 import TaskPreview from './TaskPreview.vue'
 
-const emit = defineEmits<{ undock: [] }>()
 const dock = ref<HTMLElement>()
 const track = ref<HTMLElement>()
 const overview = ref<HTMLElement>()
@@ -61,6 +60,7 @@ function scale(list: Session[], i: number) {
   return 1 + Math.max(list[i] === sessions.value[current.value] ? 0.48 : 0, lift)
 }
 function open(s: Session) {
+  if (expanded.value) overview.value?.hidePopover()
   peek.value = undefined
   openTask(s)
 }
@@ -98,7 +98,7 @@ function place() {
   const panel = overview.value!
   const main = dock.value!.parentElement!.getBoundingClientRect()
   panel.style.right = innerWidth - rect.left + 8 + 'px'
-  panel.style.width = Math.min(692, rect.left - main.left - 20) + 'px'
+  panel.style.width = Math.min(sessions.value.length <= 2 ? 472 : 692, rect.left - main.left - 20) + 'px'
   panel.style.top = rect.top + rect.height / 2 + 'px'
   panel.style.maxHeight = rect.height + 'px'
 }
@@ -114,7 +114,10 @@ function afterToggle(event: Event) {
     expanded.value = false
     return
   }
-  overview.value?.querySelectorAll<HTMLButtonElement>('.task-link')[Math.max(0, current.value)]?.focus()
+  // The overview can be in board order, which differs from the grouped ticks.
+  const panel = overview.value
+  const card = panel?.querySelector('.task-link[aria-current]') ?? panel?.querySelector('.task-link')
+  if (card instanceof HTMLButtonElement) card.focus()
 }
 const resize = new ResizeObserver(() => {
   peek.value = undefined
@@ -192,13 +195,10 @@ onBeforeUnmount(() => resize.disconnect())
         class="icon"
         popovertarget="dock-overview"
         :aria-expanded="expanded"
-        aria-label="会话概览"
-        title="会话概览"
+        aria-label="会话总览"
+        title="会话总览"
       >
         <LayoutGrid />
-      </button>
-      <button class="icon" aria-label="切换到会话预览卡片" title="切换到会话预览卡片" @click="emit('undock')">
-        <PanelRightOpen />
       </button>
     </div>
     <div v-if="peek" class="dock-preview" role="tooltip" :style="{ '--y': peek.y + 'px' }">
@@ -217,14 +217,20 @@ onBeforeUnmount(() => resize.disconnect())
       @beforetoggle="beforeToggle"
       @toggle="afterToggle"
     >
-      <TaskCards v-if="expanded" :overview="sessions" @close="overview?.hidePopover()" />
+      <SessionOverview
+        v-if="expanded"
+        :groups="groups"
+        :current="sessions[current]"
+        @select="open"
+        @close="overview?.hidePopover()"
+      />
     </div>
   </section>
 </template>
 
 <style scoped>
 .session-dock {
-  grid-area: previews;
+  grid-area: dock;
   container-type: size;
   position: relative;
   display: flex;
@@ -397,6 +403,10 @@ onBeforeUnmount(() => resize.disconnect())
   box-shadow: 0 12px 42px light-dark(#35236126, #0004);
   background: var(--side);
   color: var(--text);
+}
+.dock-overview:popover-open {
+  display: flex;
+  flex-direction: column;
 }
 @media (prefers-reduced-motion: no-preference) {
   .dock-tick i {

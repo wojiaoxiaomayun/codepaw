@@ -217,7 +217,7 @@ const inGroup = (s: Session) =>
 const inProject = (s: Session) =>
   !projectFilter.value || same(s.draftScope?.project ?? s.cwd, projectFilter.value)
 export const scopedSessions = computed(() => sessions.value.filter(inGroup))
-// The preview rail follows the windows, independent of project filters and zoom.
+// The Dock follows the board order, independent of project filters and zoom.
 export const previewSessions = computed(() => sessions.value.filter((s) => s.visibility !== 'closed'))
 export function groupSessions(list: Session[]) {
   const map = new Map<string, { path: string; list: Session[] }>()
@@ -755,7 +755,7 @@ export function openTask(s: Session) {
 export function closePane(s: Session) {
   focus.value = ''
   // An unsent new draft has no history entry. Keep it reachable in the
-  // preview rail just like work that continues in the background.
+  // Dock just like work that continues in the background.
   if (s.active || s.prompts.length || s.queue.length || s.sending || (!s.threadId && hasDraft(s.draft)))
     s.visibility = 'background'
   else if (hasDraft(s.draft) || s.loaded) s.visibility = 'closed'

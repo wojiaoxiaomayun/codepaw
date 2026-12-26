@@ -228,7 +228,7 @@ async (page) => {
   const tops = await page
     .locator('.lane-title')
     .evaluateAll((els) => els.map((el) => el.getBoundingClientRect().top))
-  check(await page.locator('.task-cards').isHidden(), 'background tasks exposed previews in Todos')
+  check(await page.locator('.session-dock').isHidden(), 'background tasks exposed previews in Todos')
   check(new Set(tops).size === 1, 'all four lanes should be visible in Todos')
   await page.screenshot({ path: 'build/todo-runs-laptop.png' })
   await card('审查', 'waiting').getByText('去回复').click()
@@ -285,7 +285,9 @@ async (page) => {
     window.mock('item/completed', 'thread-1', { item, turnId: 'turn-thread-1' })
   }, steer[1].input[0].text + '\n')
   check((await page.locator('.pane .user-message').last().innerText()) === '海边', 'saved reply in chat')
+  await page.getByTitle('会话总览').click()
   await page.locator('.mini-question').getByText('海边', { exact: true }).waitFor()
+  await page.getByTitle('关闭总览').click()
   await nav.click()
   await card('审查', 'running').waitFor()
   // Codex can finish before the user submits a freeform answer.

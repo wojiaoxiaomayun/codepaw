@@ -158,9 +158,9 @@ async (page) => {
   await page.setViewportSize({ width: 820, height: 640 })
   await page.locator('.new').click()
   assert(await page.locator('.pane .folder-control').isVisible(), 'new session from Todos')
-  await page.locator('.task-cards .task-link').waitFor()
+  await page.locator('.dock-tick').waitFor()
   await nav.click()
-  assert(await page.locator('.task-cards').isHidden(), 'Todos should hide the preview rail')
+  assert(await page.locator('.session-dock').isHidden(), 'Todos should hide the Dock')
   assert(
     await page.locator('.todo-view').evaluate((el) => el.offsetWidth === el.parentElement.clientWidth),
     'Todos still reserves space for previews',
@@ -186,7 +186,7 @@ async (page) => {
   await page.getByLabel('编辑待办内容').press('Escape')
   assert((await page.locator('.todo-view select').count()) === 0, 'native select')
   await page.locator('nav button').first().click()
-  await page.locator('.task-link').waitFor()
+  await page.locator('.dock-tick').waitFor()
   assert(!(await add.count()), 'did not return to the conversation')
   await nav.click()
   const offline = await page.context().newPage()

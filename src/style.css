@@ -640,7 +640,7 @@ main {
   grid-template-areas:
     'toolbar toolbar'
     'offline offline'
-    'content previews'
+    'content dock'
     'terminal terminal';
 }
 main > .topbar {
