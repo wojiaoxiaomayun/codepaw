@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
-import { ChevronLeft, ChevronRight, LayoutGrid, PanelRightOpen } from 'lucide-vue-next'
+import { ChevronDown, ChevronUp, LayoutGrid, PanelRightOpen } from 'lucide-vue-next'
 import {
   groupSessions,
   nameOf,
@@ -22,30 +22,35 @@ const expanded = ref(false)
 const groups = computed(() => groupSessions(previewSessions.value))
 const sessions = computed(() => groups.value.flatMap((group) => group.list))
 const current = computed(() => (visible.value.length === 1 ? sessions.value.indexOf(visible.value[0]) : -1))
-const peek = shallowRef<{ s: Session; list: Session[]; position: number; x: number; keyboard: boolean }>()
+const peek = shallowRef<{ s: Session; list: Session[]; position: number; y: number; keyboard: boolean }>()
 const index = computed(() => (peek.value ? sessions.value.indexOf(peek.value.s) : current.value))
 
-// Include half a gap on each side when interpolating the wave. Only
-// the marks grow. The buttons under the pointer stay in place.
-function preview(event: PointerEvent | FocusEvent, list: Session[], i?: number) {
-  if (overview.value?.matches(':popover-open')) return
+function focused(event: FocusEvent, list: Session[], i: number) {
   const el = event.currentTarget as HTMLElement
+  if (!el.matches(':focus-visible')) return
   const rect = el.getBoundingClientRect()
-  let x = rect.left + rect.width / 2
-  let position = i ?? 0
-  if (event instanceof PointerEvent) {
-    if (event.pointerType === 'touch') return
-    x = event.clientX
-    position = ((x - rect.left) / rect.width) * list.length - 0.5
-  } else if (!el.matches(':focus-visible')) return
-  const s = list[Math.min(list.length - 1, Math.max(0, Math.round(position)))]
-  peek.value = {
-    s,
-    list,
-    position,
-    x: x - dock.value!.getBoundingClientRect().left,
-    keyboard: i !== undefined,
+  const y = rect.top + rect.height / 2 - dock.value!.getBoundingClientRect().top
+  peek.value = { s: list[i], list, position: i, y, keyboard: true }
+}
+// Scrolling can move a different session under a stationary pointer.
+// Measure the fixed hit areas so the animation doesn't affect hit testing.
+function follow(event?: PointerEvent) {
+  if (event?.pointerType === 'touch' || expanded.value) return
+  if (!event && (!peek.value || peek.value.keyboard)) return
+  const top = dock.value!.getBoundingClientRect().top
+  const clientY = event?.clientY ?? top + peek.value!.y
+  const blocks = track.value!.children
+  for (let i = 0; i < blocks.length; i++) {
+    const rect = blocks[i].getBoundingClientRect()
+    if (clientY > rect.bottom) continue
+    if (clientY < rect.top) break
+    const { list } = groups.value[i]
+    const position = ((clientY - rect.top) / rect.height) * list.length - 0.5
+    const s = list[Math.min(list.length - 1, Math.max(0, Math.round(position)))]
+    peek.value = { s, list, position, y: clientY - top, keyboard: false }
+    return
   }
+  if (!event) leave()
 }
 function leave() {
   if (!peek.value?.keyboard) peek.value = undefined
@@ -70,18 +75,12 @@ function tick(i: number) {
 function move(i: number) {
   reveal(i)?.focus({ preventScroll: true })
 }
-function wheel(event: WheelEvent) {
-  const el = track.value!
-  if (!event.deltaY || event.deltaX || event.ctrlKey || el.scrollWidth <= el.clientWidth) return
-  event.preventDefault()
-  el.scrollLeft += event.deltaY
-}
 function reveal(i: number) {
   if (i < 0) return
   const mark = tick(i)
   if (!mark) return
   const group = mark.closest<HTMLElement>('.dock-project')!
-  const target = group.offsetWidth <= track.value!.clientWidth ? group : mark
+  const target = group.offsetHeight <= track.value!.clientHeight ? group : mark
   target.scrollIntoView({ block: 'nearest', inline: 'nearest' })
   return mark
 }
@@ -97,10 +96,11 @@ watch(
 function place() {
   const rect = dock.value!.getBoundingClientRect()
   const panel = overview.value!
-  panel.style.left = rect.left + rect.width / 2 + 'px'
-  panel.style.width = Math.min(692, rect.width) + 'px'
-  panel.style.bottom = innerHeight - rect.top + 8 + 'px'
-  panel.style.maxHeight = Math.max(0, rect.top - 16) + 'px'
+  const main = dock.value!.parentElement!.getBoundingClientRect()
+  panel.style.right = innerWidth - rect.left + 8 + 'px'
+  panel.style.width = Math.min(692, rect.left - main.left - 20) + 'px'
+  panel.style.top = rect.top + rect.height / 2 + 'px'
+  panel.style.maxHeight = rect.height + 'px'
 }
 function beforeToggle(event: Event) {
   if ((event as ToggleEvent).newState !== 'open') return
@@ -130,7 +130,7 @@ onBeforeUnmount(() => resize.disconnect())
 
 <template>
   <section ref="dock" class="session-dock" aria-label="会话 Dock">
-    <div class="dock-bar row">
+    <div class="dock-bar">
       <button
         class="icon"
         title="上一个会话"
@@ -138,15 +138,15 @@ onBeforeUnmount(() => resize.disconnect())
         :disabled="sessions.length === 1"
         @click="step(-1)"
       >
-        <ChevronLeft />
+        <ChevronUp />
       </button>
       <div
         ref="track"
-        class="dock-track row"
+        class="dock-track"
+        @pointermove="follow"
         @pointerleave="leave"
         @focusout="peek = undefined"
-        @wheel="wheel"
-        @scroll.passive="leave"
+        @scroll.passive="follow()"
         @keydown.home.prevent="move(0)"
         @keydown.end.prevent="move(sessions.length - 1)"
         @keydown.esc.stop="peek = undefined"
@@ -154,10 +154,9 @@ onBeforeUnmount(() => resize.disconnect())
         <div
           v-for="{ path, list } in groups"
           :key="path"
-          class="dock-project row"
+          class="dock-project"
           role="group"
           :aria-label="nameOf(path)"
-          @pointermove="preview($event, list)"
         >
           <button
             v-for="(s, i) in list"
@@ -167,17 +166,17 @@ onBeforeUnmount(() => resize.disconnect())
             :tabindex="s === sessions[Math.max(0, current)] ? 0 : -1"
             :aria-current="s === sessions[current] || undefined"
             :aria-label="nameOf(s.cwd) + ' · ' + s.title + ' · ' + stateLabel(s)"
-            @focus="preview($event, list, i)"
-            @keydown.left.prevent="move(sessions.indexOf(s) - 1)"
-            @keydown.right.prevent="move(sessions.indexOf(s) + 1)"
+            @focus="focused($event, list, i)"
+            @keydown.up.prevent="move(sessions.indexOf(s) - 1)"
+            @keydown.down.prevent="move(sessions.indexOf(s) + 1)"
             @click="open(s)"
           >
-            <i :style="{ transform: 'scaleY(' + scale(list, i) + ')' }" />
+            <i :style="{ transform: 'scaleX(' + scale(list, i) + ')' }" />
           </button>
         </div>
       </div>
-      <span class="dock-count" :style="{ minWidth: String(sessions.length).length * 2 + 2 + 'ch' }">
-        {{ index < 0 ? sessions.length + ' 个' : index + 1 + '/' + sessions.length }}
+      <span class="dock-count">
+        {{ index < 0 || sessions.length > 99 ? sessions.length : index + 1 + '/' + sessions.length }}
       </span>
       <button
         class="icon"
@@ -186,7 +185,7 @@ onBeforeUnmount(() => resize.disconnect())
         :disabled="sessions.length === 1"
         @click="step(1)"
       >
-        <ChevronRight />
+        <ChevronDown />
       </button>
       <span class="dock-divider" />
       <button
@@ -198,11 +197,11 @@ onBeforeUnmount(() => resize.disconnect())
       >
         <LayoutGrid />
       </button>
-      <button class="icon" aria-label="切换到右侧会话预览" title="切换到右侧会话预览" @click="emit('undock')">
+      <button class="icon" aria-label="切换到会话预览卡片" title="切换到会话预览卡片" @click="emit('undock')">
         <PanelRightOpen />
       </button>
     </div>
-    <div v-if="peek" class="dock-preview" role="tooltip" :style="{ '--x': peek.x + 'px' }">
+    <div v-if="peek" class="dock-preview" role="tooltip" :style="{ '--y': peek.y + 'px' }">
       <TaskPreview :s="peek.s" />
       <div class="row dock-caption">
         <strong class="truncate">{{ peek.s.title }}</strong>
@@ -225,12 +224,14 @@ onBeforeUnmount(() => resize.disconnect())
 
 <style scoped>
 .session-dock {
-  grid-area: dock;
+  grid-area: previews;
+  container-type: size;
   position: relative;
   display: flex;
-  justify-content: center;
-  margin: 0 12px 10px;
-  min-width: 0;
+  align-items: center;
+  width: 40px;
+  margin: 10px 8px 10px 0;
+  min-height: 0;
   user-select: none;
 }
 .dock-bar,
@@ -242,10 +243,18 @@ onBeforeUnmount(() => resize.disconnect())
     0 5px 16px light-dark(#35236114, #0004),
     0 1px 3px light-dark(#3523610d, #0003);
 }
+.dock-bar,
+.dock-track,
+.dock-project {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
 .dock-bar {
-  max-width: 100%;
-  height: calc(var(--dock-space) - 10px);
-  padding: 0 8px;
+  width: 100%;
+  max-height: 100%;
+  padding: 6px 0;
+  gap: 8px;
   border-radius: var(--radius-full);
 }
 .dock-bar .icon {
@@ -256,53 +265,54 @@ onBeforeUnmount(() => resize.disconnect())
   color: var(--text);
 }
 .dock-divider {
-  width: 1px;
-  height: 18px;
+  flex: none;
+  width: 18px;
+  height: 1px;
   background: var(--edge);
 }
 .dock-track {
   --group-gap: 20px;
   gap: var(--group-gap);
-  overflow-x: auto;
+  overflow-y: auto;
   overscroll-behavior: contain;
-  scroll-padding-inline: var(--item-gap);
+  scroll-padding-block: var(--item-gap);
   scrollbar-width: none;
 }
 .dock-project {
   position: relative;
   flex: none;
   gap: var(--item-gap);
-  padding-inline: calc(var(--item-gap) / 2);
+  padding-block: calc(var(--item-gap) / 2);
 }
 .dock-project + .dock-project::before {
   content: '';
   position: absolute;
-  left: calc(var(--group-gap) / -2);
-  width: 1px;
-  height: 18px;
+  top: calc(var(--group-gap) / -2);
+  width: 18px;
+  height: 1px;
   background: var(--edge);
   pointer-events: none;
 }
 .dock-tick {
   position: relative;
-  width: 12px;
-  height: 36px;
+  width: 34px;
+  height: 12px;
   border-radius: var(--radius-small);
 }
 .dock-tick i {
-  width: 3px;
-  height: 11px;
+  width: 11px;
+  height: 3px;
   background: currentColor;
   border-radius: var(--radius-pill);
 }
 .dock-tick[aria-current] i {
-  width: 4px;
+  height: 4px;
   background: var(--accent);
 }
 .dock-tick[aria-current]::after {
   content: '';
   position: absolute;
-  bottom: 1px;
+  right: 0;
   width: 4px;
   height: 4px;
   border-radius: 50%;
@@ -315,20 +325,32 @@ onBeforeUnmount(() => resize.disconnect())
   background: var(--text);
 }
 .dock-count {
+  flex: none;
   color: var(--muted);
-  font-size: 12px;
+  font-size: 11px;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
   text-align: center;
 }
+@container (max-height: 400px) {
+  .dock-bar {
+    gap: var(--item-gap);
+  }
+  .dock-bar .icon {
+    height: 25px;
+  }
+  .dock-track {
+    --group-gap: 14px;
+  }
+}
 .dock-preview {
-  --width: min(258px, 100%);
-  width: var(--width);
+  width: min(258px, 100vw - 72px);
   position: absolute;
   z-index: 4;
   pointer-events: none;
-  bottom: calc(100% + 8px);
-  left: clamp(0px, var(--x) - var(--width) / 2, 100% - var(--width));
+  right: calc(100% + 8px);
+  top: 0;
+  translate: 0 clamp(0px, var(--y) - 50%, 100cqh - 100%);
   padding: 5px;
   border-radius: var(--radius-card);
   color: var(--text);
@@ -367,7 +389,7 @@ onBeforeUnmount(() => resize.disconnect())
 .dock-overview {
   position: fixed;
   inset: auto;
-  translate: -50% 0;
+  translate: 0 -50%;
   margin: 0;
   padding: 0;
   border-radius: var(--radius-pane);
@@ -383,7 +405,7 @@ onBeforeUnmount(() => resize.disconnect())
       background-color 100ms;
   }
   .dock-preview {
-    transition: left 105ms var(--ease-out);
+    transition: translate 105ms var(--ease-out);
   }
 }
 </style>

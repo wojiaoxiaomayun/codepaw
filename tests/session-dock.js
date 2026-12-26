@@ -89,7 +89,7 @@ async (page) => {
   const dock = page.locator('.session-dock')
   const active = page.locator('.pane-heading strong')
   await page.locator('.task-card .mini-answer').nth(8).waitFor()
-  await button('切换到底部 Dock').click()
+  await button('切换到右侧 Dock').click()
   await ticks.nth(8).waitFor()
   assert((await projects.count()) === 3, 'expected three project groups')
   const checkTrack = async () => {
@@ -100,22 +100,31 @@ async (page) => {
           const marks = [...group.querySelectorAll('.dock-tick')]
           if (group.textContent.trim() || group.querySelector('svg') || !group.getAttribute('aria-label'))
             return false
-          if (marks.length !== 3 || !marks.every((m) => m.getBoundingClientRect().top === rect.top))
+          if (marks.length !== 3 || !marks.every((m) => m.getBoundingClientRect().left === rect.left))
             return false
           if (!i) return true
-          const gap = rect.left - groups[i - 1].getBoundingClientRect().right
+          const gap = rect.top - groups[i - 1].getBoundingClientRect().bottom
           const divider = getComputedStyle(group, '::before')
           return (
-            rect.top === groups[0].getBoundingClientRect().top &&
+            rect.left === groups[0].getBoundingClientRect().left &&
             gap >= 12 &&
             divider.content !== 'none' &&
-            parseFloat(divider.width) > 0
+            parseFloat(divider.height) > 0
           )
         }),
       ),
-      'expected one row of ticks with space and a divider between projects',
+      'expected a vertical track with space and a divider between projects',
     )
-    assert((await page.locator('.dock-bar').boundingBox()).height <= 44, 'dock is taller than one row')
+    const workspace = await page.locator('.workspace').boundingBox()
+    const terminal = await page.locator('.terminal-panel').boundingBox()
+    const bar = await dock.boundingBox()
+    assert(bar.x >= workspace.x + workspace.width && terminal.x + terminal.width - bar.x <= 48, 'right edge')
+    assert(Math.abs(workspace.y + workspace.height - terminal.y) < 1, 'space reserved below workspace')
+  }
+  const beside = async (loc) => {
+    const rect = await loc.boundingBox()
+    const rail = await dock.boundingBox()
+    return rect.x + rect.width <= rail.x - 8 && rect.y >= rail.y && rect.y + rect.height <= rail.y + rail.height
   }
   await checkTrack()
   assert((await ticks.nth(1).getAttribute('aria-label')).includes('调整侧栏间距'), 'project order')
@@ -126,7 +135,7 @@ async (page) => {
   })
   await page.locator('.dock-tick.waiting').waitFor()
   const toast = await page.locator('.toast').boundingBox()
-  assert(!toast || toast.y + toast.height < (await dock.boundingBox()).y, 'notification covers dock')
+  assert(!toast || toast.x + toast.width < (await dock.boundingBox()).x, 'notification covers dock')
   assert((await page.locator('.dock-tick.running').count()) === 3, 'running state')
   assert((await page.locator('.dock-tick.done').count()) === 1, 'completed state')
   const bounds = async (loc) => {
@@ -137,7 +146,7 @@ async (page) => {
   assert(
     await ticks.evaluateAll((nodes) =>
       nodes.every(
-        (el, i) => !i || el.getBoundingClientRect().left - nodes[i - 1].getBoundingClientRect().right >= 4,
+        (el, i) => !i || el.getBoundingClientRect().top - nodes[i - 1].getBoundingClientRect().bottom >= 4,
       ),
     ),
     'tick gaps',
@@ -147,9 +156,9 @@ async (page) => {
   await page.waitForTimeout(230)
   const bars = await page
     .locator('.dock-tick i')
-    .evaluateAll((els) => els.map((el) => el.getBoundingClientRect().height))
+    .evaluateAll((els) => els.map((el) => el.getBoundingClientRect().width))
   assert(bars[1] > bars[2] && bars[2] > bars[3], 'wave falloff')
-  const x = (await peek.boundingBox()).x
+  const y = (await peek.boundingBox()).y
   await ticks.nth(3).hover()
   await peek.getByText(/重复事件/).waitFor()
   await peek
@@ -157,7 +166,7 @@ async (page) => {
     .getByText(/console-admin/)
     .waitFor()
   await page.waitForTimeout(200)
-  assert((await peek.boundingBox()).x > x && (await bounds(peek)), 'preview follows pointer')
+  assert((await peek.boundingBox()).y > y && (await beside(peek)), 'preview follows pointer on the left')
   assert(
     (await active.innerText()) === '优化项目列表' && (await page.evaluate(() => window.reads === 9)),
     'hover opened a thread',
@@ -170,7 +179,7 @@ async (page) => {
   assert((await ticks.nth(4).getAttribute('aria-current')) === 'true', 'background selection')
   await button('上一个会话').click()
   await page.keyboard.press('Tab')
-  await ticks.nth(3).press('ArrowRight')
+  await ticks.nth(3).press('ArrowDown')
   await peek.getByText('检查支付回调', { exact: true }).last().waitFor()
   await page.keyboard.press('Enter')
   await active.getByText('检查支付回调').waitFor()
@@ -184,7 +193,7 @@ async (page) => {
     .getByText(/console-store/)
     .waitFor()
   await page.waitForTimeout(200)
-  assert((await bounds(peek)) && (await bounds(dock)), 'narrow layout')
+  assert((await bounds(peek)) && (await bounds(dock)) && (await beside(peek)), 'narrow layout')
   assert(
     (await dock.boundingBox()).y + (await dock.boundingBox()).height <
       (await page.locator('.terminal-panel').boundingBox()).y,
@@ -194,7 +203,7 @@ async (page) => {
   await button('会话概览').click()
   await panel.locator('.task-link').nth(8).waitFor()
   await panel.locator('.selected .task-link:focus').waitFor()
-  assert((await bounds(panel)) && !(await peek.count()), 'overview bounds')
+  assert((await bounds(panel)) && (await beside(panel)) && !(await peek.count()), 'overview bounds')
   await page.screenshot({ path: 'build/dock-overview.png', animations: 'disabled' })
   await page.keyboard.press('Escape')
   await panel.waitFor({ state: 'hidden' })
@@ -211,13 +220,13 @@ async (page) => {
   assert(await dock.isHidden(), 'dock visible outside session board')
   await page.reload()
   await ticks.nth(8).waitFor()
-  await button('切换到右侧会话预览').click()
+  await button('切换到会话预览卡片').click()
   await page.locator('.task-card').nth(8).waitFor()
   assert(
     await page.locator('.preview-heading').evaluate((el) => el.scrollWidth <= el.clientWidth),
     'preview toolbar overflow',
   )
-  await button('切换到底部 Dock').click()
+  await button('切换到右侧 Dock').click()
   for (let n = 9; n > 0; n--) {
     await ticks.first().click()
     await page.getByTitle('收起会话，保留后台任务').click()
@@ -240,6 +249,10 @@ async (page) => {
   })
   await page.reload()
   await ticks.nth(59).waitFor()
+  await ticks.nth(33).hover()
+  await peek.locator('strong').getByText('会话 33', { exact: true }).waitFor()
+  await page.mouse.wheel(0, 80)
+  await peek.locator('strong').getByText('会话 38', { exact: true }).waitFor()
   await button('会话概览').click()
   await panel.locator('.selected .task-link:focus').waitFor()
   assert(
@@ -263,7 +276,8 @@ async (page) => {
     assert((await bounds(peek)) && (await bounds(ticks.nth(i))), 'overflowing keyboard preview')
     const frame = await page.locator('.dock-track').boundingBox()
     const mark = await ticks.nth(i).boundingBox()
-    assert(mark.x >= frame.x && mark.x + mark.width <= frame.x + frame.width, 'focused tick scrolled away')
+    assert(mark.y >= frame.y && mark.y + mark.height <= frame.y + frame.height, 'focused tick scrolled away')
+    assert(await beside(peek), 'keyboard preview left the workspace')
   }
   assert(!errors.length, errors.join('\n'))
 }

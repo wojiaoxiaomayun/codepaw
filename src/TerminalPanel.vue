@@ -25,8 +25,7 @@ const heightKey = 'codepaw.terminalHeight'
 const height = ref(Number(localStorage.getItem(heightKey)) || 250)
 let dragStart = 0
 function resize(delta: number) {
-  const dock = panel.value && parseFloat(getComputedStyle(panel.value).getPropertyValue('--dock-space'))
-  height.value = Math.round(Math.max(150, Math.min(innerHeight - 355 - (dock || 0), innerHeight * 0.65, delta)))
+  height.value = Math.round(Math.max(150, Math.min(innerHeight - 355, innerHeight * 0.65, delta)))
 }
 function saveHeight() {
   try {
@@ -306,7 +305,7 @@ defineExpose({ open, toggle })
   border-top: 1px solid var(--border);
 }
 .terminal-panel.expanded {
-  height: clamp(150px, var(--terminal-height), min(65vh, 100dvh - 355px - var(--dock-space, 0px)));
+  height: clamp(150px, var(--terminal-height), min(65vh, 100dvh - 355px));
   background: var(--surface);
 }
 .terminal-bar {

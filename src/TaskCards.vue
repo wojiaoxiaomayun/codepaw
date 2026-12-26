@@ -59,11 +59,11 @@ watch(
       <button
         v-if="!overview && !folded"
         class="icon ml"
-        title="切换到底部 Dock"
-        aria-label="切换到底部 Dock"
+        title="切换到右侧 Dock"
+        aria-label="切换到右侧 Dock"
         @click="emit('dock')"
       >
-        <Dock />
+        <Dock class="dock-icon" />
       </button>
       <button
         v-if="!overview"
@@ -126,6 +126,9 @@ watch(
   color: var(--normal);
   font-size: 13px;
   font-weight: 550;
+}
+.dock-icon {
+  rotate: -90deg;
 }
 .task-cards.overview {
   width: 100%;

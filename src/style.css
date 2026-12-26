@@ -636,23 +636,15 @@ main {
   flex: 1;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
-  grid-template-rows: auto auto minmax(0, 1fr) auto auto;
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
   grid-template-areas:
     'toolbar toolbar'
     'offline offline'
     'content previews'
-    'dock dock'
     'terminal terminal';
 }
 main > .topbar {
   grid-area: toolbar;
-}
-main:has(.session-dock) {
-  --dock-space: 52px;
-}
-main:has(.session-dock) ~ .toast {
-  inset-block: 68px auto;
-  pointer-events: none;
 }
 main > .offline {
   grid-area: offline;
