@@ -6,6 +6,7 @@ import (
 	"encoding/xml"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -62,7 +63,15 @@ func historyRoot(ctx context.Context, root, provider string) (bool, error) {
 		if err != nil {
 			return false, err
 		}
-		if filepath.Clean(strings.TrimRight(top, "\r\n")) == filepath.Clean(root) {
+		top = filepath.Clean(strings.TrimRight(top, "\r\n"))
+		if top == filepath.Clean(root) {
+			return false, nil
+		}
+		// Git for Windows can expand an 8.3 path. Accept aliases only when
+		// both names still identify the same directory.
+		requested, rootErr := os.Stat(root)
+		actual, topErr := os.Stat(top)
+		if rootErr == nil && topErr == nil && requested.IsDir() && os.SameFile(requested, actual) {
 			return false, nil
 		}
 	}
