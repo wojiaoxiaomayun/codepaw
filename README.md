@@ -8,7 +8,7 @@
 
 **CodePaw brings Codex sessions, project queues, and scheduled tasks into one Windows desktop app.** Run tests in one session, approve a command in another, and review a Git or SVN diff without switching windows. Save the instructions you reuse and schedule work like a weekly project report.
 
-[Download for Windows x64](https://github.com/wojiaoxiaomayun/codepaw/releases/latest) · [What’s new in v0.4.3 (中文)](docs/releases/v0.4.3.md) · [▶ Watch the 22-second demo (MP4)](docs/media/codepaw-demo.mp4)
+[Download for Windows x64](https://github.com/wojiaoxiaomayun/codepaw/releases/latest) · [What’s new in v0.4.4 (中文)](docs/releases/v0.4.4.md) · [▶ Watch the 22-second demo (MP4)](docs/media/codepaw-demo.mp4)
 
 ![CodePaw’s new session screen with the cat at its laptop above the project picker and prompt box](docs/media/new-session.png)
 
