@@ -648,7 +648,7 @@ main > .topbar {
   grid-area: toolbar;
 }
 main:has(.session-dock) {
-  --dock-space: 82px;
+  --dock-space: 52px;
 }
 main:has(.session-dock) ~ .toast {
   inset-block: 68px auto;

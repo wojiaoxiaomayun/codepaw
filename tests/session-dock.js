@@ -84,7 +84,6 @@ async (page) => {
   const button = (name) => page.getByRole('button', { name, exact: true })
   const ticks = page.locator('.dock-tick')
   const projects = page.locator('.dock-project')
-  const labels = page.locator('.dock-project-name')
   const peek = page.locator('.dock-preview')
   const panel = page.locator('.dock-overview:popover-open')
   const dock = page.locator('.session-dock')
@@ -93,50 +92,32 @@ async (page) => {
   await button('切换到底部 Dock').click()
   await ticks.nth(8).waitFor()
   assert((await projects.count()) === 3, 'expected three project groups')
-  assert(
-    await projects.evaluateAll((blocks) =>
-      blocks.every((el, i) => {
-        const rect = el.getBoundingClientRect()
-        const label = el.querySelector('.dock-project-name').getBoundingClientRect()
-        const tick = el.querySelector('.dock-tick').getBoundingClientRect()
-        return (
-          tick.top - label.bottom >= 4 &&
-          label.width <= rect.width &&
-          (!i || rect.left - blocks[i - 1].getBoundingClientRect().right >= 8)
-        )
-      }),
-    ),
-    'project label, ticks or adjacent blocks touch',
-  )
-  for (const [i, suffix] of [
-    [1, 'admin'],
-    [2, 'store'],
-  ]) {
+  const checkTrack = async () => {
     assert(
-      await labels.nth(i).evaluate((el, suffix) => {
-        const start = el.firstElementChild
-        const end = el.lastElementChild
-        return (
-          start.scrollWidth > start.clientWidth &&
-          getComputedStyle(start).textOverflow === 'ellipsis' &&
-          end.textContent === suffix &&
-          end.getBoundingClientRect().right <= el.getBoundingClientRect().right
-        )
-      }, suffix),
-      'long project names lost their distinguishing suffixes',
+      await projects.evaluateAll((groups) =>
+        groups.every((group, i) => {
+          const rect = group.getBoundingClientRect()
+          const marks = [...group.querySelectorAll('.dock-tick')]
+          if (group.textContent.trim() || group.querySelector('svg') || !group.getAttribute('aria-label'))
+            return false
+          if (marks.length !== 3 || !marks.every((m) => m.getBoundingClientRect().top === rect.top))
+            return false
+          if (!i) return true
+          const gap = rect.left - groups[i - 1].getBoundingClientRect().right
+          const divider = getComputedStyle(group, '::before')
+          return (
+            rect.top === groups[0].getBoundingClientRect().top &&
+            gap >= 12 &&
+            divider.content !== 'none' &&
+            parseFloat(divider.width) > 0
+          )
+        }),
+      ),
+      'expected one row of ticks with space and a divider between projects',
     )
+    assert((await page.locator('.dock-bar').boundingBox()).height <= 44, 'dock is taller than one row')
   }
-  await labels.nth(1).hover()
-  await page.locator('.stream').first().dispatchEvent('scroll')
-  await page
-    .locator('.app-tooltip')
-    .getByText(/CodePaw-workspace-management-console-admin/)
-    .waitFor()
-  await labels.nth(1).press('Tab')
-  await page
-    .locator('.app-tooltip')
-    .getByText(/CodePaw-workspace-management-console-store/)
-    .waitFor()
+  await checkTrack()
   assert((await ticks.nth(1).getAttribute('aria-label')).includes('调整侧栏间距'), 'project order')
   await page.evaluate(() => {
     for (const id of ['0', '1', '2', '6', '7']) window.fire('turn/started', id)
@@ -171,6 +152,10 @@ async (page) => {
   const x = (await peek.boundingBox()).x
   await ticks.nth(3).hover()
   await peek.getByText(/重复事件/).waitFor()
+  await peek
+    .locator('.dock-path')
+    .getByText(/console-admin/)
+    .waitFor()
   await page.waitForTimeout(200)
   assert((await peek.boundingBox()).x > x && (await bounds(peek)), 'preview follows pointer')
   assert(
@@ -192,16 +177,12 @@ async (page) => {
   await page.setViewportSize({ width: 820, height: 590 })
   await page.getByTitle('浅色主题').click()
   await page.locator('.panel-toggle').click()
-  await labels.nth(2).hover()
-  await page
-    .locator('.app-tooltip')
-    .getByText(/CodePaw-workspace-management-console-store/)
-    .waitFor()
-  await page.locator('.stream').first().dispatchEvent('scroll')
-  assert(await bounds(page.locator('.app-tooltip')), 'project name outside narrow window')
-  await page.screenshot({ path: 'build/dock-project-name.png' })
+  await checkTrack()
   await ticks.last().hover()
-  await peek.waitFor()
+  await peek
+    .locator('.dock-path')
+    .getByText(/console-store/)
+    .waitFor()
   await page.waitForTimeout(200)
   assert((await bounds(peek)) && (await bounds(dock)), 'narrow layout')
   assert(
@@ -224,14 +205,8 @@ async (page) => {
   await active.getByText('添加动效示例').waitFor()
   await panel.waitFor({ state: 'hidden' })
   await page.locator('.panel-toggle').click()
-  await labels.nth(1).click()
-  assert(
-    (await active.count()) === 3 && (await labels.nth(1).getAttribute('aria-pressed')) === 'true',
-    'project tiles',
-  )
-  assert((await ticks.count()) === 9, 'project filter removed other dock projects')
-  await labels.nth(1).click()
-  assert((await active.count()) === 9, 'project filter not cleared')
+  await page.locator('.project-label').filter({ hasText: 'Atlas' }).first().click()
+  assert((await active.count()) === 3 && (await ticks.count()) === 9, 'project filter changed the dock')
   await page.locator('nav button').last().click()
   assert(await dock.isHidden(), 'dock visible outside session board')
   await page.reload()
@@ -287,8 +262,8 @@ async (page) => {
     await page.waitForTimeout(150)
     assert((await bounds(peek)) && (await bounds(ticks.nth(i))), 'overflowing keyboard preview')
     const frame = await page.locator('.dock-track').boundingBox()
-    const title = await labels.first().boundingBox()
-    assert(title.x >= frame.x && title.x + title.width <= frame.x + frame.width, 'project name scrolled away')
+    const mark = await ticks.nth(i).boundingBox()
+    assert(mark.x >= frame.x && mark.x + mark.width <= frame.x + frame.width, 'focused tick scrolled away')
   }
   assert(!errors.length, errors.join('\n'))
 }
