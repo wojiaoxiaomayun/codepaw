@@ -38,7 +38,7 @@ async (page) => {
   await fields.last().fill('保留草稿')
   await panes.last().getByTitle('最大化此会话').click()
   await check('zoom', [2])
-  await page.getByText('返回平铺', { exact: true }).click()
+  await page.getByRole('button', { name: '返回平铺' }).click()
   await check('restore', [2, 1, 1])
   if ((await fields.last().inputValue()) !== '保留草稿') throw Error('draft lost')
   await page.getByTitle('三列等宽').click()
@@ -72,7 +72,7 @@ async (page) => {
     rich.evaluate((el) => Math.round(el.clientHeight / parseFloat(getComputedStyle(el).lineHeight)))
   if ((await richRows()) !== 1) throw Error('stacked paste editor')
   await grouped.getByTitle('最大化此会话').click()
-  await page.getByText('返回平铺', { exact: true }).waitFor()
+  await page.getByRole('button', { name: '返回分组视图' }).waitFor()
   if ((await richRows()) !== 2) throw Error('expanded paste editor')
   return 'Session composer heights passed'
 }

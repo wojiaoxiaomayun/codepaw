@@ -174,7 +174,9 @@ async (page) => {
   check((await page.locator('.answer').filter({hasText:'进度说明'}).count()) === 4, 'intermediate messages visible')
   check(!(await page.locator('.answer').filter({hasText:'进度说明'}).locator('button').count()), 'no commentary, partial, plan or legacy progress actions')
   check(!(await page.locator('.trace, .execution-list').locator('button').count()), 'no reasoning or execution actions')
-  check((await page.getByTitle(fork).count()) === 2 && (await page.getByTitle('复制回复').count()) === 2, 'final and legacy answers only')
+  // The first turn may still be mounted when the wider stream wraps fewer lines.
+  const replies = 2 + (await page.locator('.answer').getByText('回复1', { exact: true }).count())
+  check((await page.getByTitle(fork).count()) === replies && (await page.getByTitle('复制回复').count()) === replies, 'final and legacy answers only')
   check((await page.getByTitle('复制代码').count()) === 2, 'copy code only on final replies')
   await page.locator('.trace summary').click()
   await page.locator('.execution-summary').click()
@@ -230,7 +232,7 @@ async (page) => {
   )
   await open()
   await replyActions.getByTitle(fork).click()
-  await page.getByText('返回平铺').waitFor()
+  await page.getByRole('button', { name: '返回平铺' }).waitFor()
   await reply.waitFor()
   check(
     (await calls('thread/fork'))[0].lastTurnId === 't2' &&

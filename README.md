@@ -16,7 +16,9 @@
 
 Tile conversations or group them by project. Double-click a session title to focus on it, then press `Esc` to return to the grid. Each tick in the Dock on the right represents a session. Colors indicate status, and thin lines separate projects. Hover or use the up and down arrow keys to preview the project and latest exchange. Click or press Enter to open the session.
 
-Click the grid button at the bottom of the Dock to see all sessions in board order or grouped by project. The overview remembers your choice independently of the board layout.
+Click the Dock’s grid button to see all sessions in board order or grouped by project. The overview remembers your choice independently of the board layout.
+
+Below the grid button, click the layout icon to switch between tiles and project groups. When a session is maximized, the same button restores the previous layout. With three sessions, you can also switch to three equal columns. The bottom button hides or restores execution details and reasoning summaries.
 
 While Codex is working, press `Ctrl+Enter` to steer the current task or `Enter` to queue a follow-up.
 

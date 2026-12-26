@@ -108,7 +108,7 @@ async page => {
   await rows.filter({hasText:'重构菜单'}).locator('.history-item').click()
   await page.getByTitle('按项目分组').click()
   await page.evaluate(()=>window.fire('codepaw/notification',{key:window.notices[0][0]}))
-  await page.getByText('返回平铺').click()
+  await page.getByRole('button', {name:'返回分组视图'}).click()
   await field.fill('测试草稿恢复')
   await field.press('Enter')
   await pane.locator('.stop').waitFor()

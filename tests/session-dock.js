@@ -91,7 +91,15 @@ async (page) => {
   await ticks.nth(8).waitFor()
   await page.waitForFunction(() => window.reads === 9)
   assert(!(await page.locator('.task-cards,.task-link').count()), 'preview rail still mounted')
-  assert((await dock.locator('.dock-bar > button').count()) === 3, 'extra Dock controls')
+  assert(
+    !(await page.locator('.topbar .segments, .topbar [title="精简执行细节"]').count()),
+    'layout controls still in header',
+  )
+  const compact = dock.getByRole('button', { name: '精简执行细节' })
+  const layout = dock.getByRole('button', { name: '面板按项目分组' })
+  const columns = dock.getByRole('button', { name: '三列等宽' })
+  assert((await dock.locator('.dock-bar > button').count()) === 5, 'missing Dock actions')
+  assert((await button('返回平铺').isVisible()) && (await compact.isVisible()), 'missing actions in zoom')
   assert((await projects.count()) === 3, 'expected three project groups')
   const checkTrack = async () => {
     assert(
@@ -121,6 +129,21 @@ async (page) => {
     const bar = await dock.boundingBox()
     assert(bar.x >= workspace.x + workspace.width && terminal.x + terminal.width - bar.x <= 48, 'right edge')
     assert(Math.abs(workspace.y + workspace.height - terminal.y) < 1, 'space reserved below workspace')
+    assert(
+      await dock.locator('.dock-bar').evaluate((el) => {
+        const box = el.getBoundingClientRect()
+        const children = [...el.children].map((node) => node.getBoundingClientRect())
+        return children.every(
+          (rect, i) =>
+            rect.top >= box.top &&
+            rect.bottom <= box.bottom &&
+            rect.left >= box.left &&
+            rect.right <= box.right &&
+            (!i || rect.top - children[i - 1].bottom >= 4),
+        )
+      }),
+      'Dock controls overlap or spill outside the bar',
+    )
   }
   const beside = async (loc) => {
     const rect = await loc.boundingBox()
@@ -130,6 +153,18 @@ async (page) => {
     )
   }
   await checkTrack()
+  await compact.hover()
+  await page.locator('.app-tooltip').getByText('精简执行细节').waitFor()
+  const inactiveColor = await compact.evaluate((el) => getComputedStyle(el).color)
+  await compact.click()
+  await page.waitForTimeout(220)
+  assert(
+    (await compact.getAttribute('aria-pressed')) === 'true' &&
+      (await compact.evaluate((el) => getComputedStyle(el).color)) !== inactiveColor,
+    'compact toggle in zoom',
+  )
+  await compact.press('Space')
+  assert((await compact.getAttribute('aria-pressed')) === 'false', 'keyboard compact toggle')
   assert((await ticks.nth(1).getAttribute('aria-label')).includes('调整侧栏间距'), 'project order')
   await page.evaluate(() => {
     for (const id of ['0', '1', '2', '6', '7']) window.fire('turn/started', id)
@@ -271,6 +306,23 @@ async (page) => {
   await page.locator('.panel-toggle').click()
   await page.locator('.project-label').filter({ hasText: 'Atlas' }).first().click()
   assert((await active.count()) === 3 && (await ticks.count()) === 9, 'project filter changed the dock')
+  await page.locator('.panel-toggle').click()
+  await checkTrack()
+  await layout.hover()
+  await page.locator('.app-tooltip').getByText('按项目分组').waitFor()
+  await layout.click()
+  await page.locator('.workspace.grouped').waitFor()
+  assert((await layout.getAttribute('aria-pressed')) === 'true', 'missing grouping indicator')
+  await columns.click()
+  assert(
+    (await columns.getAttribute('aria-pressed')) === 'true' &&
+      !(await page.locator('.workspace.grouped').count()),
+    'three equal columns from grouping',
+  )
+  await checkTrack()
+  await columns.click()
+  await page.locator('.grid.trio').waitFor()
+  await page.locator('.panel-toggle').click()
   await page.locator('nav button').last().click()
   assert(await dock.isHidden(), 'dock visible outside session board')
   await page.reload()
@@ -282,6 +334,13 @@ async (page) => {
   await active.getByText('更新组件文档').waitFor()
   await page.setViewportSize({ width: 1920, height: 1000 })
   await button('返回平铺').click()
+  await layout.click()
+  assert((await page.locator('.workspace .group-title').count()) === 3, 'direct grouping')
+  await ticks.first().click()
+  await button('返回分组视图').click()
+  await page.locator('.workspace.grouped').waitFor()
+  await layout.press('Enter')
+  await page.locator('.workspace:not(.grouped)').waitFor()
   await page.getByTitle('拖动交换位置').first().dragTo(active.nth(1))
   await active.first().getByText('同步订单状态').waitFor()
   await button('会话总览').click()

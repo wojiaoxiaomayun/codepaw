@@ -891,9 +891,6 @@ main:has(.terminal-panel.expanded) .workspace {
   }
 }
 @container toolbar (max-width: 600px) {
-  .topbar .segments span {
-    display: none;
-  }
   .topbar .group-chip {
     max-width: 120px;
   }
@@ -904,20 +901,6 @@ main:has(.terminal-panel.expanded) .workspace {
 @container toolbar (max-width: 920px) {
   .topbar .actions:has(.ports-trigger) {
     gap: 8px;
-  }
-}
-@container toolbar (max-width: 800px) {
-  .topbar .actions:has(.ports-trigger) .segments span {
-    display: none;
-  }
-}
-@container toolbar (max-width: 700px) {
-  .topbar:has(.ports-trigger) > .count,
-  .topbar:has(.ports-trigger) > h2:has(+ .group-chip) {
-    display: none;
-  }
-  .topbar .actions:has(.ports-trigger) {
-    gap: 6px;
   }
 }
 @media (max-height: 730px) {

@@ -3,25 +3,20 @@ import { computed, nextTick, onMounted, onUnmounted, provide, ref, watch } from 
 import { call } from 'mygo-runtime'
 import {
   ArrowUp,
-  Columns3,
   Folder,
-  Folders,
   GitBranch,
   History,
   LayoutDashboard,
-  LayoutGrid,
   Layers3,
   Library,
   CalendarClock,
   ListTodo,
   MessageCircleDashed,
-  Minimize,
   Moon,
   PanelLeft,
   Plus,
   RotateCw,
   Settings as SettingsIcon,
-  SquareTerminal,
   Sun,
   X,
 } from 'lucide-vue-next'
@@ -408,41 +403,6 @@ onUnmounted(() => window.removeEventListener('keydown', key))
         </button>
         <span v-if="view === 'all' && current.length" class="count">{{ current.length }}</span>
         <div class="ml row actions">
-          <button class="plain" v-if="focus" @click="focus = ''"><Minimize :size="15" />返回平铺</button>
-          <template v-else-if="view === 'all'">
-            <button
-              v-if="current.length === 3 && !grouped"
-              class="icon"
-              :class="{ lit: columns }"
-              title="三列等宽"
-              @click="columns = !columns"
-            >
-              <Columns3 />
-            </button>
-            <button
-              class="icon"
-              v-if="current.length"
-              :class="{ lit: compact }"
-              :aria-pressed="compact"
-              title="精简执行细节"
-              @click="compact = !compact"
-            >
-              <SquareTerminal />
-            </button>
-            <div class="segments row">
-              <button :class="{ chosen: !grouped }" title="平铺" aria-label="平铺" @click="grouped = false">
-                <LayoutGrid /><span>平铺</span>
-              </button>
-              <button
-                :class="{ chosen: grouped }"
-                title="按项目分组"
-                aria-label="按项目分组"
-                @click="grouped = true"
-              >
-                <Folders /><span>按项目分组</span>
-              </button>
-            </div>
-          </template>
           <PortServices v-if="windows" />
           <button class="icon" :title="light ? '深色主题' : '浅色主题'" @click="light = !light">
             <Moon v-if="light" /><Sun v-else />
@@ -591,7 +551,12 @@ onUnmounted(() => window.removeEventListener('keydown', key))
           <HistoryList v-if="connected && (history.length || !projectFilter)" compact />
         </div>
       </div>
-      <SessionDock v-if="view === 'all' && previewSessions.length" />
+      <SessionDock
+        v-if="view === 'all' && previewSessions.length"
+        v-model:grouped="grouped"
+        v-model:columns="columns"
+        v-model:compact="compact"
+      />
       <TerminalPanel ref="terminalPanel" :light="light" />
     </main>
 

@@ -1,7 +1,17 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
-import { ChevronDown, ChevronUp, LayoutGrid } from 'lucide-vue-next'
 import {
+  ChevronDown,
+  ChevronUp,
+  Columns3,
+  Folders,
+  LayoutGrid,
+  Minimize,
+  PanelsRightBottom,
+  SquareTerminal,
+} from 'lucide-vue-next'
+import {
+  focus,
   groupSessions,
   nameOf,
   openTask,
@@ -13,6 +23,15 @@ import {
 } from './board'
 import SessionOverview from './SessionOverview.vue'
 import TaskPreview from './TaskPreview.vue'
+
+const grouped = defineModel<boolean>('grouped', { required: true })
+const columns = defineModel<boolean>('columns', { required: true })
+const compact = defineModel<boolean>('compact', { required: true })
+const restoreLabel = computed(() => (grouped.value ? '返回分组视图' : '返回平铺'))
+function toggleColumns() {
+  columns.value = grouped.value || !columns.value
+  grouped.value = false
+}
 
 const dock = ref<HTMLElement>()
 const track = ref<HTMLElement>()
@@ -200,6 +219,48 @@ onBeforeUnmount(() => resize.disconnect())
       >
         <LayoutGrid />
       </button>
+      <template v-if="visible.length">
+        <span class="dock-divider" />
+        <button
+          v-if="focus"
+          class="icon"
+          :title="restoreLabel"
+          :aria-label="restoreLabel"
+          @click="focus = ''"
+        >
+          <Minimize />
+        </button>
+        <button
+          v-else-if="visible.length > 1"
+          class="icon"
+          :title="grouped ? '切换到平铺' : '按项目分组'"
+          aria-label="面板按项目分组"
+          :aria-pressed="grouped"
+          @click="grouped = !grouped"
+        >
+          <Folders v-if="grouped" />
+          <PanelsRightBottom v-else />
+        </button>
+        <button
+          v-if="visible.length === 3"
+          class="icon"
+          title="三列等宽"
+          aria-label="三列等宽"
+          :aria-pressed="columns && !grouped"
+          @click="toggleColumns"
+        >
+          <Columns3 />
+        </button>
+        <button
+          class="icon"
+          title="精简执行细节"
+          aria-label="精简执行细节"
+          :aria-pressed="compact"
+          @click="compact = !compact"
+        >
+          <SquareTerminal />
+        </button>
+      </template>
     </div>
     <div v-if="peek" class="dock-preview" role="tooltip" :style="{ '--y': peek.y + 'px' }">
       <TaskPreview :s="peek.s" />
@@ -269,6 +330,13 @@ onBeforeUnmount(() => resize.disconnect())
 .dock-bar [aria-expanded='true'] {
   background: var(--hover);
   color: var(--text);
+}
+.dock-bar [aria-pressed='true'] {
+  background: var(--highlight);
+  color: var(--accent);
+}
+.dock-bar [aria-pressed='true']:hover {
+  background: var(--selected);
 }
 .dock-divider {
   flex: none;
