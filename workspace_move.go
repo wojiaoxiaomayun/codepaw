@@ -57,25 +57,36 @@ func checkWorkspaceTarget(current, dest string) error {
 	if err != nil {
 		return err
 	}
-	if !strings.EqualFold(parent, filepath.Dir(dest)) {
+	if !workspacePathUnchanged(filepath.Dir(dest), parent) {
 		return errors.New("目标目录位置已改变，请重新选择")
 	}
 	src, err := filepath.EvalSymlinks(current)
 	if err != nil {
 		return err
 	}
-	if overlappingWorkspaces(src, dest) {
-		return errors.New("新旧工作目录不能相同或互相包含")
-	}
+	// A new child has no short name yet. For an existing directory, expand
+	// the final component as well before checking it against the source.
+	target := filepath.Join(parent, filepath.Base(dest))
 	st, err := os.Lstat(dest)
-	if os.IsNotExist(err) {
-		return nil
-	}
-	if err != nil {
+	if err == nil {
+		if !st.IsDir() {
+			return errors.New("目标位置必须是普通文件夹")
+		}
+		target, err = filepath.EvalSymlinks(dest)
+		if err != nil {
+			return err
+		}
+		if !workspacePathUnchanged(dest, target) {
+			return errors.New("目标目录位置已改变，请重新选择")
+		}
+	} else if !os.IsNotExist(err) {
 		return err
 	}
-	if !st.IsDir() {
-		return errors.New("目标位置必须是普通文件夹")
+	if overlappingWorkspaces(src, target) {
+		return errors.New("新旧工作目录不能相同或互相包含")
+	}
+	if st == nil {
+		return nil
 	}
 	entries, err := os.ReadDir(dest)
 	if err != nil {
@@ -197,14 +208,26 @@ func prepareWorkspaceCopy(stage, current, dest string) error {
 // Prompts, task instructions, arbitrary custom fields and external projects
 // may contain the very same text and must remain untouched.
 func rebaseWorkspace(tx *sql.Tx, current, dest string) error {
+	// Task workspaces are resolved on save, while other managed paths may
+	// still start with the configured directory's Windows 8.3 name.
+	resolved, err := filepath.EvalSymlinks(current)
+	if err != nil {
+		return err
+	}
+	roots := []string{current}
+	if resolved != current {
+		roots = append(roots, resolved)
+	}
 	mapped := func(path string) string {
 		if !filepath.IsAbs(path) {
 			return path
 		}
-		for _, name := range workspaceFolders {
-			rel, err := filepath.Rel(filepath.Join(current, name), path)
-			if err == nil && filepath.IsLocal(rel) {
-				return filepath.Join(dest, name, rel)
+		for _, root := range roots {
+			for _, name := range workspaceFolders {
+				rel, err := filepath.Rel(filepath.Join(root, name), path)
+				if err == nil && filepath.IsLocal(rel) {
+					return filepath.Join(dest, name, rel)
+				}
 			}
 		}
 		return path

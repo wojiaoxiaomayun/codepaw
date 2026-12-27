@@ -3,11 +3,40 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	"golang.org/x/sys/windows"
 )
+
+func TestWorkspaceShortPaths(t *testing.T) {
+	parent := t.TempDir()
+	dir := filepath.Join(parent, "CodePaw workspace long name")
+	mustOK(t, os.Mkdir(dir, 0700))
+	full, err := filepath.EvalSymlinks(dir)
+	mustOK(t, err)
+	path, err := windows.UTF16PtrFromString(full)
+	mustOK(t, err)
+	buf := make([]uint16, 32768)
+	n, err := windows.GetShortPathName(path, &buf[0], uint32(len(buf)))
+	mustOK(t, err)
+	short := windows.UTF16ToString(buf[:n])
+	if strings.EqualFold(short, full) {
+		t.Skip("no distinct 8.3 path on this volume")
+	}
+	other := t.TempDir()
+	mustOK(t, checkWorkspaceTarget(other, short))
+	mustOK(t, checkWorkspaceTarget(other, filepath.Join(short, "new")))
+	if !workspacePathUnchanged(short, full) || workspacePathUnchanged(short, other) {
+		t.Fatal("short name did not match the original path")
+	}
+	for _, target := range []string{short, filepath.Join(short, "nested")} {
+		if checkWorkspaceTarget(full, target) == nil {
+			t.Fatal("accepted an alias inside the active workspace", target)
+		}
+	}
+}
 
 func TestWorkspaceWaitsForBrowser(t *testing.T) {
 	old, dest := t.TempDir(), t.TempDir()

@@ -73,7 +73,7 @@ func (b *Board) PreviousCache(clear bool) (cacheReport, error) {
 	if err != nil {
 		return result, err
 	}
-	if !strings.EqualFold(old, p.Previous) || overlappingWorkspaces(old, current) {
+	if !workspacePathUnchanged(p.Previous, old) || overlappingWorkspaces(old, current) {
 		return result, errors.New("原工作目录已改变，无法安全清理")
 	}
 	root, err := os.OpenRoot(old)

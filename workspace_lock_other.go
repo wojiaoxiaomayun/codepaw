@@ -10,6 +10,8 @@ import (
 
 func workspaceFileBusy(error) bool { return false }
 
+func workspacePathUnchanged(original, resolved string) bool { return original == resolved }
+
 func lockWorkspaceFile(f *os.File, exclusive bool) error {
 	mode := unix.LOCK_SH
 	if exclusive {

@@ -66,6 +66,8 @@ func TestWorkspaceMove(t *testing.T) {
 	src := t.TempDir()
 	dst := filepath.Join(t.TempDir(), "工作资料 #1")
 	mustOK(t, os.Mkdir(dst, 0700))
+	dst, err := filepath.EvalSymlinks(dst)
+	mustOK(t, err)
 	proposed, err := workspaceDestination(src, dst)
 	mustOK(t, err)
 	if proposed != dst {
@@ -207,7 +209,9 @@ func TestWorkspaceMoveConditions(t *testing.T) {
 	mustOK(t, os.WriteFile(filepath.Join(dst, "keep.txt"), []byte("keep"), 0600))
 	next, err := workspaceDestination(src, dst)
 	mustOK(t, err)
-	if next != filepath.Join(dst, displayName) {
+	resolved, err := filepath.EvalSymlinks(dst)
+	mustOK(t, err)
+	if next != filepath.Join(resolved, displayName) {
 		t.Fatal(next)
 	}
 	fallback := configuredBoard(t, file)
