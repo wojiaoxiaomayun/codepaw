@@ -18,6 +18,11 @@ import (
 )
 
 type workspaceStore struct {
+	locationFile   string
+	moveNotice     string
+	lease          *os.File
+	moveMu         sync.Mutex
+	picked         string
 	scheduler      sync.Once
 	schedulerError atomic.Value
 	db             *sql.DB
@@ -145,11 +150,11 @@ func (b *Board) library() (*workspaceStore, error) {
 	b.storeMu.Lock()
 	defer b.storeMu.Unlock()
 	if b.store == nil {
-		dir, err := dataFolder("workspace")
+		file, err := workspaceConfigFile()
 		if err != nil {
 			return nil, err
 		}
-		s, err := openStore(dir)
+		s, err := openConfiguredStore(file)
 		if err != nil {
 			return nil, fmt.Errorf("无法打开工作区数据库: %w", err)
 		}
@@ -159,6 +164,10 @@ func (b *Board) library() (*workspaceStore, error) {
 }
 
 func (b *Board) closeStore() {
+	b.libraryJobs.Range(func(key, _ any) bool {
+		b.ReleaseLibraryImport(key.(string))
+		return true
+	})
 	b.rolePreviews.Range(func(key, _ any) bool {
 		b.ReleaseRoleSkill(key.(string))
 		return true
@@ -168,6 +177,9 @@ func (b *Board) closeStore() {
 	if b.store != nil {
 		close(b.store.done)
 		b.store.db.Close()
+		if b.store.lease != nil {
+			b.store.lease.Close()
+		}
 		b.store = nil
 	}
 }
@@ -208,6 +220,7 @@ func (s *workspaceStore) write(fn func(*sql.Tx) error) error {
 }
 
 type workspaceSnapshot struct {
+	MoveNotice     string                       `json:"moveNotice,omitempty"`
 	TemporaryRoot  string                       `json:"temporaryRoot,omitempty"`
 	SchedulerError string                       `json:"schedulerError,omitempty"`
 	Version        int64                        `json:"version"`
@@ -243,6 +256,9 @@ func (b *Board) WorkspaceChanges(after int64) (out workspaceSnapshot, err error)
 		return
 	}
 	out.SchedulerError, _ = s.schedulerError.Load().(string)
+	if after == 0 {
+		out.MoveNotice = s.moveNotice
+	}
 	if err = s.db.QueryRow("SELECT value FROM state WHERE key='version'").Scan(&out.Version); err != nil || after == out.Version {
 		return
 	}

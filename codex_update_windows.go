@@ -167,7 +167,7 @@ func (b *Board) InstallCodexUpdate(ctx context.Context, expected, mode, address 
 	defer cancel()
 	transport := proxy.transport()
 	defer transport.CloseIdleConnections()
-	f, err := os.CreateTemp("", "codepaw-codex-*.msix")
+	f, err := workspaceTempFile("codepaw-codex-*.msix")
 	if err != nil {
 		return "", errors.New("无法创建 Codex 临时安装包")
 	}

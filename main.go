@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -23,12 +24,22 @@ import (
 
 const displayName = "CodePaw"
 
-// Keep the WebView2 profile and application preferences independent of the
-// installation directory. Only these two locations may be opened from Settings.
+// Folder shortcuts resolve stored locations, never caller-supplied paths.
 func dataFolder(kind string) (string, error) {
 	switch kind {
-	case "workspace":
-		return mygo.App.Path(mygo.PathCache)
+	case "workspace", "previous":
+		file, err := workspaceConfigFile()
+		if err != nil {
+			return "", err
+		}
+		paths, err := readWorkspacePaths(file)
+		if kind == "previous" {
+			if err != nil || !filepath.IsAbs(paths.Previous) {
+				return "", errors.New("没有可打开的原工作目录")
+			}
+			return paths.Previous, nil
+		}
+		return paths.Current, err
 	case "config":
 		return mygo.App.Path(mygo.PathUserData)
 	default:
@@ -51,6 +62,8 @@ var updates = mygo.NewEvent[string]("codex")
 type Board struct {
 	skillPicks    sync.Map
 	skillImports  sync.Map
+	libraryJobs   sync.Map
+	moving        atomic.Bool
 	rolePreviews  sync.Map
 	storeMu       sync.Mutex
 	store         *workspaceStore
@@ -480,7 +493,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	// MyGo uses this stable name for the WebView2 profile and single-instance lock.
+	// MyGo uses this stable name for the default paths and single-instance lock.
 	mygo.App.SetName(displayName)
 	mygo.App.SetVersion(appVersion.String())
 	// Opening the shortcut while the board is in the tray should bring back
@@ -494,13 +507,29 @@ func main() {
 	mygo.SetFrontend(&board.images)
 	mygo.Bind(board)
 	mygo.App.WhenReady(func() {
-		w := mygo.NewWindow(mygo.WindowOptions{
+		opts := mygo.WindowOptions{
 			Title: displayName, URL: "/", StateKey: "codepaw",
 			Width: 1390, Height: 905, MinWidth: 820, MinHeight: 590,
 			TitleBarStyle: mygo.TitleBarHidden, TitleBarHeight: 56,
 			HideWindowButtons: runtime.GOOS == "windows",
 			Page:              mygo.PageOptions{BackgroundThrottling: mygo.ThrottlingOff},
-		})
+		}
+		var w *mygo.Window
+		for {
+			window, err := board.openMainWindow(opts)
+			if err == nil {
+				w = window
+				break
+			}
+			resp, e := mygo.Dialog.Message(mygo.MessageOptions{
+				Title: displayName, Type: mygo.MessageWarning, Message: "无法打开工作目录",
+				Detail: err.Error(), Buttons: []string{"退出", "重试"}, CancelButton: 0,
+			})
+			if e != nil || resp.Button != 1 {
+				mygo.App.Quit()
+				return
+			}
+		}
 		if icon, err := fs.ReadFile(assets, "codepaw.png"); err == nil {
 			_ = w.SetIcon(icon)
 			if runtime.GOOS == "windows" {
@@ -510,7 +539,10 @@ func main() {
 		w.Page().OnWillNavigate(func(e *mygo.NavigateEvent) { e.PreventDefault() })
 		w.Page().OnContextMenu(func(e *mygo.ContextMenuEvent) { e.PreventDefault() })
 		mygo.App.OnSecondInstance(func([]string, string) { showBoard(w) })
-		mygo.App.OnQuitCanceled(func() { board.updater.restarting.Store(false) })
+		mygo.App.OnQuitCanceled(func() {
+			board.updater.restarting.Store(false)
+			board.moving.Store(false)
+		})
 		mygo.App.OnNotificationClick(func(id string) {
 			showBoard(w)
 			line, _ := json.Marshal(object{"method": "codepaw/notification", "params": object{"key": id}})
@@ -555,7 +587,10 @@ func (b *Board) confirmClose(ask func(mygo.MessageOptions) bool) bool {
 	}
 	message := "确认退出 " + displayName + "？"
 	buttons := []string{"留在面板", "退出应用"}
-	if b.updater.restarting.Load() {
+	if b.moving.Load() {
+		message = "立即重启 " + displayName + " 并迁移工作目录？"
+		buttons = []string{"稍后重启", "立即重启"}
+	} else if b.updater.restarting.Load() {
 		message = "立即重启 " + displayName + " 以应用更新？"
 		buttons = []string{"稍后重启", "立即重启"}
 	}

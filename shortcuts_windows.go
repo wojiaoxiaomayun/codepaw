@@ -21,7 +21,7 @@ func cacheIcon(root, key string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	dir := filepath.Join(root, displayName, "Icons")
+	dir := filepath.Join(root, "Icons")
 	if err := os.MkdirAll(dir, 0755); err != nil {
 		return "", err
 	}
@@ -49,11 +49,11 @@ func (b *Board) SyncShortcuts(key string, create bool) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	root, err := os.UserCacheDir()
+	s, err := b.library()
 	if err != nil {
 		return false, err
 	}
-	icon, err := cacheIcon(root, key)
+	icon, err := cacheIcon(s.dir, key)
 	if err != nil {
 		return false, err
 	}

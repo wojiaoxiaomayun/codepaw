@@ -2,6 +2,7 @@ import { call } from 'mygo-runtime'
 import { shallowRef, ref } from 'vue'
 
 export type Snapshot = {
+  moveNotice?: string
   temporaryRoot?: string
   version: number
   schedulerError?: string
@@ -9,6 +10,7 @@ export type Snapshot = {
   records: Record<string, unknown[]>
 }
 export const schedulerError = ref('')
+export let workspaceNotice = ''
 export const library = shallowRef<Snapshot>({ version: 0, state: {}, records: {} })
 export const storeError = ref('')
 export const nativeStore = () => library.value.version > 0
@@ -37,6 +39,7 @@ export async function startStore() {
   // The Vite playground has no desktop database. Opt in when testing the IPC adapter.
   if (browserPreview) return
   await refreshStore()
+  workspaceNotice = library.value.moveNotice ?? ''
   if (!nativeStore()) {
     throw new Error('未能加载工作区数据库')
   }

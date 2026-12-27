@@ -17,6 +17,13 @@ import './motion.css'
 window.addEventListener('contextmenu', (event) => event.preventDefault(), { capture: true })
 
 async function boot() {
+  const loading = window.setTimeout(() => {
+    const status = document.createElement('p')
+    status.setAttribute('role', 'status')
+    status.style.cssText = 'padding:48px;color-scheme:dark;color:CanvasText'
+    status.textContent = '正在打开工作区…'
+    document.querySelector('#app')?.replaceChildren(status)
+  }, 1200)
   try {
     await startStore()
     await importProfile()
@@ -28,7 +35,7 @@ async function boot() {
     createApp(App).mount('#app')
   } catch (err) {
     const panel = document.createElement('section')
-    panel.style.cssText = 'padding:48px;max-width:720px;overflow-wrap:anywhere'
+    panel.style.cssText = 'padding:48px;max-width:720px;overflow-wrap:anywhere;color-scheme:dark;color:CanvasText'
     const retry = document.createElement('button')
     retry.className = 'primary'
     retry.textContent = '重试'
@@ -37,6 +44,8 @@ async function boot() {
     detail.textContent = '工作区启动失败 · ' + String(err)
     panel.append(detail, retry)
     document.querySelector('#app')?.replaceChildren(panel)
+  } finally {
+    clearTimeout(loading)
   }
 }
 void boot()

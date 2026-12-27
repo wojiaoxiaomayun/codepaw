@@ -106,7 +106,7 @@ func svnTargets(ctx context.Context, root, input string, args, paths []string) e
 		size += len(target) + 3
 	}
 	if size > 24000 {
-		file, err := os.CreateTemp("", "codepaw-svn-*.txt")
+		file, err := workspaceTempFile("codepaw-svn-*.txt")
 		if err != nil {
 			return err
 		}

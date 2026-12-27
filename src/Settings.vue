@@ -3,6 +3,7 @@ import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { call } from 'mygo-runtime'
 import { profileKeys, profileValue } from './profile'
 import {
+  Archive,
   Bell,
   Check,
   Clock3,
@@ -50,6 +51,7 @@ import EditorSettings from './EditorSettings.vue'
 import FileRuleSettings from './FileRuleSettings.vue'
 import { defaultFileRules, rulesVersion, saveFileRules, type FileRule } from './fileRules'
 import TimeZoneSettings from './TimeZoneSettings.vue'
+import LibraryBackup from './LibraryBackup.vue'
 import { setTimeZone, systemZone, timeZone } from './timeZone'
 import { savedEditors, saveEditors, type ProjectEditor } from './editors'
 import {
@@ -111,6 +113,7 @@ const tabs = [
   { id: 'git', label: 'Git 同步', icon: GitBranch },
   { id: 'proxy', label: '网络代理', icon: Globe },
   { id: 'window', label: '窗口与通知', icon: Bell },
+  { id: 'backup', label: '备份与迁移', icon: Archive },
   { id: 'updates', label: '关于与更新', icon: Info },
 ] as const
 const countOptions = predictionCounts.map((count) => ({ value: String(count), label: count + ' 条' }))
@@ -160,8 +163,9 @@ async function openReleases() {
 
 const backupStatus = ref('')
 const backingUp = ref(false)
+const transferring = ref(false)
 watch(
-  () => dirty.value || saving.value || backingUp.value,
+  () => dirty.value || saving.value || backingUp.value || transferring.value,
   (blocked) => (update.restartBlocked = blocked),
   { immediate: true, flush: 'sync' },
 )
@@ -289,11 +293,11 @@ async function save() {
     ref="dialog"
     class="settings"
     aria-labelledby="settings-title"
-    @click.self="!saving && dialog?.close()"
-    @cancel="saving && $event.preventDefault()"
+    @click.self="!saving && !transferring && dialog?.close()"
+    @cancel="(saving || transferring) && $event.preventDefault()"
     @close="emit('close')"
   >
-    <div class="settings-layout" :inert="saving">
+    <div class="settings-layout" :inert="saving || transferring">
       <div class="categories scroll">
         <h3 id="settings-title" class="row"><SlidersHorizontal class="accent" :size="18" />设置</h3>
         <div role="tablist" aria-label="设置分类" aria-orientation="vertical" @keydown="navigateTabs">
@@ -660,6 +664,21 @@ async function save() {
       </div>
 
       <div
+        v-show="active === 'backup'"
+        id="settings-backup"
+        class="panel scroll"
+        role="tabpanel"
+        aria-labelledby="tab-backup"
+      >
+        <LibraryBackup
+          v-if="active === 'backup'"
+          v-model:busy="transferring"
+          :unsaved="dirty"
+          :updating="!!update.busy || !!codexUpdate.busy || backingUp"
+        />
+      </div>
+
+      <div
         v-show="active === 'updates'"
         id="settings-updates"
         class="panel scroll"
@@ -784,7 +803,10 @@ async function save() {
       </div>
 
       <p v-if="error" role="alert" class="red save-error">{{ error }}</p>
-      <div class="row dialog-actions">
+      <div v-if="active === 'backup' && !dirty" class="row dialog-actions">
+        <button class="secondary ml" @click="dialog?.close()">关闭</button>
+      </div>
+      <div v-else class="row dialog-actions">
         <button class="plain" @click="resetAll"><RotateCcw :size="14" />全部恢复默认</button>
         <button class="secondary ml" @click="dialog?.close()">取消</button>
         <button class="primary" @click="save">保存设置</button>
@@ -817,7 +839,7 @@ async function save() {
 }
 h3 {
   padding-left: 12px;
-  margin-bottom: 22px;
+  margin-bottom: 16px;
 }
 [role='tab'] {
   justify-content: flex-start;
@@ -827,7 +849,7 @@ h3 {
   font-weight: 500;
   line-height: 1.4;
   width: 100%;
-  padding: 8px 12px;
+  padding: 6px 12px;
   margin-bottom: 4px;
 }
 [role='tab'] svg,
@@ -1132,7 +1154,7 @@ h4 {
   border-top: 1px solid var(--border);
 }
 .dialog-actions {
-  padding: 14px 20px;
+  padding: 12px 20px;
 }
 @media (max-width: 640px) {
   .settings-layout {

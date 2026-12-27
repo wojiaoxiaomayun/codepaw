@@ -66,7 +66,7 @@ import GitView from './GitView.vue'
 import ProjectPicker from './ProjectPicker.vue'
 import { incomplete, queuedTodos } from './todos'
 import { restoreWorkspace } from './workspace'
-import { storeError } from './store'
+import { storeError, workspaceNotice } from './store'
 import Pane from './Pane.vue'
 import SessionDock from './SessionDock.vue'
 import TerminalPanel from './TerminalPanel.vue'
@@ -283,6 +283,7 @@ function key(e: KeyboardEvent) {
   }
 }
 onMounted(() => {
+  if (workspaceNotice) toast(workspaceNotice)
   startTasks()
   void loadEditors()
   void restoreWorkspace({ initial, draftProject, grouped, columns, compact, collapsed }).then(connect)

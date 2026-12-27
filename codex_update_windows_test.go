@@ -335,10 +335,13 @@ func TestCodexRuntime(t *testing.T) {
 
 func TestCodexPrepareKeepsRunningVersion(t *testing.T) {
 	local := t.TempDir()
-	t.Setenv("LOCALAPPDATA", local)
+	t.Setenv("LOCALAPPDATA", t.TempDir())
+	original := runtimeWorkspace
+	runtimeWorkspace = filepath.Join(local, "自定义工作目录")
+	t.Cleanup(func() { runtimeWorkspace = original })
 	root, err := codexRuntimeDir()
 	mustOK(t, err)
-	if root != filepath.Join(local, displayName, "codex-runtime") {
+	if root != filepath.Join(runtimeWorkspace, "codex-runtime") {
 		t.Fatal("expected isolated cache")
 	}
 	pkg := codexPackage{Version: "2.0.0.0", InstallLocation: filepath.Join(local, "package")}

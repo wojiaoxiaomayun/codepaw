@@ -128,15 +128,8 @@ func (b *Board) SaveRole(r role) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	r.Name = strings.TrimSpace(r.Name)
-	if r.ID == "" || r.Name == "" {
-		return "", errors.New("请填写角色名称")
-	}
-	if len([]rune(r.Avatar)) > 16 {
-		return "", errors.New("请使用简短的头像字符")
-	}
-	if r.Description == nil {
-		r.Description = []rolePart{}
+	if err := validateRole(&r); err != nil {
+		return "", err
 	}
 	prev := r.Revision
 	r.Revision = uuid.NewString()
@@ -148,6 +141,20 @@ func (b *Board) SaveRole(r role) (string, error) {
 		return "", err
 	}
 	return r.Revision, nil
+}
+
+func validateRole(r *role) error {
+	r.Name = strings.TrimSpace(r.Name)
+	if r.ID == "" || r.Name == "" {
+		return errors.New("请填写角色名称")
+	}
+	if len([]rune(r.Avatar)) > 16 {
+		return errors.New("请使用简短的头像字符")
+	}
+	if r.Description == nil {
+		r.Description = []rolePart{}
+	}
+	return nil
 }
 
 func saveRoleTx(tx *sql.Tx, r role, prev string) error {

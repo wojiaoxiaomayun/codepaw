@@ -113,7 +113,7 @@ func (b *Board) PrepareRoleSkill(id, revision, name, summary string, values para
 	if err != nil {
 		return out, err
 	}
-	dir, err := os.MkdirTemp("", "codepaw-role-")
+	dir, err := workspaceTempDir("codepaw-role-")
 	if err != nil {
 		return out, err
 	}

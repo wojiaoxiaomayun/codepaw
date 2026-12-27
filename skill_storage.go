@@ -148,7 +148,7 @@ func (b *Board) editSkillFiles(stage string, edits *skillEdits) error {
 	return nil
 }
 
-func (b *Board) prepareSkill(s *workspaceStore, r *resource, old resource, swap *skillSwap) error {
+func validateSkillFields(r *resource) error {
 	if r.Skill == nil || len(r.Fields) > 0 || r.Environment != "" {
 		return errors.New("技能包只支持说明、指令和附属文件")
 	}
@@ -157,6 +157,13 @@ func (b *Board) prepareSkill(s *workspaceStore, r *resource, old resource, swap 
 	}
 	if strings.TrimSpace(r.Skill.Description) == "" || strings.TrimSpace(r.Text) == "" {
 		return errors.New("请填写技能说明和指令")
+	}
+	return nil
+}
+
+func (b *Board) prepareSkill(s *workspaceStore, r *resource, old resource, swap *skillSwap) error {
+	if err := validateSkillFields(r); err != nil {
+		return err
 	}
 	dir, err := s.skillDirectory(r.ID)
 	if err != nil {

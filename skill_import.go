@@ -78,7 +78,7 @@ func (b *Board) AppPrepareSkillZip(ctx context.Context, id, grant, job string) (
 }
 
 func (b *Board) prepareSkillImport(ctx context.Context, id, mode, source, name, archive string) (items []skillCandidate, err error) {
-	dir, e := os.MkdirTemp("", "codepaw-skill-")
+	dir, e := workspaceTempDir("codepaw-skill-")
 	if e != nil {
 		return nil, e
 	}
@@ -195,7 +195,11 @@ func discoverSkills(ctx context.Context, base string) ([]skillCandidate, []strin
 }
 
 func extractSkillZip(ctx context.Context, archive, dir string) error {
-	if fi, e := os.Stat(archive); e != nil || !fi.Mode().IsRegular() || fi.Size() > skillLimit+(8<<20) {
+	return extractZip(ctx, archive, dir, skillLimit, 8192)
+}
+
+func extractZip(ctx context.Context, archive, dir string, limit int64, maxFiles int) error {
+	if fi, e := os.Stat(archive); e != nil || !fi.Mode().IsRegular() || fi.Size() > limit+(8<<20) {
 		return errors.New("无法打开 ZIP 或压缩包过大")
 	}
 	z, err := zip.OpenReader(archive)
@@ -203,7 +207,7 @@ func extractSkillZip(ctx context.Context, archive, dir string) error {
 		return errors.New("无法读取 ZIP，请选择完整且未加密的压缩包")
 	}
 	defer z.Close()
-	if len(z.File) > 8192 {
+	if len(z.File) > maxFiles {
 		return errors.New("ZIP 中的文件和目录过多")
 	}
 	root, err := os.OpenRoot(dir)
@@ -211,7 +215,7 @@ func extractSkillZip(ctx context.Context, archive, dir string) error {
 		return err
 	}
 	defer root.Close()
-	remaining := int64(skillLimit)
+	remaining := limit
 	for _, file := range z.File {
 		if ctx.Err() != nil {
 			return ctx.Err()
@@ -232,7 +236,7 @@ func extractSkillZip(ctx context.Context, archive, dir string) error {
 			return errors.New("不支持加密或特殊类型的 ZIP 文件")
 		}
 		if file.UncompressedSize64 > uint64(remaining) {
-			return errors.New("解压后的技能包不能超过 128 MB")
+			return fmt.Errorf("解压后的内容不能超过 %d MB", limit>>20)
 		}
 		dest := filepath.FromSlash(key)
 		if err = root.MkdirAll(filepath.Dir(dest), 0700); err != nil {

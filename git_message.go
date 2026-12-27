@@ -114,7 +114,7 @@ func (b *Board) generateCommitMessage(ctx context.Context, prompt string, omitte
 		return gitDraft{}, err
 	}
 	// Keep repository instructions and chat history out of one-off drafts.
-	dir, err := os.MkdirTemp("", "codepaw-message-")
+	dir, err := workspaceTempDir("codepaw-message-")
 	if err != nil {
 		return gitDraft{}, err
 	}

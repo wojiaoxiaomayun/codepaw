@@ -53,11 +53,10 @@ func desktopCodex(cached string) (string, error) {
 }
 
 func codexRuntimeDir() (string, error) {
-	dir, err := os.UserCacheDir()
-	if err != nil || !filepath.IsAbs(dir) {
+	if !filepath.IsAbs(runtimeWorkspace) {
 		return "", errors.New("无法定位 Codex 运行目录")
 	}
-	return filepath.Join(dir, displayName, "codex-runtime"), nil
+	return filepath.Join(runtimeWorkspace, "codex-runtime"), nil
 }
 
 // Prepare the next CodePaw launch without replacing a running app-server,

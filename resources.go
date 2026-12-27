@@ -81,24 +81,8 @@ func (b *Board) saveResource(item resource, check, after func(*sql.Tx) error) er
 	if err != nil {
 		return err
 	}
-	item.Name = strings.TrimSpace(item.Name)
-	if item.Kind == "" {
-		item.Kind = "资源"
-	}
-	if item.Refs == nil {
-		item.Refs = []string{}
-	}
-	if item.Fields == nil {
-		item.Fields = []resourceField{}
-	}
-	if len(item.Params) > 0 && (item.Kind == "分组" || item.Kind == "Skill" || item.Kind == "MCP") {
-		return errors.New("仅普通资源支持变量")
-	}
-	if err := checkParameters(item.Params); err != nil {
+	if err := validateResource(&item); err != nil {
 		return err
-	}
-	if item.Name == "" || item.ID == "" || len(item.Text) > 500000 {
-		return errors.New("请填写资源名称，正文不能超过 500 KB")
 	}
 	var files skillSwap
 	err = s.write(func(tx *sql.Tx) error {
@@ -148,41 +132,8 @@ func (b *Board) saveResource(item resource, check, after func(*sql.Tx) error) er
 		} else if item.Skill != nil || item.Edits != nil {
 			return errors.New("普通资源不能附带技能包")
 		}
-		raw, err := json.Marshal(item)
-		if err != nil {
+		if err := storeResourceTx(tx, item, prev); err != nil {
 			return err
-		}
-		if prev == "" {
-			err = changed(tx.Exec("INSERT OR IGNORE INTO resources VALUES(?,?,NULLIF(?,''),?)", item.ID, item.Revision, item.Parent, string(raw)))
-		} else {
-			err = changed(tx.Exec("UPDATE resources SET revision=?,parent=NULLIF(?,''),body=? WHERE id=? AND revision=?", item.Revision, item.Parent, string(raw), item.ID, prev))
-		}
-		if err != nil {
-			return err
-		}
-		if _, err = tx.Exec("DELETE FROM resource_relations WHERE source=?", item.ID); err != nil {
-			return err
-		}
-		for _, id := range withDefaults(item.Refs, item.Params) {
-			var kind string
-			if tx.QueryRow("SELECT body->>'kind' FROM resources WHERE id=?", id).Scan(&kind) != nil || kind == "分组" || (item.Kind == "Skill" && kind != "MCP") {
-				return errors.New("关联资源已失效，请移除或替换")
-			}
-			var cycle int
-			if err = tx.QueryRow(`WITH RECURSIVE deps(id) AS (VALUES(?) UNION SELECT r.target FROM resource_relations r JOIN deps d ON r.source=d.id) SELECT count(*) FROM deps WHERE id=?`, id, item.ID).Scan(&cycle); err != nil {
-				return err
-			}
-			if cycle > 0 {
-				return errors.New("资源存在循环引用")
-			}
-			if _, err = tx.Exec("INSERT INTO resource_relations VALUES(?,?)", item.ID, id); err != nil {
-				return err
-			}
-		}
-		if item.Kind != "分组" && item.Skill == nil && item.MCP == nil {
-			if _, err := bindParameters(tx, taskDefinition{Refs: []string{item.ID}}, nil, time.Now(), false); err != nil {
-				return err
-			}
 		}
 		if after != nil {
 			if err := after(tx); err != nil {
@@ -192,6 +143,70 @@ func (b *Board) saveResource(item resource, check, after func(*sql.Tx) error) er
 		return files.apply()
 	})
 	return files.finish(err)
+}
+
+func validateResource(item *resource) error {
+	item.Name = strings.TrimSpace(item.Name)
+	if item.Kind == "" {
+		item.Kind = "资源"
+	}
+	if item.Refs == nil {
+		item.Refs = []string{}
+	}
+	if item.Fields == nil {
+		item.Fields = []resourceField{}
+	}
+	if len(item.Params) > 0 && (item.Kind == "分组" || item.Kind == "Skill" || item.Kind == "MCP") {
+		return errors.New("仅普通资源支持变量")
+	}
+	if err := checkParameters(item.Params); err != nil {
+		return err
+	}
+	if item.Name == "" || item.ID == "" || len(item.Text) > 500000 {
+		return errors.New("请填写资源名称，正文不能超过 500 KB")
+	}
+	return nil
+}
+
+// All dependencies must already be present in the same transaction.
+func storeResourceTx(tx *sql.Tx, item resource, prev string) error {
+	raw, err := json.Marshal(item)
+	if err != nil {
+		return err
+	}
+	if prev == "" {
+		err = changed(tx.Exec("INSERT OR IGNORE INTO resources VALUES(?,?,NULLIF(?,''),?)", item.ID, item.Revision, item.Parent, string(raw)))
+	} else {
+		err = changed(tx.Exec("UPDATE resources SET revision=?,parent=NULLIF(?,''),body=? WHERE id=? AND revision=?", item.Revision, item.Parent, string(raw), item.ID, prev))
+	}
+	if err != nil {
+		return err
+	}
+	if _, err = tx.Exec("DELETE FROM resource_relations WHERE source=?", item.ID); err != nil {
+		return err
+	}
+	for _, id := range withDefaults(item.Refs, item.Params) {
+		var kind string
+		if tx.QueryRow("SELECT body->>'kind' FROM resources WHERE id=?", id).Scan(&kind) != nil || kind == "分组" || (item.Kind == "Skill" && kind != "MCP") {
+			return errors.New("关联资源已失效，请移除或替换")
+		}
+		var cycle int
+		if err = tx.QueryRow(`WITH RECURSIVE deps(id) AS (VALUES(?) UNION SELECT r.target FROM resource_relations r JOIN deps d ON r.source=d.id) SELECT count(*) FROM deps WHERE id=?`, id, item.ID).Scan(&cycle); err != nil {
+			return err
+		}
+		if cycle > 0 {
+			return errors.New("资源存在循环引用")
+		}
+		if _, err = tx.Exec("INSERT INTO resource_relations VALUES(?,?)", item.ID, id); err != nil {
+			return err
+		}
+	}
+	if item.Kind != "分组" && item.Skill == nil && item.MCP == nil {
+		if _, err := bindParameters(tx, taskDefinition{Refs: []string{item.ID}}, nil, time.Now(), false); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (b *Board) DeleteResource(id, revision string) error {

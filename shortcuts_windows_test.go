@@ -33,7 +33,7 @@ func TestThemeAssets(t *testing.T) {
 			seen[string(img)] = true
 			path, err := cacheIcon(root, key)
 			mustOK(t, err)
-			if filepath.Dir(path) != filepath.Join(root, "CodePaw", "Icons") {
+			if filepath.Dir(path) != filepath.Join(root, "Icons") {
 				t.Fatalf("unexpected icon cache path %q", path)
 			}
 			data, err := os.ReadFile(path)
