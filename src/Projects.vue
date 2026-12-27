@@ -633,16 +633,18 @@ defineExpose({ reveal, edit, openSessionMenu })
   gap: 7px;
   justify-content: start;
   padding: 6px 4px;
-  font-size: 13.5px;
+  font-size: var(--type-ui);
   font-weight: 600;
 }
 .total {
-  font-size: 11.5px;
+  font-size: var(--type-caption);
+  font-variant-numeric: tabular-nums;
   font-weight: 400;
   color: var(--dim);
 }
 .active {
-  font-size: 11px;
+  font-size: var(--type-caption);
+  font-variant-numeric: tabular-nums;
   gap: 5px;
   font-weight: 500;
   color: var(--green);

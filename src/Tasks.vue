@@ -863,13 +863,16 @@ function ask(t: Task) {
 }
 .title small {
   margin-top: 4px;
+  font-variant-numeric: tabular-nums;
 }
 .task-card small,
 .file-group small {
   font-size: 13px;
 }
 .title strong {
-  font-size: 17px;
+  font-size: var(--type-section);
+  line-height: 1.35;
+  font-weight: 600;
 }
 .title > svg {
   color: var(--dim);
@@ -895,8 +898,9 @@ function ask(t: Task) {
 }
 .card-info p {
   color: var(--normal);
-  font-size: 14px;
+  font-size: var(--type-item);
   line-height: 1.65;
+  text-wrap: pretty;
   margin: 9px 0;
   display: -webkit-box;
   -webkit-line-clamp: 2;

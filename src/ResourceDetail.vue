@@ -559,10 +559,10 @@ h1 button {
   width: 100%;
   padding: 5px 7px;
   justify-content: start;
-  font-size: 25px;
+  font-size: var(--type-page);
   line-height: 1.3;
   font-weight: 620;
-  letter-spacing: -0.4px;
+  letter-spacing: normal;
   white-space: normal;
   text-align: left;
   overflow-wrap: anywhere;
@@ -572,6 +572,7 @@ h1 button {
 }
 h1 button span {
   display: -webkit-box;
+  text-wrap: balance;
   -webkit-line-clamp: 3;
   -webkit-box-orient: vertical;
   overflow: hidden;
@@ -629,12 +630,12 @@ h1 button span {
 }
 .resource-tabs button {
   padding: 7px 10px;
-  font-size: 14px;
+  font-size: var(--type-ui);
+  font-weight: 500;
 }
 .resource-tabs .current {
   color: var(--accent);
   background: var(--selected);
-  font-weight: 570;
 }
 .tab-content {
   font-size: 14px;
@@ -644,10 +645,14 @@ h1 button span {
 .mode {
   margin-bottom: 12px;
 }
+.resource-text,
+.body-editor :deep(textarea#resource-body) {
+  font-size: var(--type-reading);
+  line-height: 1.8;
+}
 .resource-text {
   user-select: text;
   color: var(--text);
-  font-size: 15px;
 }
 .resource-text :deep(pre) {
   white-space: pre;
@@ -661,8 +666,6 @@ h1 button span {
 .body-editor :deep(textarea#resource-body) {
   display: block;
   resize: vertical;
-  line-height: 1.75;
-  font-size: 15px;
   min-height: clamp(180px, 30vh, 440px);
   field-sizing: content;
   max-height: 65vh;
@@ -739,6 +742,10 @@ h1 button span {
   color: var(--green);
 }
 @container detail (max-width:530px) {
+  .resource-text,
+  .body-editor :deep(textarea#resource-body) {
+    font-size: var(--type-item);
+  }
   .document {
     padding: 12px 14px 28px;
   }

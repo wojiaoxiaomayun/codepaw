@@ -224,7 +224,7 @@ onMounted(recoverRuns)
   gap: 3px;
 }
 h1 {
-  font-size: 23px;
+  font-size: var(--type-page);
   min-width: 0;
   gap: 8px;
 }
@@ -303,12 +303,12 @@ h1 {
 }
 .lane-title strong {
   font-weight: 600;
-  font-size: 13px;
+  font-size: var(--type-ui);
 }
 .lane-title .count {
   color: var(--lane-color);
   background: var(--lane-tint);
-  font-size: 11px;
+  font-size: var(--type-caption);
 }
 ul {
   margin: 0;

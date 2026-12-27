@@ -1090,7 +1090,7 @@ function keys(e: KeyboardEvent) {
   gap: 8px;
   padding: 0 4px;
   color: var(--muted);
-  font-size: 13.5px;
+  font-size: var(--draft-size, var(--type-item));
   line-height: 1.65;
   overflow-wrap: anywhere;
   pointer-events: none;

@@ -578,7 +578,8 @@ watch(
 }
 .identity input.name {
   font-weight: 620;
-  font-size: 23px;
+  font-size: var(--type-page);
+  line-height: 1.3;
   color: var(--text);
 }
 .identity input:hover {

@@ -113,12 +113,12 @@ footer {
   margin: 16px 0 0;
 }
 .edit-message :deep(.composer) {
+  --draft-size: var(--type-item);
   margin: 0;
   padding: 12px;
 }
 .edit-message :deep(textarea) {
   min-height: 105px;
   max-height: 40vh;
-  font-size: 14px;
 }
 </style>

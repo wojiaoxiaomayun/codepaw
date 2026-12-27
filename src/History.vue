@@ -211,6 +211,8 @@ async function save() {
   display: block;
   margin-top: 5px;
   color: var(--muted);
+  font-size: var(--type-label);
+  font-weight: 400;
 }
 .manage {
   gap: var(--item-gap);
@@ -221,7 +223,7 @@ async function save() {
 }
 .shelves {
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--type-label);
   margin-block: 18px 10px;
 }
 .shelves .plain {

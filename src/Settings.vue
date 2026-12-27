@@ -823,7 +823,9 @@ h3 {
   justify-content: flex-start;
   gap: 10px;
   color: var(--normal);
-  font-size: 13px;
+  font-size: var(--type-ui);
+  font-weight: 500;
+  line-height: 1.4;
   width: 100%;
   padding: 8px 12px;
   margin-bottom: 4px;
@@ -835,7 +837,6 @@ h3 {
 button[role='tab'][aria-selected='true'] {
   background: var(--selected);
   color: var(--accent);
-  font-weight: 600;
 }
 [role='tab'][aria-selected='true'] svg {
   color: var(--accent);
@@ -862,14 +863,16 @@ button[role='tab'][aria-selected='true'] {
 }
 h4 {
   margin: 0 24px 12px 0;
-  font-size: 16px;
+  font-size: var(--type-section);
   font-weight: 600;
+  line-height: 1.35;
+  text-wrap: balance;
 }
 .scope,
 .warning,
 .red,
 .shortcut span {
-  font-size: 12.5px;
+  font-size: var(--type-label);
   line-height: 1.65;
   overflow-wrap: anywhere;
 }
@@ -1004,7 +1007,8 @@ h4 {
   border-radius: var(--radius-button);
   border: 1px solid var(--border);
   color: var(--normal);
-  font-size: 13px;
+  font-size: var(--type-label);
+  font-weight: 500;
   cursor: pointer;
 }
 .swatches label:hover,
@@ -1016,7 +1020,6 @@ h4 {
   border-color: var(--tint);
   background: var(--highlight);
   color: var(--text);
-  font-weight: 600;
 }
 .swatches input,
 .radius-options input {

@@ -151,6 +151,12 @@ async (page) => {
   await text.fill('hi@example.com')
   check(!(await menu.isVisible()), 'email should not trigger')
   await text.fill('请看@')
+  const draftType = () =>
+    text.evaluate((el) => {
+      const style = getComputedStyle(el)
+      return [style.fontFamily, style.fontSize, style.lineHeight].join(' ')
+    })
+  const plainType = await draftType()
   await rows.first().waitFor()
   check((await menu.innerText()).includes('Atlas'), 'project selection')
   await text.press('Enter')
@@ -159,6 +165,7 @@ async (page) => {
   await text.press('ArrowDown')
   await text.press('Tab')
   await text.locator('.file-block').getByText('main.go').waitFor()
+  check((await draftType()) === plainType, 'adding a file reference changed the draft typography')
   check((await text.textContent()).startsWith('请看'), '@ root + tab')
   await text.fill('看看 @old')
   await page.waitForTimeout(190)

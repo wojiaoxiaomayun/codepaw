@@ -317,6 +317,7 @@ onBeforeUnmount(() => view.destroy())
 .paste-editor {
   position: relative;
   min-width: 0;
+  font-size: var(--draft-size, var(--type-item));
   line-height: 1.65;
 }
 .paste-editor::before {
@@ -334,10 +335,8 @@ onBeforeUnmount(() => view.destroy())
   padding: 0 4px;
   min-height: max(26px, 1lh * var(--composer-rows, 1));
   max-height: 100px;
-  font-size: 13.5px;
 }
 .entry .paste-editor .ProseMirror {
-  font-size: 15px;
   min-height: 65px;
   max-height: 160px;
 }

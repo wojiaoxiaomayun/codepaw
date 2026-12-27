@@ -282,6 +282,11 @@ async function change(remove = false) {
   overflow-wrap: anywhere;
   min-width: 0;
 }
+.todo-title {
+  font-size: var(--type-item);
+  line-height: 1.6;
+  text-wrap-style: pretty;
+}
 .todo-title:hover:not(:disabled) {
   color: var(--accent);
   background: transparent;

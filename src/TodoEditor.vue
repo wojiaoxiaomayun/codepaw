@@ -238,12 +238,12 @@ onBeforeUnmount(() => {
   max-width: 100%;
 }
 .todo-editor :deep(.entry) {
+  --draft-size: var(--type-ui);
   box-shadow: none;
   padding: 13px 13px 10px;
   border-radius: var(--radius-editor);
 }
 .todo-editor :deep(textarea) {
-  font-size: 14px;
   min-height: 44px;
   max-height: min(150px, 20vh);
 }

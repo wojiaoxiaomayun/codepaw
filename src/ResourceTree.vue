@@ -406,7 +406,8 @@ function key(e: KeyboardEvent, row: Row, i: number) {
   min-width: 0;
   padding: 8px 5px;
   color: var(--normal);
-  font-size: 14px;
+  font-size: var(--type-ui);
+  font-weight: 450;
   text-align: left;
   border-radius: var(--radius-option);
   min-height: 35px;
@@ -422,7 +423,6 @@ function key(e: KeyboardEvent, row: Row, i: number) {
 }
 .node.selected .node-main {
   color: var(--text);
-  font-weight: 580;
 }
 .node-main > .open {
   transform: rotate(90deg);

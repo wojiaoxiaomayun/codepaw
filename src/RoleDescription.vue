@@ -291,7 +291,7 @@ defineExpose({
 .role-prose {
   position: relative;
   line-height: 1.8;
-  font-size: 15px;
+  font-size: var(--type-reading);
   overflow-wrap: anywhere;
   background: var(--side);
   border: 1px solid var(--edge);
