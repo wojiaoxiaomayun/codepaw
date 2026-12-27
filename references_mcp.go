@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/json"
@@ -22,6 +23,7 @@ type referenceService struct {
 }
 
 type referenceGrant struct {
+	documents roleDocuments
 	history   *taskHistory
 	sources   map[string]bool
 	app, dest string
@@ -128,6 +130,8 @@ func (c *client) referenceRequest(ctx context.Context, method string, params obj
 	}
 	dest, _ := params["threadId"].(string)
 	raw, hasRefs := params["codePawReferenceIds"]
+	documents, _ := params["codePawRole"].(roleDocuments)
+	delete(params, "codePawRole")
 	history, _ := params["codePawTaskRun"].(*taskHistory)
 	delete(params, "codePawTaskRun")
 	if history != nil {
@@ -154,6 +158,10 @@ func (c *client) referenceRequest(ctx context.Context, method string, params obj
 		c.mu.Unlock()
 		return nil, errors.New("当前会话仍在运行")
 	}
+	if len(documents) > 0 && token == "" {
+		c.mu.Unlock()
+		return nil, errors.New("按需读取工具不可用，请将资料改为始终使用并检查长度")
+	}
 	if (len(allowed) > 0 || history != nil) && token == "" {
 		c.mu.Unlock()
 		return nil, errors.New("本机会话引用工具不可用，请重试或移除会话引用")
@@ -162,7 +170,7 @@ func (c *client) referenceRequest(ctx context.Context, method string, params obj
 		c.mu.Unlock()
 		return nil, errors.New("请重新选择 CodePaw 技能")
 	}
-	grant := &referenceGrant{sources: allowed, history: history, app: app, dest: dest, closed: make(chan struct{})}
+	grant := &referenceGrant{sources: allowed, history: history, documents: documents, app: app, dest: dest, closed: make(chan struct{})}
 	if token != "" {
 		c.refs.grants[token] = grant
 	}
@@ -259,6 +267,14 @@ func (c *client) serveReferences(w http.ResponseWriter, r *http.Request) {
 				"cursor":   object{"type": "string", "description": "Continuation token from a previous read"},
 			}, "required": []string{"threadId"}, "additionalProperties": false},
 			"annotations": object{"readOnlyHint": true, "destructiveHint": false, "openWorldHint": false},
+		}, {
+			"name":        "read_role_resource",
+			"description": "Read a role document indexed in this turn. Pass nextOffset as offset to continue. Keys expire after this turn.",
+			"inputSchema": object{"type": "object", "properties": object{
+				"key":    object{"type": "string"},
+				"offset": object{"type": "integer", "minimum": 0},
+			}, "required": []string{"key"}, "additionalProperties": false},
+			"annotations": object{"readOnlyHint": true, "destructiveHint": false, "openWorldHint": false},
 		}}}
 	case "tools/call":
 		if app {
@@ -273,7 +289,11 @@ func (c *client) serveReferences(w http.ResponseWriter, r *http.Request) {
 		defer cancel()
 		var data string
 		var err error
-		if json.Unmarshal(req.Params, &p) != nil || p.Name != referenceTool {
+		if json.Unmarshal(req.Params, &p) != nil {
+			err = errors.New("Invalid parameters")
+		} else if p.Name == "read_role_resource" {
+			data, err = c.readRoleResource(token, grant, req.Params)
+		} else if p.Name != referenceTool {
 			err = errors.New("Unknown tool or invalid parameters")
 		} else if grant == nil || (grant.history == nil && !grant.sources[p.Arguments.ThreadID]) {
 			err = errors.New("This thread was not selected with @ in this turn")
@@ -299,4 +319,45 @@ func (c *client) serveReferences(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(response)
+}
+
+func (c *client) readRoleResource(token string, grant *referenceGrant, params json.RawMessage) (string, error) {
+	var p struct{ Arguments json.RawMessage }
+	var args struct {
+		Key    string
+		Offset int
+	}
+	if json.Unmarshal(params, &p) != nil {
+		return "", errors.New("Invalid request")
+	}
+	decoder := json.NewDecoder(bytes.NewReader(p.Arguments))
+	decoder.DisallowUnknownFields()
+	if decoder.Decode(&args) != nil || args.Offset < 0 || grant == nil {
+		return "", errors.New("Invalid role resource request")
+	}
+	doc, ok := grant.documents[args.Key]
+	if !ok {
+		return "", errors.New("Role resource unavailable in this turn")
+	}
+	chars := []rune(doc.Text)
+	if args.Offset > len(chars) {
+		return "", errors.New("Invalid offset")
+	}
+	end := args.Offset + min(12000, len(chars)-args.Offset)
+	result := object{"key": args.Key, "name": doc.Name, "text": string(chars[args.Offset:end])}
+	if end < len(chars) {
+		result["nextOffset"] = end
+	}
+	data, err := json.Marshal(result)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	select {
+	case <-c.done:
+		return "", errors.New("Connection closed")
+	default:
+	}
+	if c.refs.grants[token] != grant {
+		return "", errors.New("Role resource access expired")
+	}
+	return string(data), err
 }

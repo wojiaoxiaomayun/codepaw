@@ -104,13 +104,13 @@ async (page) => {
         return (
           el.scrollWidth <= el.clientWidth &&
           Math.abs(access.left - el.getBoundingClientRect().left) < 1 &&
-          divider.width >= 1 &&
-          divider.left - access.right >= 7.9 &&
+          (divider.width ? divider.left - access.right >= 7.9 : el.clientWidth < 400) &&
           Math.abs(model.right + 8 - send.left) < 1 &&
           Math.abs(send.right - el.getBoundingClientRect().right) < 1 &&
           Math.abs(model.top + model.height / 2 - send.top - send.height / 2) < 1 &&
-          boxes.every(
-            (b, i) => !i || b.left - boxes[i - 1].right >= 7.9 || b.top - boxes[i - 1].bottom >= 7.9,
+          boxes.every((b, i) =>
+            Math.abs(b.top + b.height / 2 - send.top - send.height / 2) < 1 &&
+            (!i || b.left - boxes[i - 1].right >= 7.9),
           )
         )
       }),
@@ -282,9 +282,35 @@ async (page) => {
   await page.evaluate(() => window.finish())
   await page.locator('button[title="浅色主题"]').click()
   await page.setViewportSize({ width: 510, height: 590 })
+  const more = composer.getByRole('button', { name: '更多输入操作' })
+  const overflow = composer.locator('.draft-menu:popover-open')
+  const narrowOptimize = async () => {
+    await more.click()
+    await overflow.getByRole('button', { name: '优化提示词' }).click()
+  }
+  await more.waitFor()
   await layout(composer.locator('.tools'))
   await checkToolbar(composer.locator('.tools'))
-  await optimize.click()
+  check(!(await optimize.isVisible()), 'narrow toolbar still has inline optimization')
+  await more.press('Enter')
+  await layout(overflow)
+  await overflow.getByText('快捷命令').hover()
+  await page.keyboard.press('ArrowDown')
+  check(
+    await overflow.locator('button:enabled').nth(1).evaluate((el) => el.matches(':focus-visible')),
+    'overflow keyboard navigation',
+  )
+  await page.screenshot({ path: 'build/optimize-more.png', animations: 'disabled' })
+  await page.keyboard.press('Escape')
+  await overflow.waitFor({ state: 'hidden' })
+  check(await more.evaluate((el) => el.matches(':focus-visible')), 'lost overflow focus')
+  await more.click()
+  await overflow.getByText('MCP 服务').click()
+  const mcp = composer.locator('.mcp-panel:popover-open')
+  await mcp.waitFor()
+  await layout(mcp)
+  await page.keyboard.press('Escape')
+  await narrowOptimize()
   await preview.waitFor()
   await layout(dialog)
   await dialog.screenshot({ path: 'build/optimize-narrow.png', animations: 'disabled' })
@@ -294,7 +320,7 @@ async (page) => {
   )
   await cancel.click()
   await draft.fill('请保持原样')
-  await optimize.click()
+  await narrowOptimize()
   await dialog.getByText('原文已经很清晰，无需替换。').waitFor()
   await checkNotice()
   await dialog.screenshot({ path: 'build/optimize-unchanged-light.png', animations: 'disabled' })
@@ -333,7 +359,7 @@ async (page) => {
     window.hold = true
     window.aborted = false
   })
-  await optimize.click()
+  await narrowOptimize()
   await dialog.locator('.waiting').waitFor()
   await draft.evaluate((el) => {
     el.value = '新草稿'

@@ -1,5 +1,6 @@
 import { call } from 'mygo-runtime'
 import { library, nativeStore, writeStore } from './store'
+import { queueWork, resolveQueuedWork } from './roleTurns'
 import { expandResources } from './resources'
 import { computed, reactive, ref, watch } from 'vue'
 import { normalize } from './groups'
@@ -125,7 +126,9 @@ export async function destination(todo: Todo) {
 
 async function launch(todo: Todo) {
   const draft = await todoDraft(todo)
-  expandResources(draft.files.filter((f) => f.kind === 'resource').map((f) => f.data || ''))
+  if (todo.roleId && todo.queue?.role?.id !== todo.roleId) throw Error('请重新核对待办执行角色')
+  const work = todo.queue?.role ? await resolveQueuedWork(todo.queue.role, draft) : undefined
+  if (!work) expandResources(draft.files.filter((f) => f.kind === 'resource').map((f) => f.data || ''))
   checkCurrent(todo)
   if (!connected.value) throw new Error('请先连接 Codex')
   if (!todo.cwd) throw new Error('请先选择执行项目')
@@ -147,6 +150,7 @@ async function launch(todo: Todo) {
       key: s.key,
       threadId: s.threadId,
       status: 'running',
+      role: work?.role,
     })
   } catch (e) {
     if (created) closePane(s)
@@ -161,15 +165,21 @@ async function launch(todo: Todo) {
     s.visibility = 'open'
   }
   try {
-    if (!todo.target) s.draft = draft
-    const started = send(s, todo.target ? draft : undefined, 'todo')
+    const started = send(s, draft, 'todo', work)
+    if (!s.active && !s.starting) {
+      await started
+      throw Error('待办未能启动，请核对会话和执行设置')
+    }
     await Promise.all([
       started,
       followTurn(s, async (run) => {
         if (current.run?.status !== run.status || current.run.threadId !== run.threadId)
-          current = await updateRun(current, { ...run, id: current.run?.id })
+          current = await updateRun(current, { ...run, id: current.run?.id, role: work?.role })
       }),
     ])
+  } catch (e) {
+    if (isRunning(current)) await updateRun(current, { ...current.run!, status: 'failed', error: message(e) })
+    throw e
   } finally {
     // Keep the user's original settings alongside their unsent draft.
     if (!created) Object.assign(s, previous)
@@ -286,7 +296,10 @@ export async function enqueueTodos(items: Todo[], check?: () => Promise<void>) {
     for (const todo of items) {
       if (check) await check()
       if (!todo.cwd || todo.queue || isRunning(todo) || startingTodos.has(todo.id)) continue
-      await queueTodo(todo, at++)
+      const role = todo.roleId ? await queueWork(todo.roleId, await todoDraft(todo)) : undefined
+      if (todo.roleId && !role) continue
+      if (role && check) await check()
+      await queueTodo(todo, at++, role)
       queued.push(todo.id)
     }
   } catch (e) {

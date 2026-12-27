@@ -52,12 +52,13 @@
           case 'Board.SchedulePreview':
             return [Date.now() + 3600000]
           case 'Board.SaveResource':
+            if (name.text.includes('sample-value-for-testing')) window.plainSecret = true
             if (args.length !== 1 || 'credential' in name || 'endpoint' in name)
               throw Error('retired external source fields in save')
             if (name.revision)
               records.resources[records.resources.findIndex((r) => r.id === name.id)] = {
                 ...name,
-                revision: '2',
+                revision: String(version + 1),
               }
             else records.resources.push({ ...name, revision: '1' })
             version++
@@ -138,8 +139,8 @@
     )
   await page.goto('http://127.0.0.1:51389/?desktop')
   await page.locator('.resources-nav').click()
-  const fav = page.locator('.tree .group-row').filter({ hasText: '收藏' })
-  const recent = page.locator('.tree .group-row').filter({ hasText: '最近使用' })
+  const fav = page.locator('.tree .shortcuts button').filter({ hasText: '收藏' })
+  const recent = page.locator('.tree .shortcuts button').filter({ hasText: '最近使用' })
   await fav.click()
   await recent.hover()
   const checkGap = async () => {
@@ -150,11 +151,16 @@
   await checkGap()
   await page.screenshot({ path: 'build/resources-spacing.png', animations: 'disabled' })
   await page.setViewportSize({ width: 840, height: 630 })
+  await page.getByTitle('切换资源树').click()
   await checkGap()
   await page.setViewportSize({ width: 1280, height: 850 })
-  await button('新建资源', page).first().click()
+  await button(/新建 · 选择资源类型/, page).click()
+  await page.getByRole('option', { name: '新建资料' }).click()
+  const editor = page.locator('.resource-editor')
+  const control = (name) => button(name, editor)
+  const saved = () => editor.getByText('已保存', { exact: true }).waitFor()
   await noNative()
-  const form = await modal.innerText()
+  const form = await editor.innerText()
   const noSources = async (el) => {
     check(
       !/外部来源|HTTPS GET|Authorization|绑定凭据|凭据管理/.test(await el.textContent()),
@@ -162,11 +168,11 @@
     )
     check(!(await el.locator('input[type="password"]').count()), 'credential input found')
   }
-  await noSources(modal)
+  await noSources(editor)
   check(!/ES |环境|服务器|类型模板|索引模式/.test(form), 'scenario preset on generic resource')
   await page.screenshot({ path: 'build/resource-create.png', animations: 'disabled' })
-  await modal.getByLabel('名称').fill('命名约定')
-  const tag = modal.getByLabel('标签', { exact: true })
+  await editor.getByLabel('名称', { exact: true }).fill('命名约定')
+  const tag = editor.getByLabel('标签', { exact: true })
   await tag.fill('素材')
   await tag.press('Enter')
   await tag.fill('写作')
@@ -176,42 +182,46 @@
     clipboardData.setData('text/plain', '素材，模板\n临时')
     el.dispatchEvent(new ClipboardEvent('paste', { clipboardData, cancelable: true, bubbles: true }))
   })
-  check((await modal.locator('.tag-pill').count()) === 4, 'tag split or deduplication failed')
-  await button('移除标签 临时').click()
+  check((await editor.locator('.tag-pill').count()) === 4, 'tag split or deduplication failed')
+  await control('移除标签 临时').click()
   await tag.fill('待移除')
   await tag.press(',')
   await tag.press('Backspace')
-  check((await modal.locator('.tag-pill').count()) === 3, 'tag removal failed')
-  await modal.getByLabel(/正文/).fill('token: sample-value-for-testing')
-  await modal
+  check((await editor.locator('.tag-pill').count()) === 3, 'tag removal failed')
+  await editor.getByLabel(/正文/).fill('token: sample-value-for-testing')
+  await editor
     .getByRole('alert')
-    .filter({ hasText: /移除后再保存/ })
+    .filter({ hasText: /疑似密钥/ })
     .waitFor()
-  check(await button('保存').isDisabled(), 'secret allowed in plain text')
-  await modal.getByLabel(/正文/).fill('按主题建立子目录')
-  await modal.getByRole('alert').waitFor({ state: 'hidden' })
-  await button('添加字段').click()
-  await modal.getByPlaceholder('字段名').fill('分隔符')
-  await modal.getByPlaceholder('字段值').fill('-')
-  await button(/所属分组/).click()
+  check(
+    (await control('保存').isDisabled()) && (await page.evaluate(() => !window.plainSecret)),
+    'secret allowed in plain text',
+  )
+  await editor.getByLabel(/正文/).fill('按主题建立子目录')
+  await editor.getByRole('alert').waitFor({ state: 'hidden' })
+  await control('添加字段').click()
+  await editor.getByPlaceholder('字段名').fill('分隔符')
+  await editor.getByPlaceholder('字段值').fill('-')
+  await control(/所属分组/).click()
   await page.getByRole('option', { name: '写作资料' }).waitFor()
   await page.screenshot({ path: 'build/generic-resource.png' })
   await page.keyboard.press('ArrowDown')
   await page.keyboard.press('Enter')
-  await button('保存').click()
+  await saved()
   await page.locator('.detail h1').filter({ hasText: '命名约定' }).waitFor()
   const detail = page.locator('.resources-page .detail')
   await noSources(detail)
   check((await detail.locator('.tag-pill').count()) === 3, 'missing tag chips in detail')
-  check((await page.locator('.doc-row .tag-pill').count()) === 2, 'missing tag chips in index')
+  check((await page.locator('.doc-row .tag-pill').count()) === 0, 'tags crowd the file tree')
   await page.screenshot({ path: 'build/resource-detail.png', animations: 'disabled' })
-  await page.getByTitle('编辑资源').click()
-  check((await modal.locator('.tag-pill').count()) === 3, 'tag chips missing on edit')
-  await button('移除标签 模板').click()
+  await page.getByTitle('完成标签编辑').click()
+  await control('编辑标签').click()
+  check((await editor.locator('.tag-pill').count()) === 3, 'tag chips missing on edit')
+  await control('移除标签 模板').click()
   await tag.fill('规范')
-  await modal.getByLabel(/正文/).focus()
+  await editor.getByLabel(/正文/).focus()
   await page.screenshot({ path: 'build/resource-editor.png', animations: 'disabled' })
-  await button('保存').click()
+  await saved()
   await detail.locator('.tag-pill').getByText('规范').waitFor()
   check(!(await detail.getByText('模板', { exact: true }).count()), 'tag removal not saved')
   await page.getByLabel('搜索资源', { exact: true }).fill('模板')
@@ -221,25 +231,29 @@
   await page.setViewportSize({ width: 840, height: 630 })
   check(await detail.evaluate((el) => el.scrollWidth <= el.clientWidth), 'narrow detail clipped')
   await page.screenshot({ path: 'build/resource-compact.png', animations: 'disabled' })
-  await page.getByTitle('编辑资源').click()
-  await noSources(modal)
-  await modal.getByPlaceholder('字段名').fill('地址')
-  await modal.getByPlaceholder('字段值').fill('https://example.com/data')
-  await modal.getByText(/AI 上下文预览/).click()
-  await modal
+  await control('阅读').click()
+  await control('编辑').click()
+  await noSources(editor)
+  await editor.getByPlaceholder('字段名').fill('地址')
+  await editor.getByPlaceholder('字段值').fill('https://example.com/data')
+  await editor.getByText(/^AI 上下文$/).click()
+  await editor
     .locator('pre')
     .getByText(/按主题建立子目录/)
     .waitFor()
   check(
-    (await modal.locator('pre').innerText()).includes('地址 = https://example.com/data'),
+    (await editor.locator('pre').innerText()).includes('地址 = https://example.com/data'),
     'URL missing from plain field preview',
   )
   await page.screenshot({ path: 'build/resource-editor-compact.png', animations: 'disabled' })
   check(
-    await modal.locator('.editor-body').evaluate((el) => el.scrollWidth <= el.clientWidth),
+    await editor.locator('.doc-scroll').evaluate((el) => el.scrollWidth <= el.clientWidth),
     'resource fields clipped',
   )
-  await button('取消').click()
+  await control('内容').click()
+  await editor.getByPlaceholder('字段名').fill('分隔符')
+  await editor.getByPlaceholder('字段值').fill('-')
+  await saved()
   await page.setViewportSize({ width: 1280, height: 850 })
   await page.locator('.tasks-nav').click()
   await button('新建任务', page).first().click()
@@ -250,7 +264,7 @@
     const labels = await form
       .locator('.setting')
       .evaluateAll((nodes) => nodes.map((n) => n.getBoundingClientRect().height))
-    check(labels.length === 5 && labels.every((h) => h >= 44), 'settings rows too dense')
+    check(labels.length === 6 && labels.every((h) => h >= 44), 'settings rows too dense')
     const input = await modal.getByLabel('任务说明').boundingBox()
     const attach = await button('添加会话记录').boundingBox()
     check(attach.y >= input.y + input.height + 7, 'attachments touch task instructions')
@@ -360,7 +374,10 @@
     [simple, advanced].every((task) => !('zone' in task) && !('zone' in task.plan)),
     'task saved a private zone',
   )
-  check(!simple.history && !simple.structured && !simple.plan.kind && simple.autoLearn === false, 'non-generic defaults')
+  check(
+    !simple.history && !simple.structured && !simple.plan.kind && simple.autoLearn === false,
+    'non-generic defaults',
+  )
   check(
     [simple, advanced].every((t) => !('fetch' in t)),
     'retired fetch flag in task',

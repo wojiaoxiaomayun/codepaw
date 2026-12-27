@@ -167,6 +167,18 @@ async (page) => {
   await page.locator('.history-item').first().waitFor()
   await page.locator('.illustration img').evaluate((img) => img.decode())
   await page.evaluate(() => document.fonts.ready)
+  const checkToolbars = async () => {
+    const bars = page.locator('.composer-tools:visible')
+    assert(await bars.evaluateAll((els) => els.length && els.every((el) => {
+      const bounds = el.getBoundingClientRect()
+      const controls = [...el.querySelectorAll('button')].filter((b) => b.offsetWidth)
+      const boxes = controls.map((b) => b.getBoundingClientRect())
+      return ['.role-select', '.session-settings', '.send'].every((selector) => el.querySelector(selector)?.offsetWidth)
+        && boxes.every((box, i) => Math.abs(box.top + box.height / 2 - bounds.top - bounds.height / 2) < 1
+          && box.left >= bounds.left && box.right <= bounds.right + 1
+          && (!i || box.left - boxes[i - 1].right >= 4))
+    })), 'composer tools wrapped, clipped or overlapped')
+  }
   await page.setViewportSize({ width: 820, height: 590 })
   await page.locator('#board-sidebar.narrow').waitFor()
   assert(await page.locator('.start').evaluate((start) => {
@@ -176,10 +188,11 @@ async (page) => {
       && cards.every((card) => card.getBoundingClientRect().bottom <= bottom)
       && start.scrollWidth === start.clientWidth
   }), 'recent conversations clipped in minimum window')
+  await checkToolbars()
   await page.setViewportSize({ width: 1512, height: 1060 })
   await page.locator('#board-sidebar:not(.narrow)').waitFor()
   const navigation = page.locator('nav button')
-  assert((await navigation.count()) === 6 && (await navigation.nth(4).innerText()) === '版本控制' && !(await page.locator('nav').innerText()).includes('正在运行'), 'unexpected navigation')
+  assert((await navigation.count()) === 7 && (await navigation.nth(5).innerText()) === '版本控制' && !(await page.locator('nav').innerText()).includes('正在运行'), 'unexpected navigation')
   assert(await navigation.evaluateAll(items => items.every((item, i) =>
     !i || item.getBoundingClientRect().top - items[i - 1].getBoundingClientRect().bottom >= 4
   )), 'sidebar buttons touch')
@@ -379,6 +392,7 @@ async (page) => {
   await page.screenshot({ path: 'build/small-test.png' })
   await page.setViewportSize({ width: 820, height: 590 })
   await page.screenshot({ path: 'build/preview-min-window.png' })
+  await checkToolbars()
   assert(await page.locator('.pane').evaluateAll((panes) => panes.every((pane) => {
     const send = pane.querySelector('.send').getBoundingClientRect()
     return send.right <= pane.getBoundingClientRect().right
@@ -395,6 +409,7 @@ async (page) => {
     return send.right <= pane.getBoundingClientRect().right && send.bottom <= pane.getBoundingClientRect().bottom
   })), 'a composer was clipped with five windows')
   await page.screenshot({path:'build/all-windows.png'})
+  await checkToolbars()
   await fresh.locator('textarea').fill('全新会话')
   await fresh.locator('textarea').press('Enter')
   await fresh.locator('.answer article').first().waitFor({ timeout: 4000 })

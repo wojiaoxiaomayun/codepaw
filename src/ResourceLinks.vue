@@ -25,6 +25,7 @@ const props = defineProps<{
   required?: boolean
   allowApp?: boolean
   fieldValues?: string[]
+  roleId?: string
 }>()
 const skills = computed(() => librarySkills.value.filter((r) => props.allowApp || !r.builtin))
 const linked = computed(() =>
@@ -66,7 +67,7 @@ const pointer = ref(0)
 const editor = ref<InstanceType<typeof ParameterEditor>>()
 const inherited = computed(() => {
   try {
-    return inheritedParameters({ refs: ids.value, text: '', params: params.value })
+    return inheritedParameters({ refs: ids.value, text: '', params: params.value, roleId: props.roleId })
   } catch {
     return []
   }

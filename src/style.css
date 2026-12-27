@@ -1073,9 +1073,6 @@ input::placeholder {
   .welcome {
     width: 94%;
   }
-  .welcome .entry-tools {
-    flex-wrap: wrap;
-  }
 }
 @container start (max-height: 650px) {
   .welcome {

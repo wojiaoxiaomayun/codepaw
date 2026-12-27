@@ -22,9 +22,9 @@ CREATE TABLE execution_slots(slot INTEGER PRIMARY KEY, directory TEXT UNIQUE, th
 func init() { snapshotQueries["todos"] = "SELECT body FROM todos ORDER BY rowid" }
 
 type storedTodo struct {
-	ID, Revision, Title string
-	ResourceIDs         []string
-	Files               *struct {
+	ID, Revision, Title, RoleID string
+	ResourceIDs                 []string
+	Files                       *struct {
 		ID    string
 		Names []string
 	}
@@ -121,6 +121,12 @@ func saveTodoRow(tx *sql.Tx, raw, previous string, create bool) error {
 	var t storedTodo
 	if json.Unmarshal([]byte(raw), &t) != nil || t.ID == "" || (strings.TrimSpace(t.Title) == "" && t.Files == nil) {
 		return errors.New("待办内容不完整")
+	}
+	if t.RoleID != "" {
+		var exists int
+		if tx.QueryRow("SELECT 1 FROM roles WHERE id=?", t.RoleID).Scan(&exists) != nil {
+			return errors.New("待办执行角色已失效，请重新选择")
+		}
 	}
 	if t.Files != nil {
 		var count int

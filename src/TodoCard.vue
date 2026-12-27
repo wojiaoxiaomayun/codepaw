@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { roles, avatarOf } from './roles'
+import RoleAvatar from './RoleAvatar.vue'
 import { computed, ref } from 'vue'
 import {
   Check,
@@ -28,6 +30,7 @@ import TodoThreadMenu from './TodoThreadMenu.vue'
 const props = defineProps<{ item: Todo; duplicate: boolean; position?: number }>()
 const emit = defineEmits<{ edit: []; run: [] }>()
 const busy = computed(() => isRunning(props.item))
+const executionRole = computed(() => roles.value.find((r) => r.id === props.item.roleId))
 const starting = computed(() => startingTodos.has(props.item.id))
 const held = computed(() => heldProjects.has(normalize(props.item.cwd)))
 const waiting = computed(() => props.item.run?.status === 'waiting')
@@ -57,7 +60,7 @@ async function change(remove = false) {
 </script>
 
 <template>
-  <li class="todo-row" :class="{ done: item.done }" @keydown.esc="confirm = false">
+  <li :id="'todo-' + item.id" class="todo-row" :class="{ done: item.done }" @keydown.esc="confirm = false">
     <div class="card-body row">
       <Clock3 v-if="item.queue" class="accent" :size="17" />
       <MessageCircleQuestion v-else-if="waiting" class="waiting" :size="17" />
@@ -104,6 +107,21 @@ async function change(remove = false) {
         aria-label="完全访问权限"
         title="完全访问权限"
       />
+    </div>
+    <div class="row run-role" v-if="executionRole || item.run?.role">
+      <span
+        v-if="executionRole && (!item.run?.role || item.run.role.revision !== executionRole.revision)"
+        class="row"
+        ><RoleAvatar :avatar="avatarOf(executionRole)" :size="17" /><span class="truncate"
+          >{{ executionRole.name }}{{ executionRole.archived ? ' · 已归档' : '' }}</span
+        ></span
+      >
+      <span v-if="item.run?.role" class="row" :title="item.run.role.revision"
+        ><RoleAvatar :avatar="item.run.role.avatar" :size="17" /><span class="truncate"
+          >{{ isRunning(item) ? '执行中' : '上次' }} · {{ item.run.role.name }} ·
+          {{ item.run.role.revision.slice(0, 8) }}</span
+        ></span
+      >
     </div>
     <button
       v-if="item.target"
@@ -197,6 +215,17 @@ async function change(remove = false) {
 </template>
 
 <style scoped>
+.run-role {
+  flex-wrap: wrap;
+  font-size: 12px;
+  color: var(--muted);
+  gap: 8px;
+  margin-block: 6px;
+}
+.run-role .row {
+  min-width: 0;
+  gap: 5px;
+}
 .queue-label {
   color: var(--accent);
   font-size: 12px;

@@ -40,7 +40,9 @@ function position() {
 
 function show(el: HTMLElement, pin = false) {
   hide()
-  const message = el.dataset.tooltip || el.title
+  const overflow = el.dataset.overflowTip
+  if (overflow && el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight) return
+  const message = overflow || el.dataset.tooltip || el.title
   const host = el.closest('dialog[open], .app')
   if (!host || !message || !el.getClientRects().length) return
   anchor = el
@@ -61,7 +63,7 @@ function show(el: HTMLElement, pin = false) {
   host.append(tip)
   tip.showPopover()
   resize.observe(el)
-  changes.observe(el, { attributeFilter: ['title', 'data-tooltip', 'disabled'] })
+  changes.observe(el, { attributeFilter: ['title', 'data-tooltip', 'data-overflow-tip', 'disabled'] })
   position()
 }
 
@@ -71,7 +73,9 @@ export function toggleHint(el: HTMLElement) {
 }
 
 function target(node: EventTarget | null) {
-  return node instanceof Element ? node.closest<HTMLElement>('[data-tooltip], [title]') : null
+  return node instanceof Element
+    ? node.closest<HTMLElement>('[data-tooltip], [data-overflow-tip], [title]')
+    : null
 }
 
 export function installTooltips() {

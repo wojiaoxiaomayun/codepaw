@@ -24,6 +24,14 @@ function toggle(t: string) {
       <span>{{
         value?.length ? '已选 ' + value.length + ' / ' + tools.length : '全部工具 · ' + tools.length
       }}</span>
+      <button
+        v-if="query.trim() && visible.length"
+        class="plain"
+        type="button"
+        @click="emit('change', visible.length === tools.length ? [] : visible)"
+      >
+        仅选匹配项
+      </button>
       <button type="button" class="plain ml" :disabled="!value?.length" @click="emit('change', [])">
         恢复全部
       </button>
@@ -62,6 +70,9 @@ function toggle(t: string) {
   color: var(--muted);
   font-size: 14px;
 }
+.tool-header {
+  flex-wrap: wrap;
+}
 .tool-header,
 .tool-line {
   gap: 8px;
@@ -74,6 +85,8 @@ function toggle(t: string) {
   flex: none;
 }
 .mcp-tools .searchbar {
+  flex: none;
+  max-width: none;
   width: 100%;
 }
 .mcp-tools .searchbar input {

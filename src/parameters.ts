@@ -1,3 +1,4 @@
+import { roles } from './roles'
 import { shallowRef } from 'vue'
 import type { AppNotice } from './codepaw'
 import { calendarDay } from './timeZone'
@@ -156,9 +157,20 @@ export function renderParams(s: string, labels: Values) {
     Object.hasOwn(labels, key.trim()) ? labels[key.trim()] : raw,
   )
 }
-export type Template = { text: string; refs: string[]; params?: Parameter[] }
-export function resolveParameters(source: Template, input: Values = {}, strict = false, editing?: Resource, at = Date.now()) {
-  const entries = expandResources(source.refs, editing).entries
+export type Template = { roleId?: string; text: string; refs: string[]; params?: Parameter[] }
+export function resolveParameters(
+  source: Template,
+  input: Values = {},
+  strict = false,
+  editing?: Resource,
+  at = Date.now(),
+) {
+  const role = source.roleId ? roles.value.find((r) => r.id === source.roleId) : undefined
+  if (source.roleId && !role) throw Error('执行角色已失效，请重新选择')
+  const roots = role ? [...source.refs, ...role.groups.flatMap((g) => g.members)] : source.refs
+  // The task backend checks 512 KiB on the rendered input. A demand
+  // document contributes only its index, not the full body.
+  const entries = expandResources(roots, editing, role ? Infinity : 128000).entries
   const byId = new Map(entries.map((r) => [r.id, r]))
   const fields = new Map<string, Parameter>()
   const values: Values = Object.create(null),
@@ -178,7 +190,7 @@ export function resolveParameters(source: Template, input: Values = {}, strict =
     if (strict) validateParam(p, value, true)
     let label = p.kind === 'multi' ? selectedValues(value).join('、') : value
     if (p.kind === 'resource' && value) {
-      const linked = expandResources([value], editing).entries
+      const linked = expandResources([value], editing, role ? Infinity : 128000).entries
       if (linked.some((r) => r.skill || r.mcp || r.builtin || r.kind === '分组'))
         throw Error('资源参数只能选择普通资料，技能和 MCP 请显式引用')
       label = linked[0].name
@@ -192,6 +204,13 @@ export function resolveParameters(source: Template, input: Values = {}, strict =
   }
   source.params?.forEach(add)
   for (const r of entries) r.params?.forEach(add)
+  if (role)
+    for (const p of definitions(
+      role.description.map((p) => p.text || '').join('\n'),
+      [],
+      [...fields.values()],
+    ))
+      add({ ...p, required: false })
   const checked = new Set<string>(),
     path = new Set<string>()
   function check(id: string) {
@@ -219,7 +238,7 @@ export function resolveParameters(source: Template, input: Values = {}, strict =
     )
     .filter(Boolean)
     .join('\n\n')
-  if (context.length > 128000) throw Error('资源展开后超过 128,000 字符，请减少引用')
+  if (!role && context.length > 128000) throw Error('资源展开后超过 128,000 字符，请减少引用')
   return { fields: [...fields.values()], values, labels, entries, text, context }
 }
 
@@ -227,7 +246,12 @@ export function inheritedParameters(source: Template, editing?: Resource) {
   // Follow default resource selections as well as direct links, so a nested
   // date (for example) is never inferred as text by an outer template.
   const links = source.params?.filter((p) => p.kind === 'resource')
-  const { entries } = resolveParameters({ text: '', refs: source.refs, params: links }, {}, false, editing)
+  const { entries, fields: resolved } = resolveParameters(
+    { text: '', refs: source.refs, params: links, roleId: source.roleId },
+    {},
+    false,
+    editing,
+  )
   const fields = new Map<string, Parameter>()
   for (const entry of entries) {
     for (const p of entry.params || []) {
@@ -236,6 +260,10 @@ export function inheritedParameters(source: Template, editing?: Resource) {
       else if (p.required) previous.required = true
     }
   }
+  if (source.roleId)
+    for (const p of resolved) {
+      if (!fields.has(p.name) && !links?.some((l) => l.name === p.name)) fields.set(p.name, p)
+    }
   return [...fields.values()]
 }
 

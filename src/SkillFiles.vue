@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import InfoHint from './InfoHint.vue'
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { call } from 'mygo-runtime'
-import { File, FolderOpen, Plus, RefreshCw, Undo2, X } from 'lucide-vue-next'
+import { ChevronRight, File, Folder, FolderOpen, Plus, RefreshCw, Undo2, X } from 'lucide-vue-next'
 import { message, openProjectFolder } from './board'
 import ChoiceMenu from './ChoiceMenu.vue'
 import type { Resource } from './resources'
 
-const props = defineProps<{ item: Resource; editable?: boolean }>()
+const props = defineProps<{ item: Resource; saving: boolean }>()
 const emit = defineEmits<{ reload: []; error: [text: string] }>()
 const destination = ref('references')
 const folders = [
@@ -28,12 +28,13 @@ function toggle(name: string) {
   else (edits.remove ??= []).push(name)
 }
 async function add() {
-  const item = props.item
+  const id = props.item.id
   const folder = destination.value
   emit('error', '')
   try {
     const result = await call<Record<string, string> | null>('Board.PickSkillFiles')
-    if (!result || item !== props.item) return
+    const item = props.item
+    if (!result || id !== item.id) return
     const additions: Record<string, string> = {}
     for (const [name, token] of Object.entries(result)) {
       const path = folder + '/' + name
@@ -47,109 +48,196 @@ async function add() {
     emit('error', message(e))
   }
 }
+const collapsed = ref(new Set<string>())
+const selected = ref(''),
+  body = ref(''),
+  issue = ref('')
+const entries = computed(() => {
+  const seen = new Set<string>()
+  const out: { path: string; name: string; group: boolean; depth: number }[] = []
+  for (const file of [...files.value].sort()) {
+    const parts = file.split('/')
+    for (let i = 0; i < parts.length; i++) {
+      const path = parts.slice(0, i + 1).join('/')
+      const group = i < parts.length - 1
+      if (!seen.has(path)) {
+        out.push({ path, name: parts[i], group, depth: i })
+        seen.add(path)
+      }
+      if (group && collapsed.value.has(path)) break
+    }
+  }
+  return out
+})
+let version = 0
+async function read(file: string) {
+  const id = ++version
+  selected.value = file
+  issue.value = body.value = ''
+  const r = props.item
+  if (!r.revision || r.skillEdits?.import || r.skillEdits?.add?.[file]) {
+    issue.value = '保存到资源库后可预览此文件'
+    return
+  }
+  try {
+    const text = await call<string>('Board.SkillFileText', r.id, r.skill!.hash, file)
+    if (id === version) body.value = text || '（空文件）'
+  } catch (e) {
+    if (id === version) issue.value = message(e)
+  }
+}
+watch(
+  () => props.item.skill?.hash,
+  () => {
+    if (!selected.value) return
+    if (!files.value.includes(selected.value)) selected.value = ''
+    else void read(selected.value)
+  },
+)
 </script>
 <template>
   <section v-if="item.skill" class="skill-files">
-    <div class="inline file-tools">
+    <div class="row file-tools">
       <strong>附属文件</strong>
       <InfoHint
         label="附属文件"
-        :text="
-          editable ? '文件保留在技能目录中，使用时按需读取。' : '可在目录中编辑文件，修改后请重新载入并保存。'
-        "
+        text="文件保留在技能目录中，使用时按需读取。修改磁盘文件后，可重新载入并核对内容。"
       />
-      <span class="lib-muted">{{ files.filter((f) => !removed(f)).length }} 个</span>
-      <template v-if="editable">
-        <div class="ml">
-          <ChoiceMenu
-            kind="field"
-            label="添加到"
-            :options="folders"
-            :value="destination"
-            @change="destination = $event"
-          />
-        </div>
-        <button type="button" class="plain lib-add" @click="add"><Plus :size="16" />添加文件</button>
-      </template>
-      <template v-else>
-        <button type="button" class="plain ml" @click="openProjectFolder(item.skill.dir)">
+      <template v-if="item.revision">
+        <button class="plain ml" :disabled="saving" @click="openProjectFolder(item.skill.dir)">
           <FolderOpen :size="16" />打开目录
         </button>
-        <button type="button" class="plain" title="读取磁盘上的技能，预览并保存修改" @click="emit('reload')">
+        <button class="plain" :disabled="saving" @click="emit('reload')">
           <RefreshCw :size="15" />重新载入
         </button>
       </template>
     </div>
-    <div v-if="files.length" class="file-list scroll">
-      <div v-for="file of files" :key="file" class="row skill-file">
-        <File :size="15" />
-        <span :class="['truncate', { removed: removed(file) }]" :title="file">{{ file }}</span>
-        <small v-if="item.skillEdits?.add?.[file]" class="accent">待添加</small>
-        <button
-          v-if="editable"
-          type="button"
-          class="icon ml"
-          :title="(removed(file) ? '恢复 ' : '移除 ') + file"
-          @click="toggle(file)"
-        >
-          <Undo2 v-if="removed(file)" /><X v-else />
-        </button>
+    <div class="row file-tools">
+      <ChoiceMenu
+        kind="field"
+        label="添加到"
+        :options="folders"
+        :value="destination"
+        @change="destination = $event"
+      />
+      <button class="plain lib-add" :disabled="saving" @click="add"><Plus :size="16" />添加文件</button>
+    </div>
+    <div v-if="files.length" class="files-grid">
+      <div class="file-list scroll">
+        <div v-for="entry of entries" :key="entry.path" class="row skill-file">
+          <button
+            v-if="entry.group"
+            class="plain file"
+            :aria-expanded="!collapsed.has(entry.path)"
+            :style="{ paddingLeft: 8 + entry.depth * 12 + 'px' }"
+            @click="collapsed.has(entry.path) ? collapsed.delete(entry.path) : collapsed.add(entry.path)"
+          >
+            <ChevronRight :size="12" :class="{ open: !collapsed.has(entry.path) }" /><Folder
+              :size="15"
+            /><span class="truncate">{{ entry.name }}</span>
+          </button>
+          <template v-else>
+            <button
+              class="plain file"
+              :class="{ picked: selected === entry.path, removed: removed(entry.path) }"
+              :title="entry.path"
+              :aria-label="entry.path"
+              :style="{ paddingLeft: 8 + entry.depth * 12 + 'px' }"
+              @click="read(entry.path)"
+            >
+              <File :size="15" /><span class="truncate">{{ entry.name }}</span>
+            </button>
+            <button
+              class="icon"
+              :disabled="saving"
+              :title="(removed(entry.path) ? '恢复 ' : '移除 ') + entry.path"
+              @click="toggle(entry.path)"
+            >
+              <Undo2 v-if="removed(entry.path)" /><X v-else />
+            </button>
+          </template>
+        </div>
+      </div>
+      <div class="file-preview scroll">
+        <p class="lib-muted">{{ selected || '尚未选择文件' }}</p>
+        <pre v-if="selected">{{ issue || body }}</pre>
       </div>
     </div>
-    <span class="lib-muted" v-if="editable && files.length">请核对脚本及配置来源。</span>
+    <span v-else class="lib-muted">暂无附属文件</span>
   </section>
 </template>
 <style scoped>
 .skill-files {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 10px;
+  gap: 14px;
   font-size: 14px;
-}
-.skill-files strong {
-  color: var(--text);
-  font-weight: 540;
-  font-size: 15px;
 }
 .file-tools {
-  display: flex;
   flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
-.file-tools button {
-  font-size: 14px;
 }
 .file-tools :deep(.choice-trigger.field) {
   width: auto;
-  padding: 7px 10px;
-  gap: 10px;
+  gap: 12px;
+  padding: 6px 10px;
+}
+.files-grid {
+  display: grid;
+  grid-template-columns: minmax(170px, 34%) minmax(0, 1fr);
+  border: 1px solid var(--edge);
+  border-radius: var(--radius-menu);
+  overflow: hidden;
 }
 .file-list {
-  max-height: 180px;
   display: flex;
   flex-direction: column;
   gap: 5px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-item);
-  padding: 8px 12px;
+  padding: 8px;
   background: var(--side);
+  max-height: 48vh;
 }
 .skill-file {
-  min-height: 28px;
+  gap: 4px;
   flex: none;
-  gap: 8px;
+}
+.file {
+  font-size: 13px;
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+  justify-content: start;
+  gap: 6px;
+  min-height: 31px;
   color: var(--normal);
 }
-.skill-file > svg {
-  color: var(--muted);
+.file .open {
+  transform: rotate(90deg);
 }
-.removed {
+.file.removed {
   text-decoration: line-through;
   color: var(--muted);
 }
-.skill-files .lib-muted {
+.file-preview {
+  padding: 12px 16px;
+  min-height: 160px;
+  max-height: 48vh;
+  overflow-wrap: anywhere;
+}
+.file-preview p {
+  margin: 0;
+}
+pre {
+  white-space: pre-wrap;
+  user-select: text;
   font-size: 13px;
-  line-height: 1.6;
+  line-height: 1.65;
+}
+@container detail (max-width:600px) {
+  .files-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .file-list {
+    max-height: 220px;
+  }
 }
 </style>

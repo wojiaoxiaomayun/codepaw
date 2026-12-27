@@ -15,6 +15,8 @@ import { hasDraft, quoteLabel, type Draft } from './draft'
 import { shortLabel } from './textPreview'
 import { pastePreview } from './pastes'
 import { useListOrder } from './listOrder'
+import RolePicker from './RolePicker.vue'
+import { liveRole, setRole } from './roleTurns'
 
 const props = defineProps<{ s: Session }>()
 const emit = defineEmits<{ edit: [] }>()
@@ -60,6 +62,12 @@ function edit(item: QueuedMessage) {
   const { s } = props
   if (hasDraft(s.draft) || s.sending === item.id) return
   removeQueued(s, item)
+  if(item.draft.role !== undefined) {
+    const role=liveRole(item.draft.role)
+    if (!item.draft.role || role) setRole(s,role)
+    else s.role=item.draft.role
+    delete item.draft.role
+  }
   s.draft = item.draft
   emit('edit')
 }
@@ -115,6 +123,7 @@ function edit(item: QueuedMessage) {
           <span class="number">{{ i + 1 }}</span>
         </template>
         <span class="truncate" :title="summary(item.draft)">{{ summary(item.draft) }}</span>
+        <RolePicker v-if="s.sending!==item.id && (s.role || item.draft.role || s.queuePaused)" :session="s" :draft="item.draft" queued/>
         <button
           v-if="s.active"
           class="icon"
@@ -217,7 +226,17 @@ function edit(item: QueuedMessage) {
 }
 @container (max-width: 450px) {
   .queue-items {
-    max-height: 60px;
+    max-height: 78px;
+  }
+  .queued:has(.queued-role) {
+    flex-wrap:wrap;
+    padding-block:4px;
+  }
+  .queued:has(.queued-role) > .truncate {
+    flex-basis:calc(100% - 58px);
+  }
+  .queued :deep(.queued-role) {
+    max-width:calc(100% - 100px);
   }
 }
 </style>

@@ -17,10 +17,17 @@ async (page) => {
         return () => {}
       },
       call: async (m, method, body) => {
-        if (m === 'Board.WindowIcon' || m === 'Board.SyncShortcuts') return false
+        if (m === 'Board.WorkspaceChanges')
+          return {
+            version: 1,
+            records: { resources: [], todos: [], tasks: [], runs: [] },
+            state: { todosImported: '1', timeZone: 'Asia/Shanghai' },
+          }
+        if (m === 'Board.PutDraftFiles') return crypto.randomUUID()
         if (method === 'account/rateLimits/read') return JSON.stringify({ rateLimits: {} })
         if (m === 'Board.Connect') return
         if (m === 'Board.Projects') return projects
+        if (m !== 'Board.Request') return false
         const p = JSON.parse(body)
         window.calls.push({ method, ...p })
         const json = JSON.stringify
@@ -170,8 +177,11 @@ async (page) => {
   await rows.filter({ hasText: '/skills' }).click()
   await rows.filter({ hasText: 'ui-check' }).waitFor()
   check((await rows.count()) === 1, 'disabled skill')
+  const skillSearch = menu.getByRole('combobox', { name: '搜索技能' })
+  await skillSearch.fill('检查界面')
+  await menu.getByRole('button', { name: '全局' }).click()
   await menu.screenshot({ path: 'build/skills-test.png' })
-  await text.press('Enter')
+  await skillSearch.press('Enter')
   await entry.locator('.attachment.skill').waitFor()
   await text.press('Enter')
   const pane = page.locator('.pane').first(),

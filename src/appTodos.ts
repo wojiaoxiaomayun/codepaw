@@ -1,3 +1,4 @@
+import { executionRole, checkExecutionRole, roleLabel } from './appRoles'
 import { call } from 'mygo-runtime'
 import { attach, hasDraft, textExtensions, type Draft } from './draft'
 import { decodeFiles } from './localFiles'
@@ -54,6 +55,7 @@ import {
 function todoMeta(t: Todo) {
   return {
     id: t.id,
+    roleId: t.roleId,
     revision: t.revision,
     title: safeText(t.title).split('\n')[0].slice(0, 100),
     done: t.done,
@@ -71,6 +73,7 @@ function idle(t: Todo) {
 function details(t: Todo) {
   return {
     待办: safeText(t.title),
+    执行角色: roleLabel(t.roleId),
     项目: t.cwd || '无项目',
     目标会话: t.target?.id || '新建会话',
     附件: t.files?.names,
@@ -140,6 +143,7 @@ const options: Field[] = [
   'title',
   'path',
   'target',
+  'roleId',
   'model',
   'effort',
   'access',
@@ -158,6 +162,7 @@ for (const update of [false, true]) {
     async (p, c) => {
       if (update && Object.keys(p).length === 2) fail('请指定要更新的内容')
       const t = update ? idle(find(todos.value, p)) : undefined
+      const role = executionRole(t?.roleId, p.roleId)
       const samePath = t && (p.path === undefined || normalize(p.path) === normalize(t.cwd))
       const path = samePath ? t.cwd : p.path ? project(p.path) : ''
       if (path && c.grant.role !== 'chat' && !c.grant.paths?.some((x) => normalize(x) === normalize(path)))
@@ -208,6 +213,7 @@ for (const update of [false, true]) {
           移除附件: p.removeFiles,
           项目: path || '无项目',
           目标会话: target?.id || '新建会话',
+          执行角色: roleLabel(role?.id),
           ...configDetails(settings),
           引用: entries.map((r) => r.kind + ' · ' + r.name).join('、') || '无',
         })
@@ -228,7 +234,8 @@ for (const update of [false, true]) {
           fail(errors.join('、') || '未读取到全部附件')
         await c.check()
       }
-      const next = await saveTodo(draft, path, settings, t, target)
+      checkExecutionRole(role)
+      const next = await saveTodo(draft, path, settings, t, target, role?.id ?? '')
       return { ...todoMeta(next), ...(c.grant.role === 'chat' ? next.options : {}), files: next.files?.names }
     },
   )
@@ -277,6 +284,7 @@ for (const batch of [false, true]) {
         })
       const items = get()
       if (destination && normalize(destination) !== normalize(items[0].cwd)) project(destination)
+      const selectedRoles = items.map((t) => executionRole(t.roleId))
       const entries = references(items.flatMap((t) => t.resourceIds ?? []))
       await c.confirm({
         执行顺序: items.map(details),
@@ -285,6 +293,7 @@ for (const batch of [false, true]) {
         队列: paused.value && queuedTodos.value.length ? '已暂停，等待继续' : '按并发上限调度',
       })
       checkDependencies(entries)
+      selectedRoles.forEach(checkExecutionRole)
       const current = get()
       const first = current[0]
       if (destination && normalize(destination) !== normalize(first.cwd)) {

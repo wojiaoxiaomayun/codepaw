@@ -63,7 +63,7 @@ export function taskMcp(ids: string[], entries: Resource[]) {
   const snapshot = new Map(entries.map((r) => [r.id, r]))
   return dependencies(ids, (id) => snapshot.get(id))
 }
-export function resolveMcp(current?: McpSelection, draft?: Draft, app = false) {
+export function resolveMcp(current?: McpSelection, draft?: Draft, app = false, role?: Record<string, string[]>) {
   const ids = draft?.files.flatMap((f) => (f.kind === 'resource' && f.data ? [f.data] : [])) || []
   const deps = dependencies(ids, byId)
   const selection: McpSelection = { ...current, ...draft?.mcp }
@@ -77,11 +77,35 @@ export function resolveMcp(current?: McpSelection, draft?: Draft, app = false) {
       else selection[id] = common
     } else selection[id] = tools && tools.length ? tools : explicit || []
   }
+  // Keep the session's own settings separate. Role services exist only for
+  // this turn, including when they overlap with a skill explicitly attached.
+  const persistent = { ...selection }
+  for (const [id, tools] of Object.entries(role || {})) {
+    const service = byId(id)
+    if (!service?.mcp || service.builtin) {
+      error = '角色关联的 MCP 服务已失效，请重新选择'
+      continue
+    }
+    const explicit = draft?.mcp?.[id] ?? current?.[id]
+    if (explicit === false) {
+      error = service.name + ' 已在会话中关闭，请调整 MCP 设置或角色'
+      continue
+    }
+    const attached = deps[id]
+    let wanted = tools
+    if (attached) wanted = !tools.length || !attached.length ? [] : [...new Set([...tools, ...attached])]
+    if (explicit?.length) {
+      const common = wanted.length ? wanted.filter((t) => explicit.includes(t)) : explicit
+      if (!common.length) error = service.name + ' 与当前工具范围冲突 · ' + wanted.join('、')
+      else selection[id] = common
+    } else selection[id] = wanted
+  }
   const config: Plan = {}
   for (const id of Object.keys(selection)) {
     if (!byId(id)?.mcp || byId(id)?.builtin) {
       if (draft?.mcp?.[id] || deps[id]) error = '关联的 MCP 服务已失效，请重新选择'
       delete selection[id]
+      delete persistent[id]
     }
   }
   for (const r of mcpServers.value) {
@@ -95,7 +119,7 @@ export function resolveMcp(current?: McpSelection, draft?: Draft, app = false) {
     config[r.id] = { revision: r.revision, enabled, tools }
   }
   const key = Object.keys(config).length ? JSON.stringify(config) : ''
-  return { selection, deps, config: key ? config : undefined, key: app ? key + ':app' : key, error }
+  return { selection: persistent, deps, config: key ? config : undefined, key: app ? key + ':app' : key, error }
 }
 
 export async function probeService(item: Resource, check?: () => Promise<void>) {

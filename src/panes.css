@@ -657,37 +657,6 @@ main:has(.terminal-panel.expanded) .workspace {
   background: var(--text);
   color: var(--surface);
 }
-.follow-actions {
-  flex-shrink: 0;
-  flex-wrap: wrap;
-  max-width: 100%;
-  gap: 4px;
-}
-.follow-actions button {
-  font-size: 12px;
-}
-@container (max-width: 755px) {
-  .follow-actions.empty {
-    display: none;
-  }
-}
-@container (max-width: 485px) {
-  .tools:has(.follow-actions:not(.empty)) .shortcut {
-    display: none;
-  }
-  .follow-actions button {
-    padding-inline: 4px;
-  }
-}
-@container (max-width: 350px) {
-  .follow-actions svg,
-  .tools:has(.follow-actions) .changes span {
-    display: none;
-  }
-  .tools:has(.follow-actions) .changes svg {
-    display: block;
-  }
-}
 .changes {
   font-size: 12px;
 }
@@ -804,7 +773,6 @@ main:has(.terminal-panel.expanded) .workspace {
   }
 }
 @container (max-width:325px) {
-  .changes svg,
   .mini p,
   .tools .tag {
     display: none;
@@ -864,11 +832,6 @@ main:has(.terminal-panel.expanded) .workspace {
   }
   .git-pending .git-branch {
     max-width: none;
-  }
-}
-@container (max-width: 235px) {
-  .tools {
-    flex-wrap: wrap;
   }
 }
 @media (max-width: 1040px) {

@@ -81,6 +81,14 @@ export function commandSummary(command: string) {
 }
 
 export function stepTitle(i: Item) {
+  if (i.type === 'mcpToolCall' && i.server === 'codepaw_refs' && i.tool === 'read_role_resource') {
+    const output = outputContent(i)
+    try {
+      const page = JSON.parse(typeof output === 'string' ? output : output[0]?.text || '')
+      if (typeof page.name === 'string') return '已读角色资料 · ' + page.name
+    } catch { /* Pending and rejected requests have no document page. */ }
+    return i.error || i.status === 'failed' ? '读取角色资料失败' : '读取角色资料'
+  }
   const actions = i.commandActions
     ?.map((a) => {
       if (a.type === 'read') return '读取 ' + (a.path || a.name || '文件')

@@ -8,6 +8,7 @@ import './appProjects'
 import './appCommands'
 import './appTodos'
 import './appResources'
+import './appRoles'
 import './appTasks'
 import './appSettings'
 import './appServices'
@@ -70,11 +71,14 @@ async function dispatch(notice: AppNotice, g: AppGrant, { threadId, tool, args }
     notice,
     grant: g,
     check,
-    confirm: async (details) => {
+    confirm: async (details, identifiers) => {
       if (g.role !== 'chat') fail('任务不能执行此操作')
       await check()
       const summary = Object.fromEntries(Object.entries(details).filter(([, value]) => value !== undefined))
-      if (policyFor(a) === review && !(await approveApp(notice, g.title || g.threadId, a.title, summary)))
+      if (
+        policyFor(a) === review &&
+        !(await approveApp(notice, g.title || g.threadId, a.title, summary, identifiers))
+      )
         fail('用户已拒绝或授权已失效，请停止操作')
       await refreshStore()
       await check()

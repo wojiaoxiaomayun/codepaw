@@ -322,18 +322,26 @@ func TestLocalStream(t *testing.T) {
 			t.Fatalf("fixture missing for %q", q)
 		}
 	}
-	skills := request[struct {
+	// The initial composer has no project, but must still see CODEX_HOME/skills.
+	list, err := board.Request(context.Background(), "skills/list", `{"cwds":[],"forceReload":true}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var skills struct {
 		Data []struct {
 			Skills []struct {
-				Name, Path string
-				Enabled    bool
+				Name, Path, Scope string
+				Enabled           bool
 			}
 		}
-	}](t, c, "skills/list", object{"cwds": []string{root}})
+	}
+	if err := json.Unmarshal([]byte(list), &skills); err != nil {
+		t.Fatal(err)
+	}
 	foundSkill := false
 	for _, row := range skills.Data {
 		for _, sk := range row.Skills {
-			if sk.Name == "cb-test" && sk.Enabled {
+			if sk.Name == "cb-test" && sk.Enabled && sk.Scope != "repo" {
 				foundSkill = true
 				skillPath = sk.Path
 			}

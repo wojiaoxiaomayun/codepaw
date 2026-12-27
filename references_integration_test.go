@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -26,7 +27,8 @@ func TestLocalReferenceTool(t *testing.T) {
 	}
 	root := t.TempDir()
 	var source atomic.Value
-	var count, reads atomic.Int32
+	var count, reads, roleReads atomic.Int32
+	keyPattern := regexp.MustCompile(`[A-Z2-7]+-R1`)
 	mock := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !strings.HasSuffix(r.URL.Path, "/responses") {
 			w.WriteHeader(404)
@@ -36,7 +38,21 @@ func TestLocalReferenceTool(t *testing.T) {
 		payload := string(raw)
 		n := count.Add(1)
 		item := object{"type": "message", "role": "assistant", "id": fmt.Sprintf("msg_%d", n), "content": []object{{"type": "output_text", "text": "done"}}, "phase": "final_answer"}
-		if strings.Contains(payload, "find-context") {
+		if strings.Contains(payload, "find-role-document") {
+			if strings.Contains(payload, "function_call_output") {
+				if !strings.Contains(payload, "ROLE_ON_DEMAND") {
+					output := payload[strings.Index(payload, "function_call_output"):]
+					t.Errorf("role tool did not return document: %s", output[:min(len(output), 500)])
+				} else {
+					roleReads.Add(1)
+				}
+			} else if key := keyPattern.FindString(payload); key == "" || !strings.Contains(payload, "ROLE_DIRECT") || strings.Contains(payload, "ROLE_ON_DEMAND") || !strings.Contains(payload, "read_role_resource") {
+				t.Error("missing role index or direct content, or sent demand body early")
+			} else {
+				args, _ := json.Marshal(object{"key": key})
+				item = object{"type": "function_call", "id": "fc_role", "call_id": fmt.Sprintf("call_%d", n), "name": "read_role_resource", "namespace": "mcp__codepaw_refs", "arguments": string(args)}
+			}
+		} else if strings.Contains(payload, "find-context") {
 			if strings.Contains(payload, "function_call_output") {
 				if !strings.Contains(payload, "SOURCE_PRIVATE_TEXT") {
 					output := payload[strings.Index(payload, "function_call_output"):]
@@ -84,7 +100,8 @@ func TestLocalReferenceTool(t *testing.T) {
 		}
 		return c
 	}
-	board := &Board{rpc: start()}
+	board := testBoard(t, t.TempDir())
+	board.rpc = start()
 	defer func() { board.rpc.stop() }()
 	access := "full"
 	call := func(method string, p object) string {
@@ -107,6 +124,16 @@ func TestLocalReferenceTool(t *testing.T) {
 	run := func(id, text string, refs ...string) {
 		t.Helper()
 		p := object{"threadId": id, "input": []object{{"type": "text", "text": text}}}
+		if text == "find-role-document" {
+			mustOK(t, board.SaveResource(resource{ID: "doc", Name: "Example", Text: "ROLE_ON_DEMAND"}))
+			rev, err := board.SaveRole(role{ID: "reviewer", Name: "Reviewer", Description: []rolePart{{Text: "ROLE_DIRECT"}}, Groups: []roleGroup{{ID: "docs", Name: "Docs", Mode: "demand", Members: []string{"doc"}}}})
+			mustOK(t, err)
+			req := roleTurnRequest{ID: "reviewer", Revision: rev}
+			plan, err := board.PreviewRoleTurn(req)
+			mustOK(t, err)
+			req.Stamp = plan.Stamp
+			p["codePawRole"] = req
+		}
 		if len(refs) > 0 {
 			p["codePawReferenceIds"] = refs
 		}
@@ -142,6 +169,10 @@ func TestLocalReferenceTool(t *testing.T) {
 				t.Fatal("turn timeout")
 			}
 		}
+	}
+	run(create(), "find-role-document")
+	if roleReads.Load() != 1 {
+		t.Fatal("role document was not read")
 	}
 	src := create()
 	run(src, "SOURCE_PRIVATE_TEXT")

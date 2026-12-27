@@ -3,6 +3,7 @@ import InfoHint from './InfoHint.vue'
 import { ref } from 'vue'
 import {
   CheckSquare,
+  ContactRound,
   Library,
   MessagesSquare,
   Folder,
@@ -25,6 +26,7 @@ defineEmits<{ copy: []; open: [id: string] }>()
 const icons = {
   tasks: CalendarClock,
   todos: CheckSquare,
+  roles: ContactRound,
   resources: Library,
   projects: Folder,
   commands: SquareTerminal,

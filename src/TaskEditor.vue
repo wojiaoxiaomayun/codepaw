@@ -7,6 +7,7 @@ import {
   CalendarClock,
   ChevronRight,
   Cpu,
+  ContactRound,
   FolderOpen,
   MessagesSquare,
   Play,
@@ -17,6 +18,7 @@ import { connected, message, listThreads, type Thread } from './board'
 import ChoiceMenu from './ChoiceMenu.vue'
 import DatePicker from './DatePicker.vue'
 import TimeField from './TimeField.vue'
+import ExecutionRole from './ExecutionRole.vue'
 import SessionOptions from './SessionOptions.vue'
 import SettingSwitch from './SettingSwitch.vue'
 import ResourceLinks from './ResourceLinks.vue'
@@ -129,7 +131,12 @@ const weekdays = ['日', '一', '二', '三', '四', '五', '六']
 const ready = ref(false)
 const context = computed(() => {
   try {
-    const resolved = resolveParameters({ text: '', refs: links.value, params: form.value.params })
+    const resolved = resolveParameters({
+      text: '',
+      refs: links.value,
+      params: form.value.params,
+      roleId: form.value.roleId,
+    })
     return { entries: resolved.entries, text: resolved.context, error: '' }
   } catch (e) {
     return { text: '', entries: [], error: message(e) }
@@ -282,7 +289,10 @@ async function save(start = false) {
     const task = {
       ...t,
       history: !t.history ? '' : scope.value === 'all' ? 'all' : 'projects',
-      params: completeParameters({ text: text.value, refs: t.refs, params: t.params }, enabled.value),
+      params: completeParameters(
+        { text: text.value, refs: t.refs, params: t.params, roleId: t.roleId },
+        enabled.value,
+      ),
       plan: enabled.value ? t.plan : newPlan(),
       target: t.session === 'target' ? t.target : '',
       paths: t.history && scope.value === 'selected' ? t.paths : [],
@@ -330,6 +340,7 @@ async function save(start = false) {
             allow-app
             v-model:text="text"
             v-model:params="form.params"
+            :role-id="form.roleId"
             input-id="task-instructions"
             placeholder="描述要完成的工作，输入 {{ 插入参数、@ 引用资源、$ 选择技能。"
             required
@@ -412,7 +423,7 @@ async function save(start = false) {
         </p>
         <p v-if="context.error" class="lib-error">{{ context.error }}</p>
         <p v-if="services.length" class="lib-muted">随任务启用 MCP · {{ services.join('、') }}</p>
-        <details v-if="context.text">
+        <details v-if="context.text && !form.roleId">
           <summary>预览引用内容 · {{ context.text.length }} 字符</summary>
           <pre class="lib-preview">{{ context.text }}</pre>
         </details>
@@ -438,6 +449,10 @@ async function save(start = false) {
           <small v-if="original && form.workspace !== original.workspace && !duplicate"
             >原目录与历史文件保留在原位置。</small
           >
+          <div class="setting task-options">
+            <span class="row"><ContactRound :size="17" />执行角色</span>
+            <ExecutionRole class="ml" v-model="form.roleId" :task="form" :text="text" />
+          </div>
           <div class="setting task-options">
             <span class="row"><Cpu :size="17" />模型与权限</span>
             <div class="inline opts ml">

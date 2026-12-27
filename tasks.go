@@ -47,6 +47,7 @@ type taskDefinition struct {
 	Effort     string      `json:"effort"`
 	Session    string      `json:"session"`
 	Target     string      `json:"target"`
+	RoleID     string      `json:"roleId,omitempty"`
 	Refs       []string    `json:"refs"`
 	Params     []parameter `json:"params,omitempty"`
 	AppAccess  string      `json:"appAccess,omitempty"`
@@ -90,6 +91,17 @@ func digest(data []byte) string { return fmt.Sprintf("%x", sha256.Sum256(data)) 
 var oldHistoryWindow = regexp.MustCompile(`^(today|yesterday|week|month|[1-9][0-9]{0,2}d)$`)
 
 func taskInputs(q queryOne, t taskDefinition) ([]resource, string, error) {
+	h := sha256.New()
+	if t.RoleID != "" {
+		r, err := workRole(q, t.RoleID)
+		if err != nil {
+			return nil, "", err
+		}
+		// Sign the actual instructions and member ordering. Cosmetic edits
+		// (including a new avatar or archiving) leave the approval intact.
+		json.NewEncoder(h).Encode([]any{"role", r.ID, r.Name, r.Description, r.Groups, t.Refs})
+		t.Refs = roleRoots(t.Refs, r)
+	}
 	all := []resource{}
 	kinds := map[string]string{}
 	var visit func(string) error
@@ -131,7 +143,6 @@ func taskInputs(q queryOne, t taskDefinition) ([]resource, string, error) {
 			}
 		}
 	}
-	h := sha256.New()
 	if t.AutoLearn {
 		json.NewEncoder(h).Encode("autoLearn")
 	}
@@ -145,7 +156,13 @@ func taskInputs(q queryOne, t taskDefinition) ([]resource, string, error) {
 		json.NewEncoder(h).Encode([]string{"codepaw_app", t.AppAccess})
 	}
 	for _, r := range all {
+		if t.RoleID != "" {
+			json.NewEncoder(h).Encode([]any{r.ID, r.Kind, r.Name, r.Refs, r.Text, r.Tags})
+		}
 		if r.Kind == "MCP" {
+			if t.RoleID != "" && r.MCP != nil && len(r.MCP.Allowed) == 0 {
+				json.NewEncoder(h).Encode(r.MCP.Tools)
+			}
 			signature, err := mcpSignature(r)
 			if err != nil {
 				return nil, "", fmt.Errorf("%w · %s · %v", errConfirmTask, r.Name, err)
@@ -514,6 +531,9 @@ func (b *Board) ManageTask(id, revision, action string) error {
 		case "resume":
 			if t.Approval == "" {
 				return errReviewTask
+			}
+			if err := checkTaskRole(tx, t); err != nil {
+				return err
 			}
 			t.Plan.Paused = false
 			loc, err := workspaceLocation(tx)

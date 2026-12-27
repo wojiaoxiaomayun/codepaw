@@ -23,8 +23,8 @@ import {
   Minimize2,
   Paperclip,
   Plus,
+  Search,
   Shield,
-  Slash,
   Sparkles,
   X,
 } from 'lucide-vue-next'
@@ -47,20 +47,18 @@ import {
 } from './board'
 import { attach, attachResource, preview, reading, type Draft, type FileSource } from './draft'
 import { usePrediction } from './prediction'
-import PredictionMenu from './PredictionMenu.vue'
-import PromptOptimizer from './PromptOptimizer.vue'
+import DraftActions from './DraftActions.vue'
 import { chooseFiles, droppedFiles, pastedFiles } from './localFiles'
 import { longText } from './textPreview'
 import PasteEditor from './PasteEditor.vue'
 import ReplyQuotes from './ReplyQuotes.vue'
-import McpPicker from './McpPicker.vue'
 import { foldPaste, outsidePastes } from './pastes'
+import { skillSources, useSkillSuggestions, type SkillSource } from './skillSuggestions'
 import { attachThread, threadChoices } from './threadReferences'
 import {
   byId,
   expandResources,
   label as resourceLabel,
-  librarySkills,
   matches,
   previewResource,
   ordinaryResources,
@@ -230,28 +228,26 @@ type Row = {
   title?: string
   thread?: boolean
   previewPath?: string
-  source?: string
-}
-type Skill = {
-  name: string
-  path: string
-  enabled: boolean
-  description: string
-  shortDescription?: string
-  scope?: string
-}
-function skillSource(s: Skill) {
-  if (s.scope === 'repo' || (!s.scope && s.path.toLowerCase().startsWith(props.cwd.toLowerCase() + '\\')))
-    return '项目'
-  if (s.scope === 'system') return '内置'
-  if (s.scope === 'admin') return '管理员'
-  if (s.scope === 'plugin') return '插件'
-  return '全局'
+  source?: SkillSource
+  tag?: string
 }
 type Result = { path: string; match_type: string }
 const match = ref<Match>()
-const files = ref<Result[]>([]),
-  skills = ref<Skill[]>([])
+const files = ref<Result[]>([])
+const skillSearch = ref<HTMLInputElement>()
+const skillOpen = computed(() => match.value?.kind === 'skill')
+const {
+  source: skillSource,
+  query: skillQuery,
+  groups: skillGroups,
+  rows: skillRows,
+  loading: skillLoading,
+  status: skillStatus,
+} = useSkillSuggestions(
+  props,
+  () => (skillOpen.value ? match.value?.query : undefined),
+  () => replace(''),
+)
 const filters = ['全部', '文件', '会话', '资源'] as const
 const filter = ref<(typeof filters)[number]>('全部')
 const threads = ref<Thread[]>([])
@@ -263,10 +259,32 @@ const heading = computed(() =>
     ? '先选择项目'
     : match.value?.kind === 'command'
       ? '快捷命令'
-      : (match.value?.kind === 'skill' ? '可用技能' : '项目文件') +
-        ' · ' +
-        (props.cwd ? nameOf(props.cwd) : '资源库'),
+      : skillOpen.value
+        ? '技能 · ' + skillSource.value
+        : '项目文件 · ' + nameOf(props.cwd),
 )
+function searchSkills() {
+  skillSearch.value?.focus({ preventScroll: true })
+  skillSearch.value?.select()
+}
+function clearSkillSearch() {
+  skillQuery.value = ''
+  searchSkills()
+}
+function skillKeys(event: KeyboardEvent) {
+  if (event.isComposing || event.keyCode === 229) return
+  if (event.key === 'Escape') {
+    event.preventDefault()
+    event.stopPropagation()
+    close()
+    focusInput()
+  } else if (
+    ['ArrowUp', 'ArrowDown'].includes(event.key) ||
+    (event.target === skillSearch.value && event.key === 'Enter')
+  ) {
+    keys(event)
+  }
+}
 
 function inspect() {
   const range = selection()
@@ -292,7 +310,8 @@ function close() {
   match.value = undefined
   filter.value = '全部'
 }
-function blur() {
+function blur(event: FocusEvent) {
+  if (event.relatedTarget instanceof Node && menu.value?.contains(event.relatedTarget)) return
   // Let the preview take focus for native text selection and its context menu.
   if (document.querySelector<HTMLElement>('.source-peek:popover-open')?.dataset.picker !== id) close()
 }
@@ -437,36 +456,7 @@ const fileRows = computed<Row[]>(() => {
   }
   if (m.kind === 'command')
     return commands().filter((row) => (row.label + ' ' + row.note).toLowerCase().includes(q))
-  if (m.kind === 'skill') {
-    const local = librarySkills.value
-      .filter((r) => (!props.noAppSkill || !r.builtin) && matches(r, q))
-      .map((r) => ({
-        label: r.name,
-        note: r.skill?.description || '',
-        source: '资源库',
-        icon: Sparkles,
-        title: [r.skill?.description, resourceLabel(r)].filter(Boolean).join('\n'),
-        run: () => {
-          replace('')
-          attachResource(props.draft, r)
-        },
-      }))
-    const installed = skills.value
-      .filter((s) => s.enabled && (s.name + ' ' + s.description).toLowerCase().includes(q))
-      .map((s) => ({
-        label: s.name,
-        source: skillSource(s),
-        note: s.shortDescription || s.description,
-        icon: Sparkles,
-        title: s.description + '\n' + s.path,
-        run: () => {
-          replace('')
-          if (!props.draft.files.some((f) => f.kind === 'skill' && f.data === s.path))
-            props.draft.files.push({ kind: 'skill', name: s.name, data: s.path, size: 0, cwd: props.cwd })
-        },
-      }))
-    return [...local, ...installed]
-  }
+  if (m.kind === 'skill') return skillRows.value
   return files.value.map((f) => {
     const path = f.path.replaceAll('\\', '/'),
       dir = f.match_type === 'directory',
@@ -542,11 +532,12 @@ const rows = computed(() => {
   if (needsProject.value && match.value.query) return [...references, ...primary]
   return [...primary.slice(0, 3), ...references.slice(0, 4), ...primary.slice(3), ...references.slice(4)]
 })
-const searching = computed(
-  () =>
-    (busy.value && (match.value?.kind !== 'skill' || !rows.value.length)) ||
-    (threadBusy.value && !rows.value.length),
+const searching = computed(() =>
+  skillOpen.value ? skillLoading.value : busy.value || (threadBusy.value && !rows.value.length),
 )
+watch([skillSource, skillQuery], () => {
+  cursor.value = 0
+})
 
 watch([match, filter], ([m, scope], _, cleanup) => {
   threads.value = []
@@ -574,68 +565,55 @@ watch([match, filter], ([m, scope], _, cleanup) => {
   })
 })
 
-let cachedCwd = ''
 watch([match, () => props.cwd, filter], ([m, cwd, scope], _, cleanup) => {
   cursor.value = 0
   problem.value = ''
   busy.value = false
   files.value = []
-  if (m?.kind !== 'skill' || cachedCwd !== cwd) {
-    cachedCwd = ''
-    skills.value = []
-  }
-  if (!m || !cwd || m.kind === 'command' || (m.kind === 'file' && (scope === '会话' || scope === '资源')))
-    return
-  if (m.kind === 'skill' && cachedCwd === cwd) return
+  if (m?.kind !== 'file' || !cwd || scope === '会话' || scope === '资源') return
   busy.value = true
   let stale = false
   const timer = setTimeout(
     async () => {
       try {
-        if (m.kind === 'file') {
-          const result = await request<{ files: Result[] }>('fuzzyFileSearch', {
-            roots: [cwd],
-            query: m.query,
-            cancellationToken: id,
-          })
-          if (!stale)
-            files.value = result.files.filter(
-              (f) => !/^(?:[a-z]:|[\\/])|(?:^|[\\/])\.\.(?:[\\/]|$)/i.test(f.path),
-            )
-        } else {
-          const result = await request<{ data: { skills: Skill[] }[] }>('skills/list', {
-            cwds: [cwd],
-            forceReload: true,
-          })
-          if (!stale) {
-            skills.value = result.data.flatMap((r) => r.skills)
-            cachedCwd = cwd
-          }
-        }
+        const result = await request<{ files: Result[] }>('fuzzyFileSearch', {
+          roots: [cwd],
+          query: m.query,
+          cancellationToken: id,
+        })
+        if (!stale)
+          files.value = result.files.filter(
+            (f) => !/^(?:[a-z]:|[\\/])|(?:^|[\\/])\.\.(?:[\\/]|$)/i.test(f.path),
+          )
       } catch (e) {
         if (!stale) problem.value = message(e)
       } finally {
         if (!stale) busy.value = false
       }
     },
-    m.kind === 'file' && m.query ? 110 : 0,
+    m.query ? 110 : 0,
   )
   cleanup(() => {
     stale = true
     clearTimeout(timer)
   })
 })
+const menuAnchor = new ResizeObserver(place)
 function place() {
-  const el = menu.value,
-    box = root.value?.getBoundingClientRect()
+  const el = menu.value
+  const box = root.value?.getBoundingClientRect()
   if (!el || !box || !el.matches(':popover-open')) return
-  const above = box.top - 16,
-    below = innerHeight - box.bottom - 16
-  const up = above >= below || above >= 320
+  const above = box.top - 16
+  const below = innerHeight - box.bottom - 16
+  const limit = skillOpen.value ? 420 : 330
+  const up = above >= below || above >= limit - 10
+  // Leave room for the search field, filters and a full result even with a tall draft.
+  const minimum = skillOpen.value ? Math.min(195, innerHeight - 20) : 0
   el.style.width = Math.min(425, Math.max(290, box.width), innerWidth - 24) + 'px'
-  el.style.maxHeight = Math.min(330, up ? above : below) + 'px'
+  el.style.maxHeight = Math.max(minimum, Math.min(limit, up ? above : below)) + 'px'
   el.style.left = Math.max(10, Math.min(box.left, innerWidth - el.offsetWidth - 10)) + 'px'
-  el.style.top = (up ? box.top - el.offsetHeight - 6 : box.bottom + 6) + 'px'
+  const top = up ? box.top - el.offsetHeight - 6 : box.bottom + 6
+  el.style.top = Math.max(10, Math.min(top, innerHeight - el.offsetHeight - 10)) + 'px'
 }
 function outside(e: Event) {
   if (e.target instanceof Element && e.target.closest<HTMLElement>('.source-peek')?.dataset.picker === id)
@@ -643,12 +621,23 @@ function outside(e: Event) {
   if (e.target instanceof Node && !root.value?.contains(e.target)) close()
 }
 function cleanup() {
+  menuAnchor.disconnect()
   window.removeEventListener('scroll', place, true)
   window.removeEventListener('resize', place)
   window.removeEventListener('pointerdown', outside, true)
 }
 watch(
-  [match, filter, () => rows.value.length, searching, problem, threadError],
+  [
+    match,
+    filter,
+    skillSource,
+    skillQuery,
+    () => rows.value.length,
+    searching,
+    problem,
+    threadError,
+    skillStatus,
+  ],
   () => {
     const el = menu.value
     if (!el) return
@@ -659,6 +648,7 @@ watch(
     }
     if (!el.matches(':popover-open')) {
       el.showPopover()
+      if (root.value) menuAnchor.observe(root.value)
       window.addEventListener('scroll', place, true)
       window.addEventListener('resize', place)
       window.addEventListener('pointerdown', outside, true)
@@ -671,6 +661,11 @@ watch(
 onBeforeUnmount(cleanup)
 function keys(e: KeyboardEvent) {
   if (e.isComposing || e.keyCode === 229) return
+  if (skillOpen.value && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') {
+    e.preventDefault()
+    searchSkills()
+    return
+  }
   if (window.mygo?.platform === 'win32' && e.ctrlKey && !e.altKey && e.key.toLowerCase() === 'v')
     waitForPaste()
   if (match.value && !e.shiftKey && ['Escape', 'ArrowDown', 'ArrowUp', 'Enter', 'Tab'].includes(e.key)) {
@@ -844,55 +839,72 @@ function keys(e: KeyboardEvent) {
       @keyup.home="inspect"
       @keyup.end="inspect"
     ></textarea>
-    <div :class="['row', session ? 'tools' : 'entry-tools']">
-      <div class="draft-actions">
-        <slot name="access" />
-        <span v-if="$slots.access" class="access-divider" aria-hidden="true" />
-        <button
-          class="icon add-file"
-          title="添加文件或图片，也可以拖放或粘贴。文档等文件将引用本地路径"
-          aria-label="添加附件"
-          @click="pick"
-        >
-          <Paperclip />
-        </button>
-        <button
-          class="icon shortcut"
-          title="引用文件或会话  @"
-          aria-label="引用文件或会话"
-          @click="insert('@')"
-        >
-          <AtSign />
-        </button>
-        <button class="icon shortcut" title="快捷命令  /" aria-label="快捷命令" @click="insert('/')">
-          <Slash />
-        </button>
-        <McpPicker v-if="!editing" :draft="draft" :session="session" />
-      </div>
-      <div v-if="intro || (session && !editing)" class="row writing-actions">
-        <PromptOptimizer
-          :draft="draft"
-          :session="session"
-          :cwd="cwd"
-          @open="dismissPrediction"
-          @apply="applyOptimization"
-        />
-        <PredictionMenu
-          :key="session?.threadId + '/' + session?.completedTurnId"
-          :session="session"
-          @open="dismissPrediction"
-          @insert="insertPrediction"
-        />
-      </div>
-      <slot name="actions" />
+    <div :class="['row', session ? 'tools' : 'entry-tools', { 'composer-tools': $slots.settings }]">
+      <DraftActions
+        :draft="draft"
+        :session="session"
+        :intro="intro"
+        :editing="editing"
+        :cwd="cwd"
+        @attach="pick"
+        @insert="insert"
+        @open="dismissPrediction"
+        @apply="applyOptimization"
+        @predict="insertPrediction"
+      >
+        <template #access><slot name="access" /></template>
+        <template #actions><slot name="actions" /></template>
+      </DraftActions>
       <div v-if="$slots.settings" class="row composer-end ml">
-        <slot name="settings" />
-        <slot />
+        <slot name="role" />
+        <div class="row model-send">
+          <slot name="settings" />
+          <slot />
+        </div>
       </div>
       <slot v-else />
     </div>
     <div popover="manual" ref="menu" class="suggest" :data-source-root="cwd" @mousedown.prevent>
-      <div class="row menu-heading">
+      <div v-if="skillOpen" class="skill-header" @keydown="skillKeys" @focusout="blur">
+        <div class="searchbar skill-search">
+          <Search aria-hidden="true" />
+          <input
+            ref="skillSearch"
+            v-model="skillQuery"
+            placeholder="搜索技能名称或描述"
+            aria-label="搜索技能"
+            aria-keyshortcuts="Control+F"
+            role="combobox"
+            aria-autocomplete="list"
+            aria-expanded="true"
+            :aria-controls="id"
+            :aria-activedescendant="rows.length ? id + '-' + cursor : undefined"
+            @mousedown.stop
+          />
+          <button
+            v-if="skillQuery"
+            type="button"
+            class="icon"
+            aria-label="清空技能搜索"
+            @click="clearSkillSearch"
+          >
+            <X />
+          </button>
+        </div>
+        <div class="row mention-filters skill-filters" role="group" aria-label="技能来源">
+          <button
+            v-for="mode in ['全部', ...skillSources] as const"
+            :key="mode"
+            type="button"
+            :aria-pressed="skillSource === mode"
+            @click="skillSource = mode"
+          >
+            {{ mode }}
+          </button>
+          <span class="ml">{{ rows.length }} 项</span>
+        </div>
+      </div>
+      <div v-else class="row menu-heading">
         <div v-if="match?.kind === 'file'" class="mention-filters row" role="group" aria-label="引用类型">
           <button
             v-for="mode in filters"
@@ -917,6 +929,7 @@ function keys(e: KeyboardEvent) {
         <div v-if="searching" class="row hint"><LoaderCircle :size="14" class="spin" />正在查找…</div>
         <div v-else-if="!rows.length" class="hint">
           {{
+            (skillOpen && skillStatus) ||
             problem ||
             threadError ||
             (filter === '会话'
@@ -924,49 +937,58 @@ function keys(e: KeyboardEvent) {
               : '未找到匹配项，按 Esc 关闭后可发送原文')
           }}
         </div>
-        <div
-          v-else
-          v-for="(r, i) in rows"
-          :key="r.previewPath ?? i"
-          class="suggest-item"
-          @pointermove="cursor = i"
-        >
-          <button
-            :id="id + '-' + i"
-            role="option"
-            :aria-selected="cursor === i"
-            type="button"
-            tabindex="-1"
-            :class="[
-              'suggest-row',
-              {
-                pointed: cursor === i,
-                'skill-row': match?.kind === 'skill' && !needsProject,
-                'thread-row': r.thread,
-              },
-            ]"
-            :title="r.title || r.note"
-            @click="r.run"
+        <template v-else v-for="(r, i) in rows" :key="r.previewPath ?? i">
+          <div
+            v-if="r.source && skillSource === '全部' && r.source !== rows[i - 1]?.source"
+            class="row skill-group"
+            role="presentation"
           >
-            <component :is="r.icon" :size="16" />
-            <span v-if="r.source" class="skill-title">
-              <span class="truncate">{{ r.label }}</span><span class="skill-source">{{ r.source }}</span>
-            </span>
-            <span v-else class="truncate">{{ r.label }}</span>
-            <small class="truncate">{{ r.note }}</small>
-            <CornerDownLeft class="ml" v-if="cursor === i" :size="13" />
-          </button>
-          <button
-            v-if="r.previewPath"
-            type="button"
-            class="suggest-eye"
-            tabindex="-1"
-            :aria-label="'预览文件 ' + r.previewPath"
-            :data-source="r.previewPath"
-          >
-            <Eye :size="15" />
-          </button>
-        </div>
+            {{ r.source }}<span>{{ skillGroups[r.source].length }}</span>
+            <span v-if="r.source === '项目内'" class="truncate ml" :title="cwd">{{ nameOf(cwd) }}</span>
+          </div>
+          <div class="suggest-item" @pointermove="cursor = i">
+            <button
+              :id="id + '-' + i"
+              role="option"
+              :aria-selected="cursor === i"
+              type="button"
+              tabindex="-1"
+              :class="[
+                'suggest-row',
+                {
+                  pointed: cursor === i,
+                  'skill-row': !!r.source,
+                  'thread-row': r.thread,
+                },
+              ]"
+              :aria-label="
+                r.source ? [r.label, r.source, r.tag, r.note].filter(Boolean).join(' · ') : undefined
+              "
+              :title="r.title || r.note"
+              @click="r.run"
+            >
+              <component :is="r.icon" :size="16" />
+              <span v-if="r.source" class="skill-title">
+                <span class="truncate">{{ r.label }}</span><span v-if="r.tag" class="skill-source">{{
+                  r.tag
+                }}</span>
+              </span>
+              <span v-else class="truncate">{{ r.label }}</span>
+              <small class="truncate">{{ r.note }}</small>
+              <CornerDownLeft class="ml" v-if="cursor === i" :size="13" />
+            </button>
+            <button
+              v-if="r.previewPath"
+              type="button"
+              class="suggest-eye"
+              tabindex="-1"
+              :aria-label="'预览文件 ' + r.previewPath"
+              :data-source="r.previewPath"
+            >
+              <Eye :size="15" />
+            </button>
+          </div>
+        </template>
       </div>
       <div v-if="match?.kind === 'file'" class="mention-hint truncate">
         {{
@@ -979,58 +1001,79 @@ function keys(e: KeyboardEvent) {
   </div>
 </template>
 <style scoped>
-.tools:has(.predict-message),
-.entry-tools:has(.predict-message) {
-  flex-wrap: wrap;
+/* Size the two ends independently of the number of visible tools. */
+.row.composer-tools {
+  container: composer-tools / inline-size;
+  flex-wrap: nowrap;
   gap: 8px;
-}
-.access-divider {
-  height: 16px;
-  width: 1px;
-  flex: none;
-  background: var(--edge);
 }
 .composer-end {
-  max-width: 100%;
+  --role-min: 108px;
+  --control-gap: 8px;
+  max-width: min(max(56%, 204px), calc(100% - 102px));
   min-width: 0;
+  gap: var(--control-gap);
+  justify-content: flex-end;
 }
-.composer-end :deep(.send) {
+.model-send {
+  flex-shrink: 0;
+  min-width: 0;
+  max-width: calc(100% - var(--role-min) - var(--control-gap));
+  gap: var(--control-gap);
+}
+.composer-end :deep(.role-select) {
+  min-width: var(--role-min);
+}
+.composer-end :deep(.session-settings span) {
   flex: none;
+  max-width: 4em;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
-.draft-actions,
-.writing-actions {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-@container (max-width: 291px) {
-  .tools:has(.session-access) :deep(.icon:is(.add-file, .mcp-trigger, .session-access)) {
-    width: 22px;
+@container composer-tools (max-width: 480px) {
+  .composer-end {
+    --role-min: 74px;
   }
-  .tools :deep(.session-settings) {
+  .composer-end :deep(.role-select) {
     padding-inline: 3px;
   }
-}
-@container (max-width: 430px) {
-  .tools :deep(.optimize-prompt svg),
-  .tools :deep(.predict-message svg) {
+  .composer-end :deep(.role-select svg),
+  .composer-end :deep(.session-settings span) {
     display: none;
   }
-  .tools :deep(.optimize-prompt),
-  .tools :deep(.predict-message) {
+  .composer-end :deep(.session-settings) {
     padding-inline: 3px;
   }
 }
-:deep(.optimize-prompt),
-:deep(.predict-message) {
-  flex: none;
-  font-size: 12px;
-  padding-inline: 6px;
+@container composer-tools (max-width: 275px) {
+  .composer-end {
+    --role-min: 30px;
+  }
+  .composer-end :deep(.role-select) {
+    gap: 0;
+  }
+  .composer-end :deep(.role-select .truncate) {
+    display: none;
+  }
 }
-:deep(.predict-message[aria-expanded='true']) {
-  color: var(--accent);
-  background: var(--selected);
+@container composer-tools (max-width: 205px) {
+  .composer-end {
+    --role-min: 24px;
+    --control-gap: 4px;
+    max-width: calc(100% - 84px);
+  }
+  .composer-end :deep(.role-select) {
+    padding-inline: 0;
+  }
+  .composer-tools :deep(.send) {
+    width: 24px;
+    height: 24px;
+  }
+}
+@container composer-tools (max-width: 175px) {
+  .composer-end {
+    max-width: none;
+  }
 }
 .composer.predicting {
   display: grid;
@@ -1174,19 +1217,6 @@ function keys(e: KeyboardEvent) {
   width: 13px;
   height: 13px;
 }
-.shortcut svg {
-  width: 15px;
-  height: 15px;
-}
-.shortcut,
-.add-file {
-  width: 26px;
-  height: 26px;
-}
-.shortcut:hover,
-.add-file:hover {
-  color: var(--accent);
-}
 .suggest {
   position: fixed;
   inset: auto;
@@ -1232,6 +1262,46 @@ function keys(e: KeyboardEvent) {
   background: var(--highlight);
   color: var(--accent);
   font-weight: 550;
+}
+.skill-header {
+  display: grid;
+  gap: 8px;
+  padding: 5px 5px 8px;
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 4px;
+}
+.skill-search {
+  width: 100%;
+  height: 34px;
+  padding: 0 8px;
+}
+.skill-search .icon {
+  width: 22px;
+  height: 22px;
+}
+.skill-filters {
+  flex-wrap: wrap;
+  color: var(--normal);
+}
+.skill-filters button {
+  min-width: 48px;
+  font-weight: 550;
+}
+.skill-filters .ml,
+.skill-group {
+  font-size: 12px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.skill-group {
+  padding: 8px 10px 1px;
+  font-weight: 550;
+}
+.skill-group:first-child {
+  padding-top: 4px;
+}
+.skill-group span {
+  font-weight: 400;
 }
 .mention-hint {
   border-top: 1px solid var(--border);
@@ -1294,8 +1364,8 @@ function keys(e: KeyboardEvent) {
 .skill-row {
   display: grid;
   grid-template-columns: 16px minmax(0, 1fr) 13px;
-  row-gap: 5px;
-  padding-block: 9px;
+  row-gap: 2px;
+  padding-block: 7px;
 }
 .skill-title {
   display: flex;
@@ -1331,15 +1401,5 @@ function keys(e: KeyboardEvent) {
 }
 .suggest-row.pointed svg {
   color: var(--accent);
-}
-@container (max-width:635px) {
-  .tools .shortcut {
-    display: none;
-  }
-}
-@media (max-width: 1030px) {
-  .entry-tools .shortcut {
-    display: none;
-  }
 }
 </style>

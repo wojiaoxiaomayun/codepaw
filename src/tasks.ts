@@ -20,6 +20,7 @@ import {
 } from './board'
 import { savedSettings, type SessionConfig } from './defaults'
 import { busyThreads, destination, followTurn, withExecution } from './todoRuns'
+import type { WorkRole, WorkPlan } from './roleTurns'
 import type { Todo } from './todos'
 import { resourceText, type Resource } from './resources'
 import { taskMcp } from './mcp'
@@ -34,6 +35,7 @@ export type Schedule = {
   paused: boolean
 }
 export type Task = SessionConfig & {
+  roleId?: string
   appAccess?: TaskAccess
   id: string
   revision: string
@@ -54,6 +56,7 @@ export type Task = SessionConfig & {
   notify: 'all' | 'issue' | 'failed' | 'silent'
 }
 export type Run = {
+  role?: WorkRole
   id: string
   taskId: string
   workspace: string
@@ -92,7 +95,7 @@ export type WindowsSandboxStatus = {
   readiness: 'ready' | 'notConfigured' | 'updateRequired' | 'unknown'
   enabled: boolean | null
 }
-type Claim = { run: Run; zone: string; text: string; resources: Resource[] }
+type Claim = { role?: Omit<WorkPlan, 'role'>; run: Run; zone: string; text: string; resources: Resource[] }
 export const taskList = computed(() => collection<Task>('tasks'))
 export const runs = computed(() => collection<Run>('runs'))
 export const runStates = {
@@ -213,7 +216,7 @@ export async function runNow(id: string, retry = '', again?: Run) {
 function prompt(t: Task, c: Claim) {
   const r = c.run
   const zone = c.zone || timeZone.value
-  const context = c.resources.map(resourceText)
+  const context = c.role ? [] : c.resources.map(resourceText)
   return [
     c.text,
     t.appAccess ? taskAppInstructions(t.appAccess) : '',
@@ -305,17 +308,25 @@ async function launch(t: Task, r: Run, target: Todo) {
       paths: t.paths,
       historyRun: t.history ? r.id : undefined,
     }
-    const sending = send(s, { text, files: [], mcp: taskMcp(t.refs, c.resources) }, job)
-    if (!s.active && !s.starting) throw Error('任务未能启动，请检查连接或目标会话')
+    if (t.roleId && (!c.role || c.run.role?.id !== t.roleId)) throw Error('执行角色未就绪，请重新核对任务')
+    const work = c.role && c.run.role ? { ...c.role, role: c.run.role } : undefined
+    const sending = send(
+      s,
+      { text, files: [], mcp: work ? undefined : taskMcp(t.refs, c.resources) },
+      job,
+      work,
+    )
+    if (!s.active && !s.starting) {
+      await sending
+      throw Error('任务未能启动，请检查连接或目标会话')
+    }
     const tracking = followTurn(s, async (progress, turnId) => {
       const settled = !['running', 'waiting'].includes(progress.status)
       const summary = settled
         ? s.items
             .findLast(
               (i) =>
-                i.type === 'agentMessage' &&
-                i.turnId === turnId &&
-                (!i.phase || i.phase === 'final_answer'),
+                i.type === 'agentMessage' && i.turnId === turnId && (!i.phase || i.phase === 'final_answer'),
             )
             ?.text?.slice(0, 1000)
         : ''

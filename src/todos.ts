@@ -2,12 +2,14 @@ import { computed, reactive, watch } from 'vue'
 import { call } from 'mygo-runtime'
 import { collection, library, nativeStore, refreshStore, writeStore } from './store'
 import { normalize } from './groups'
+import type { WorkRole, QueuedWork } from './roleTurns'
 import { appSkillId } from './codepaw'
 import type { SessionConfig } from './defaults'
 import { hasDraft, reading, type Draft } from './draft'
 import { deleteFiles, readFiles, writeFiles } from './todoFiles'
 
 export type TodoRun = {
+  role?: WorkRole
   id?: string
   key: string
   threadId: string
@@ -33,7 +35,8 @@ export type Todo = {
   resourceIds?: string[]
   mcp?: Draft['mcp']
   run?: TodoRun
-  queue?: { at: number; wasDone: boolean }
+  roleId?: string
+  queue?: { at: number; wasDone: boolean; role?: QueuedWork }
 }
 
 // Read the legacy profile only for first-run import and the browser playground.
@@ -174,9 +177,12 @@ export function lane(todo: Todo) {
 export const queuedTodos = computed(() =>
   todos.value.filter((t) => !!t.queue).sort((a, b) => a.queue!.at - b.queue!.at),
 )
-export function queueTodo(todo: Todo, at: number) {
+export function queueTodo(todo: Todo, at: number, role = todo.queue?.role) {
   if (isRunning(todo) || !todo.cwd) return
-  return persist({ ...todo, done: false, queue: { at, wasDone: todo.queue?.wasDone ?? todo.done } }, todo)
+  return persist(
+    { ...todo, done: false, queue: { at, role, wasDone: todo.queue?.wasDone ?? todo.done } },
+    todo,
+  )
 }
 export function unqueueTodo(todo: Todo) {
   if (todo.queue) return persist({ ...todo, done: todo.queue.wasDone, queue: undefined }, todo)
@@ -231,6 +237,7 @@ export async function saveTodo(
   options: SessionConfig,
   item?: Todo,
   target?: TodoTarget,
+  roleId: string = item?.roleId || '',
 ) {
   if (!hasDraft(draft) || reading(draft)) throw new Error('请填写待办内容或等待附件读取完成')
   checkTodoResources(draft.files)
@@ -257,6 +264,7 @@ export async function saveTodo(
         cwd,
         options: { ...options },
         target,
+        roleId: roleId || undefined,
         files,
         mcp: draft.mcp,
         resourceIds: [

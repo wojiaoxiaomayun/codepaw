@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { nextTick, onBeforeUnmount, ref, useId, watch } from 'vue'
+import { Cpu } from 'lucide-vue-next'
 import SessionOptions from './SessionOptions.vue'
 
 const props = defineProps<{ disabled?: boolean; history?: boolean }>()
@@ -61,6 +62,7 @@ onBeforeUnmount(cleanup)
     :disabled="disabled"
     aria-haspopup="dialog"
   >
+    <Cpu :size="15" />
     <strong class="truncate">{{ options?.caption || '默认模型' }}</strong>
     <span v-if="options?.effortCaption">{{ options.effortCaption }}</span>
   </button>
@@ -95,6 +97,17 @@ onBeforeUnmount(cleanup)
 }
 .session-settings strong {
   font-weight: 600;
+}
+.session-settings svg {
+  display: none;
+}
+@container composer-tools (max-width: 175px) {
+  .session-settings svg {
+    display: block;
+  }
+  .session-settings strong {
+    display: none;
+  }
 }
 .session-settings span {
   color: var(--muted);

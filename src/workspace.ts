@@ -25,6 +25,7 @@ type Layout = {
 
 function draft(d: Draft): Draft {
   return {
+    role: d.role && JSON.parse(JSON.stringify(d.role)),
     text: d.text,
     mcp: d.mcp && JSON.parse(JSON.stringify(d.mcp)),
     quotes: d.quotes?.map(({ text, comment }) => ({ text, comment })),
@@ -56,6 +57,8 @@ function snapshot(layout: Layout) {
       cwd: s.cwd,
       draftScope: s.draftScope,
       id: s.threadId,
+      role: s.role && JSON.parse(JSON.stringify(s.role)),
+      roleReady: s.roleReady,
       title: s.title,
       visibility: s.visibility,
       model: s.model,
@@ -63,7 +66,7 @@ function snapshot(layout: Layout) {
       access: s.access,
       mcp: s.mcp && JSON.parse(JSON.stringify(s.mcp)),
       draft: draft(s.draft),
-      queue: s.queue.filter((q) => q.id !== s.sending).map((q) => draft(q.draft)),
+      queue: s.queue.filter((q) => q.id !== s.sending || s.rolePreparing).map((q) => draft(q.draft)),
     })),
   }
 }
@@ -133,6 +136,8 @@ export async function restoreWorkspace(layout: Layout) {
         s.title = p.title
         s.visibility = p.visibility === 'open' ? 'open' : 'background'
         s.draft = p.draft
+        if (p.role !== undefined) s.role = p.role
+        if (p.roleReady !== undefined) s.roleReady = p.roleReady
         s.mcp = p.mcp
         s.queue = p.queue.map((draft) => ({ id: crypto.randomUUID(), draft }))
         s.queuePaused = !!s.queue.length

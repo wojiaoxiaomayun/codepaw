@@ -70,6 +70,10 @@ type resource struct {
 }
 
 func (b *Board) SaveResource(item resource) error {
+	return b.saveResource(item, nil, nil)
+}
+
+func (b *Board) saveResource(item resource, check, after func(*sql.Tx) error) error {
 	if item.ID == "codepaw:skill" || item.ID == "codepaw:mcp" {
 		return errors.New("内置资源不可修改")
 	}
@@ -98,6 +102,11 @@ func (b *Board) SaveResource(item resource) error {
 	}
 	var files skillSwap
 	err = s.write(func(tx *sql.Tx) error {
+		if check != nil {
+			if err := check(tx); err != nil {
+				return err
+			}
+		}
 		prev := item.Revision
 		item.Revision = uuid.NewString()
 		var old resource
@@ -175,6 +184,11 @@ func (b *Board) SaveResource(item resource) error {
 				return err
 			}
 		}
+		if after != nil {
+			if err := after(tx); err != nil {
+				return err
+			}
+		}
 		return files.apply()
 	})
 	return files.finish(err)
@@ -188,6 +202,14 @@ func (b *Board) DeleteResource(id, revision string) error {
 	var files skillSwap
 	err = s.write(func(tx *sql.Tx) error {
 		var used bool
+		var names string
+		if err := tx.QueryRow(`SELECT coalesce(group_concat(r.body->>'name', '、'),'')
+			FROM role_members m JOIN roles r ON r.id=m.role WHERE m.resource=?`, id).Scan(&names); err != nil {
+			return err
+		}
+		if names != "" {
+			return errors.New("资源仍被角色引用，请先移除关联 · " + names)
+		}
 		if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM todos t, json_each(t.body,'$.resourceIds') r WHERE r.value=?)`, id).Scan(&used); err != nil {
 			return err
 		}

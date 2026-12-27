@@ -170,12 +170,25 @@ func withDefaults(ids []string, params []parameter) []string {
 type bindings struct {
 	values, labels paramValues
 	extra          []resource
+	entries        []resource
 }
 
 // Resolve the graph in parent-first order. A single value is checked against
 // every definition with that name. Dynamic data may never mount new tools.
-func bindParameters(q queryOne, t taskDefinition, provided paramValues, at time.Time, required bool) (bindings, error) {
+func bindParameters(q queryOne, t taskDefinition, provided paramValues, at time.Time, required bool, inline ...string) (bindings, error) {
 	b := bindings{values: paramValues{}, labels: paramValues{}}
+	if t.RoleID != "" {
+		r, err := workRole(q, t.RoleID)
+		if err != nil {
+			return b, err
+		}
+		t.Refs = roleRoots(t.Refs, r)
+		for _, part := range r.Description {
+			if part.Text != "" {
+				inline = append(inline, part.Text)
+			}
+		}
+	}
 	kinds := map[string]string{}
 	all := map[string]resource{}
 	order := []resource{}
@@ -262,6 +275,23 @@ func bindParameters(q queryOne, t taskDefinition, provided paramValues, at time.
 			return b, err
 		}
 	}
+	// Inline descriptions can reuse a typed parameter from a member. Infer
+	// text only for placeholders that are still unbound after the full walk.
+	for _, text := range inline {
+		for _, match := range paramToken.FindAllStringSubmatch(text, -1) {
+			name := strings.TrimSpace(match[1])
+			if _, ok := kinds[name]; ok {
+				continue
+			}
+			fields := []parameter{{Name: name, Kind: "text"}}
+			if err := checkParameters(fields); err != nil {
+				return b, err
+			}
+			if err := apply(fields); err != nil {
+				return b, err
+			}
+		}
+	}
 	for name := range provided {
 		if _, ok := kinds[name]; !ok {
 			return b, fmt.Errorf("参数已变化，请重新填写 · %s", name)
@@ -300,6 +330,7 @@ func bindParameters(q queryOne, t taskDefinition, provided paramValues, at time.
 			return b, err
 		}
 	}
+	b.entries = order
 	return b, nil
 }
 

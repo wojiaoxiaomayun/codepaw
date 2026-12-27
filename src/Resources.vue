@@ -1,1122 +1,652 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref } from 'vue'
+import { computed, nextTick, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from 'vue'
 import { call } from 'mygo-runtime'
 import {
-  Boxes,
+  ArrowLeft,
   Cable,
-  ChevronRight,
-  Folder,
-  FolderPlus,
-  FolderInput,
-  Sparkles,
-  FileText,
+  ChevronDown,
   FileJson,
-  FolderTree,
+  FilePlus2,
+  Folder,
+  FolderInput,
+  FolderPlus,
   Library,
-  Search,
-  Pencil,
-  Copy,
-  Trash2,
+  PanelLeft,
   Plus,
-  Star,
-  Link2,
+  Sparkles,
   X,
-  Eye,
-  Clock3,
+  Maximize2,
+  Minimize2,
 } from 'lucide-vue-next'
 import { message, toast } from './board'
-import { writeStore } from './store'
-import { profileKeys, profileValue, saveProfile } from './profile'
 import {
-  folders,
-  resourceDocs,
-  folderPath,
   byId,
-  pickedText,
-  matches,
   blankResource,
+  folders,
+  folderPath,
+  pickedText,
+  resourceDocs,
   resourceUsages,
-  expandResources,
   type Resource,
 } from './resources'
-import ResourceLinks from './ResourceLinks.vue'
-import { completeParameters, resolveParameters, renderParams, kinds, presets } from './parameters'
-import ResourceTags from './ResourceTags.vue'
-import SkillFiles from './SkillFiles.vue'
-import SkillActions from './SkillActions.vue'
-import CodePawBuiltin from './CodePawBuiltin.vue'
-import { hasSecret } from './sensitiveText'
-import { appEnabled } from './codepaw'
+import { roleLibrary, openRole } from './roles'
+import { profileKeys, profileValue, saveProfile } from './profile'
+import { writeStore } from './store'
+import { cloneResource, useResourceDraft } from './resourceDraft'
+import ResourceTree from './ResourceTree.vue'
+import ResourceDetail from './ResourceDetail.vue'
+import ResourceRole from './ResourceRole.vue'
 import SkillImport from './SkillImport.vue'
 import McpImport from './McpImport.vue'
-import McpService from './McpService.vue'
-import SkillDependencies from './SkillDependencies.vue'
+import CodePawBuiltin from './CodePawBuiltin.vue'
 import ChoiceMenu from './ChoiceMenu.vue'
-import { createMarkdown } from './markdown'
-const group = ref('')
-const query = ref('')
-const selected = ref('')
-const editor = ref<HTMLDialogElement>()
-const draft = ref<Resource>(blankResource())
-const saving = ref(false)
-const skillImport = ref(false)
-const importJob = ref('')
-const importSource = ref('')
-function releaseImport() {
-  if (importJob.value) void call('Board.ReleaseSkillImport', importJob.value).catch(() => {})
-  importJob.value = ''
-}
-onBeforeUnmount(releaseImport)
-function editorClosed() {
-  editorActive.value = false
-  releaseImport()
-}
-const problem = ref('')
-const confirmDelete = ref('')
-const markdown = createMarkdown()
-markdown.disable('image')
-const folded = ref(new Set<string>())
-const recent = computed<string[]>(() => {
-  try {
-    const ids = JSON.parse(profileValue(profileKeys.recent) || '[]')
-    return Array.isArray(ids) ? ids : []
-  } catch {
-    return []
-  }
+
+const { draft, current, dirty, conflict, problem, unsafe, saving, explicit, load, flush } = useResourceDraft()
+const page = ref<HTMLElement>(),
+  tree = ref<InstanceType<typeof ResourceTree>>(),
+  detail = ref<InstanceType<typeof ResourceDetail>>()
+const parent = ref('')
+const origin = ref<typeof roleLibrary.value>()
+const adding = ref<Resource>()
+const focusMode = ref(false),
+  drawer = ref(false),
+  collapsed = ref(false)
+const widthKey = 'codepaw.library.width'
+const preferred = ref(Number(localStorage.getItem(widthKey)) || 288)
+const width = ref(0)
+const narrow = computed(() => width.value < 790)
+const visible = computed(() => !focusMode.value && (narrow.value ? drawer.value : !collapsed.value))
+const maximum = computed(() => Math.max(244, Math.min(474, width.value - 500)))
+const size = computed(() => Math.max(244, Math.min(maximum.value, preferred.value)))
+const observer = new ResizeObserver(([entry]) => {
+  if (entry.contentRect.width) width.value = entry.contentRect.width
 })
-let savingRecent = Promise.resolve()
-function select(id: string) {
-  selected.value = id
-  confirmDelete.value = ''
-  savingRecent = savingRecent.then(async () => {
-    if (recent.value[0] === id) return
-    await saveProfile(profileKeys.recent, [id, ...recent.value.filter((i) => i !== id)].slice(0, 30))
-  }).catch((e) => toast('最近资源未能保存 · ' + message(e)))
+onMounted(() => observer.observe(page.value!))
+onBeforeUnmount(() => {
+  observer.disconnect()
+  releaseImport()
+})
+watch(narrow, () => (drawer.value = false))
+let offset = 0
+function start(e: PointerEvent) {
+  if (!e.isPrimary || e.button !== 0) return
+  offset = e.clientX - size.value
+  ;(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId)
 }
-function changeGroup(id: string) {
-  group.value = id
-  query.value = ''
-  selected.value = ''
-  confirmDelete.value = ''
+function resize(next: number) {
+  preferred.value = Math.round(Math.max(244, Math.min(maximum.value, next)))
+  localStorage.setItem(widthKey, String(preferred.value))
 }
-const tree = computed(() => {
-  const rows: { r: Resource; depth: number; branch: boolean }[] = []
-  function children(id: string, depth: number) {
-    for (const r of folders.value.filter((x) => x.parent === id)) {
-      rows.push({ r, depth, branch: folders.value.some((x) => x.parent === r.id) })
-      if (!folded.value.has(r.id)) children(r.id, depth + 1)
+function drag(e: PointerEvent) {
+  if ((e.currentTarget as HTMLElement).hasPointerCapture(e.pointerId)) resize(e.clientX - offset)
+}
+function toggleTree() {
+  if (narrow.value) drawer.value = !drawer.value
+  else collapsed.value = !collapsed.value
+  if (drawer.value) nextTick(() => tree.value?.focusSearch())
+}
+function key(e: KeyboardEvent) {
+  if (document.querySelector('dialog[open],:popover-open')) return
+  if (e.key === 'Escape') {
+    if (drawer.value) drawer.value = false
+    else if (focusMode.value) focusMode.value = false
+  } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+    e.preventDefault()
+    if (!draft.value) return
+    if (explicit.value) void accept()
+    else void flush()
+  } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') {
+    e.preventDefault()
+    focusMode.value = false
+    collapsed.value = false
+    drawer.value = narrow.value
+    nextTick(() => tree.value?.focusSearch())
+  }
+}
+const createOptions = [
+  { value: '资源', label: '新建资料', icon: FilePlus2 },
+  { value: 'Skill', label: '新建技能', icon: Sparkles },
+  { value: 'MCP', label: '新建 MCP', icon: Cable },
+  { value: '分组', label: '新建分组', icon: FolderPlus },
+]
+const importOptions = [
+  { value: 'skill', label: '导入技能', icon: FolderInput },
+  { value: 'global', label: '导入全局 MCP', icon: Cable },
+  { value: 'json', label: '导入 JSON', icon: FileJson },
+]
+const importing = ref(''),
+  importSource = ref(''),
+  reading = ref(false)
+let importJob = ''
+function releaseImport() {
+  if (importJob) void call('Board.ReleaseSkillImport', importJob).catch(() => {})
+  importJob = ''
+  importSource.value = ''
+}
+let recentWrites = Promise.resolve()
+function remember(id: string) {
+  recentWrites = recentWrites
+    .then(async () => {
+      const ids: string[] = JSON.parse(profileValue(profileKeys.recent) || '[]')
+      if (ids[0] !== id)
+        await saveProfile(profileKeys.recent, [id, ...ids.filter((x) => x !== id)].slice(0, 30))
+    })
+    .catch((e) => toast('最近资源未能保存 · ' + message(e)))
+}
+const lastKey = 'codepaw.library.selection'
+let previous = ''
+function display(r?: Resource, confirm = false) {
+  load(r, confirm)
+  drawer.value = false
+  if (!r) {
+    focusMode.value = false
+    parent.value = ''
+    return
+  }
+  parent.value = r.parent
+  if (r.revision) {
+    previous = r.id
+    localStorage.setItem(lastKey, r.id)
+  } else nextTick(() => detail.value?.rename())
+}
+async function ready() {
+  if (reading.value) return false
+  const ok = await flush()
+  if (!ok) drawer.value = false
+  return ok
+}
+async function select(id: string, reveal = false, keepTree = false) {
+  if (draft.value?.id !== id) {
+    if (!(await ready())) return
+    display(byId(id))
+    if (keepTree && narrow.value) drawer.value = true
+  }
+  if (id) {
+    if (draft.value) parent.value = draft.value.parent
+    remember(id)
+    if (reveal) tree.value?.reveal(id)
+    if (!keepTree) drawer.value = false
+  }
+}
+function first() {
+  const prior = byId(localStorage.getItem(lastKey) || '')
+  return prior && prior.kind !== '分组' ? prior : resourceDocs.value.find((r) => !r.builtin)
+}
+function discard() {
+  releaseImport()
+  handoff = ''
+  display(current.value || byId(previous) || first())
+}
+let handoff = ''
+async function accept() {
+  if (!(await flush(true))) return
+  const r = draft.value
+  if (!r?.revision) return
+  releaseImport()
+  if (handoff === r.id) {
+    handoff = ''
+    openRole({ added: r.id, replace: origin.value?.copy ? origin.value.id : undefined })
+    return
+  }
+  tree.value?.reveal(r.id)
+}
+watch(
+  () => draft.value?.revision,
+  (rev, prior) => {
+    const item = draft.value
+    if (rev && prior === '' && item) {
+      previous = item.id
+      localStorage.setItem(lastKey, item.id)
+      tree.value?.reveal(item.id)
+    }
+  },
+)
+watch(
+  () => draft.value?.parent,
+  (id) => {
+    if (id !== undefined) parent.value = id
+  },
+)
+async function create(kind: string, location = parent.value) {
+  if (!(await ready())) return
+  const target = byId(location)?.kind === '分组' ? location : ''
+  if (kind === '分组') return organize('folder', blankResource(target, kind))
+  tree.value?.clear()
+  display(blankResource(target, kind))
+}
+async function startImport(mode: string) {
+  if (await ready()) {
+    drawer.value = false
+    importing.value = mode
+  }
+}
+function useImport(item: Resource, job: string, source: string) {
+  importing.value = ''
+  importJob = job
+  importSource.value = source
+  display(
+    {
+      ...blankResource(parent.value, 'Skill'),
+      name: item.name,
+      text: item.text,
+      skill: item.skill,
+      skillEdits: item.skillEdits,
+    },
+    true,
+  )
+}
+function imported(id: string) {
+  importing.value = ''
+  tree.value?.clear()
+  display(byId(id))
+  tree.value?.reveal(id)
+}
+async function copyOrReload(r: Resource, duplicate: boolean, fromRole = false) {
+  const copy = cloneResource(r)
+  if (copy.skill) {
+    reading.value = true
+    try {
+      const loaded = await call<Resource | null>('Board.ReadSkill', r.id)
+      if (!loaded?.skill) return
+      Object.assign(copy, {
+        name: loaded.name,
+        text: loaded.text,
+        skill: loaded.skill,
+        skillEdits: loaded.skillEdits,
+      })
+    } catch (e) {
+      return toast(message(e))
+    } finally {
+      reading.value = false
     }
   }
-  children('', 0)
-  return rows
-})
-function below(id: string, parent: string): boolean {
-  if (!parent) return true
+  if (duplicate) {
+    copy.id = crypto.randomUUID()
+    copy.revision = ''
+    copy.name += copy.skill ? '-copy' : ' 副本'
+    if (copy.mcp) copy.mcp.global = false
+  }
+  if (fromRole) handoff = copy.id
+  display(copy, true)
+}
+function copyBuiltin(item: Resource) {
+  const r = blankResource('', 'Skill')
+  r.name = 'codepaw-copy'
+  r.text = item.text
+  r.skill!.description = 'CodePaw 操作说明副本，不包含内置权限'
+  display(r, true)
+}
+const modal = ref<HTMLDialogElement>(),
+  organizing = ref<Resource>()
+const operation = ref(''),
+  organizeError = ref(''),
+  working = ref(false)
+function below(id: string, ancestor: string) {
   while (id) {
-    if (id === parent) return true
+    if (id === ancestor) return true
     id = byId(id)?.parent || ''
   }
   return false
 }
-const skillsOnly = computed(() => group.value === 'skills')
-const mcpOnly = computed(() => group.value === 'mcp')
-function copyBuiltin(item: Resource) {
-  const draft = blankResource('', 'Skill')
-  draft.name = 'codepaw-copy'
-  draft.text = item.text
-  draft.skill!.description = 'CodePaw 操作说明副本，不包含内置权限'
-  edit(draft)
-}
-const importing = ref<'' | 'global' | 'json'>('')
-function imported(id: string) {
-  importing.value = ''
-  changeGroup('mcp')
-  select(id)
-}
-function openBuiltin(id: string) {
-  changeGroup(byId(id)?.skill ? 'skills' : 'mcp')
-  select(id)
-}
-function inScope(r: Resource) {
-  if (mcpOnly.value) return r.kind === 'MCP'
-  if (skillsOnly.value) return r.kind === 'Skill'
-  if (group.value === 'stars') return r.favorite
-  if (group.value === 'recent') return recent.value.includes(r.id)
-  return below(r.parent, group.value)
-}
-const list = computed(() =>
-  resourceDocs.value
-    .filter((r) => inScope(r) && matches(r, query.value))
-    .sort((a, b) =>
-      group.value === 'recent'
-        ? recent.value.indexOf(a.id) - recent.value.indexOf(b.id)
-        : Number(b.favorite) - Number(a.favorite) || a.name.localeCompare(b.name),
-    ),
-)
-const item = computed(() => list.value.find((r) => r.id === selected.value) || list.value[0])
-const usedBy = computed(() => {
-  const id = item.value?.id || ''
-  return resourceUsages(id).map(entry => {
-    const kind = entry.module === 'tasks' ? '任务' : entry.module === 'todos' ? '待办' : '资源'
-    return kind + ' · ' + entry.name
-  })
-})
-function openReference(id: string) {
-  changeGroup('')
-  select(id)
-}
-const showContext = ref(false)
-const preview = computed(() => {
-  const r = editorActive.value ? draft.value : item.value
-  if (!r) return { text: '', entries: [] }
-  try {
-    if (!r.skill && !r.mcp && r.kind !== '分组') {
-      const resolved = resolveParameters({ refs: [r.id], text: '' }, {}, false, r)
-      return {
-        entries: resolved.entries,
-        text: resolved.context,
-        parameters: resolved.fields.map((p) => ({
-          ...p,
-          display: p.preset ? presets.find(([key]) => key === p.preset)?.[1] : resolved.labels[p.name],
-        })),
-      }
-    }
-    return expandResources([r.id], r)
-  } catch (e) {
-    return { text: message(e), entries: [] }
-  }
-})
-const context = computed(() => preview.value.text)
-const services = computed(() => preview.value.entries.filter((r) => r.mcp).map((r) => r.name))
-const editorActive = ref(false)
-const folder = computed(() => byId(group.value))
-const groupChoices = computed(() => [
+const locations = computed(() => [
   { value: '', label: '未分组' },
   ...folders.value
-    .filter((f) => !below(f.id, draft.value.id))
-    .map((f) => ({
-      value: f.id,
-      label: folderPath(f.id),
-      icon: Folder,
-    })),
+    .filter((f) => !below(f.id, organizing.value?.id || ''))
+    .map((f) => ({ value: f.id, label: folderPath(f.id), icon: Folder })),
 ])
-const canSwitch = ref(false)
-const emptySkill = computed(() => {
-  const r = draft.value
-  return !r.name && !r.text && !r.skill?.description && !Object.keys(r.skillEdits?.add || {}).length
-})
-const alternatives = new Map<string, Resource>()
-function changeType(kind: string) {
-  if (draft.value.kind === kind || !canSwitch.value) return
-  const prior = draft.value
-  alternatives.set(prior.kind, prior)
-  draft.value = alternatives.get(kind) ?? {
-    ...blankResource(prior.parent, kind),
-    name: prior.name,
-    text: prior.mcp || kind === 'MCP' ? '' : prior.text,
-    tags: prior.tags,
-  }
-  problem.value = ''
+function organize(action: string, r: Resource) {
+  organizing.value = cloneResource(r)
+  operation.value = action
+  organizeError.value = ''
+  nextTick(() => {
+    modal.value?.showModal()
+    modal.value?.querySelector('input')?.select()
+  })
 }
-function useImport(loaded: Resource, job: string, source: string) {
-  skillImport.value = false
-  const base = editorActive.value ? draft.value : blankResource(folder.value?.id, 'Skill')
-  const r = {
-    ...base,
-    name: loaded.name,
-    text: loaded.text,
-    skill: loaded.skill,
-    skillEdits: loaded.skillEdits,
-  }
-  importJob.value = job
-  importSource.value = source
-  if (editorActive.value) draft.value = r
-  else edit(r, 'Skill')
-}
-async function loadSkill(id: string, duplicate = false) {
-  if (saving.value) return
-  const original = byId(id)
-  if (!original) return
-  saving.value = true
-  problem.value = ''
+async function commitOrganization() {
+  const r = organizing.value
+  if (!r || working.value) return
+  working.value = true
   try {
-    const loaded = await call<Pick<Resource, 'name' | 'text' | 'skill' | 'skillEdits'> | null>(
-      'Board.ReadSkill',
-      id,
-    )
-    if (!loaded?.skill) return
-    const r = {
-      ...original,
-      name: loaded.name,
-      text: loaded.text,
-      skill: loaded.skill,
-      skillEdits: loaded.skillEdits,
+    if (operation.value === 'delete') {
+      await writeStore('DeleteResource', r.id, r.revision)
+      if (parent.value === r.id) parent.value = r.parent
+      if (previous === r.id || draft.value?.id === r.id) display(first())
+    } else {
+      await writeStore('SaveResource', r)
+      if (operation.value === 'folder') parent.value = r.id
+      tree.value?.reveal(r.id)
     }
-    if (editorActive.value) draft.value = r
-    else edit(r, 'Skill', duplicate)
+    modal.value?.close()
   } catch (e) {
-    if (editorActive.value) problem.value = message(e)
-    else toast(message(e))
+    organizeError.value = message(e)
   } finally {
-    saving.value = false
+    working.value = false
   }
 }
-function edit(
-  r?: Resource,
-  kind = skillsOnly.value ? 'Skill' : mcpOnly.value ? 'MCP' : '资源',
-  duplicate = false,
-) {
-  alternatives.clear()
-  canSwitch.value = !r && kind !== '分组' && !pickedText.value
-  const copy: Resource = r ? JSON.parse(JSON.stringify(r)) : blankResource(folder.value?.id, kind)
-  if (duplicate)
-    Object.assign(copy, {
-      id: crypto.randomUUID(),
-      revision: '',
-      name: copy.name + (copy.skill ? '-copy' : ' 副本'),
-    })
-  if (duplicate && copy.mcp) copy.mcp.global = false
+async function move(id: string, dest: string) {
+  if (!(await ready())) return
+  const item = byId(id)
+  if (!item || item.builtin || item.parent === dest) return
+  if (below(dest, id)) return toast('不能移动到自身或其子分组')
+  try {
+    await writeStore('SaveResource', { ...item, parent: dest })
+    tree.value?.reveal(id)
+  } catch (e) {
+    toast(message(e))
+  }
+}
+async function action(name: string, id: string) {
+  if (!(await ready())) return
+  const item = byId(id)
+  if (name === 'folder') return create('分组', id)
+  if (!item || item.builtin) return
+  if (name === 'new') return create('资源', id)
+  if (name === 'rename' && item.kind !== '分组') {
+    await select(id)
+    detail.value?.rename()
+  } else if (name === 'copy' || name === 'reload') await copyOrReload(item, name === 'copy')
+  else if (name === 'role') adding.value = item
+  else organize(name, item)
+}
+async function visitRole(id?: string) {
+  if (await ready()) openRole(id ? { id, member: draft.value?.id } : {})
+}
+onActivated(async () => {
+  window.addEventListener('keydown', key)
+  const request = roleLibrary.value
+  if (!request && !pickedText.value) {
+    if (!draft.value) display(first())
+    return
+  }
+  if (!(await ready())) {
+    toast('请先处理未保存的资源，再重新打开')
+    roleLibrary.value = undefined
+    pickedText.value = ''
+    return
+  }
+  roleLibrary.value = undefined
+  origin.value = request
+  tree.value?.clear()
   if (pickedText.value) {
-    copy.text = pickedText.value
-    copy.name = copy.text
+    const r = blankResource()
+    r.text = pickedText.value
+    r.name = r.text
       .split('\n')[0]
       .replace(/^#+\s*/, '')
       .slice(0, 36)
     pickedText.value = ''
-  }
-  draft.value = copy
-  problem.value = ''
-  editorActive.value = true
-  nextTick(() => editor.value?.showModal())
-}
-function addField() {
-  draft.value.fields.push({ name: '', value: '' })
-  nextTick(() =>
-    editor.value?.querySelectorAll<HTMLInputElement>('.field-name')[draft.value.fields.length - 1]?.focus(),
-  )
-}
-function revealSection(e: Event) {
-  const panel = e.currentTarget as HTMLDetailsElement
-  if (panel.open && panel.contains(document.activeElement)) panel.scrollIntoView({ block: 'nearest' })
-}
-const suspicious = computed(() =>
-  hasSecret(
-    [
-      draft.value.text,
-      draft.value.skill?.description,
-      draft.value.mcp?.url,
-      draft.value.mcp?.command,
-      ...(draft.value.mcp?.args || []),
-      ...draft.value.fields.map((f) => f.name + '=' + f.value),
-      ...(draft.value.params || []).map((p) => p.name + '=' + p.value),
-    ].join('\n'),
-  ),
-)
-async function save() {
-  const r = draft.value
-  if (saving.value || !r.name.trim() || suspicious.value) return
-  saving.value = true
-  try {
-    if (!r.skill && !r.mcp && r.kind !== '分组') {
-      const text = [r.text, ...r.fields.map((f) => f.value)].join('\n')
-      r.params = completeParameters({ text, refs: r.refs, params: r.params }, false, r)
-    }
-    expandResources([r.id], r)
-    await writeStore('SaveResource', r)
-    editor.value?.close()
-    changeGroup(
-      r.kind === '分组'
-        ? r.id
-        : skillsOnly.value && r.skill
-          ? 'skills'
-          : mcpOnly.value && r.mcp
-            ? 'mcp'
-            : r.parent,
-    )
-    if (r.kind !== '分组') select(r.id)
-  } catch (e) {
-    problem.value = message(e)
-  } finally {
-    saving.value = false
-  }
-}
-async function remove(r: Resource) {
-  if (confirmDelete.value !== r.id) {
-    confirmDelete.value = r.id
-    return
-  }
-  try {
-    await writeStore('DeleteResource', r.id, r.revision)
-    if (r.kind === '分组') changeGroup(r.parent)
-    confirmDelete.value = ''
-  } catch (e) {
-    toast(message(e))
-  }
-}
-async function favorite(r: Resource) {
-  try {
-    await writeStore('SaveResource', { ...r, favorite: !r.favorite })
-  } catch (e) {
-    toast(message(e))
-  }
-}
-async function move(e: DragEvent, parent: string) {
-  const r = byId(e.dataTransfer?.getData('application/codepaw-resource') || '')
-  if (!r || r.builtin || r.parent === parent) return
-  try {
-    await writeStore('SaveResource', { ...r, parent })
-  } catch (e) {
-    toast(message(e))
-  }
-}
-if (pickedText.value) edit()
+    display(r, true)
+  } else if (request?.create) {
+    const r = blankResource()
+    handoff = r.id
+    display(r, true)
+  } else if (request?.id) {
+    const original = byId(request.id)
+    if (request.copy && original && !original.skill && !original.mcp) await copyOrReload(original, true, true)
+    else await select(request.id, true)
+  } else display(first())
+})
+onDeactivated(() => {
+  window.removeEventListener('keydown', key)
+  drawer.value = focusMode.value = false
+  if (!handoff) origin.value = undefined
+})
 </script>
-
 <template>
-  <section class="library-page resources-page">
-    <div class="row page-head">
+  <section ref="page" class="library-page resources-page" :class="{ focused: focusMode, narrow }">
+    <header class="row page-head">
+      <button v-if="!focusMode" class="icon" title="切换资源树" :aria-expanded="visible" @click="toggleTree">
+        <PanelLeft />
+      </button>
       <h1>资源库</h1>
-      <span class="lib-muted optional">{{ resourceDocs.length }} 项资源</span>
-      <label class="searchbar ml"
-        ><Search /><input v-model="query" aria-label="搜索资源" placeholder="搜索名称、标签或内容"
-      /></label>
-      <button v-if="skillsOnly" class="plain" :disabled="saving" @click="skillImport = true">
-        <FolderInput :size="16" />导入技能
-      </button>
-      <div v-else-if="mcpOnly" class="row mcp-import-actions">
-        <button class="plain" @click="importing = 'global'"><FolderInput :size="16" />导入全局 MCP</button>
-        <button class="plain" @click="importing = 'json'"><FileJson :size="16" />导入 JSON</button>
+      <button v-if="origin" class="plain" @click="visitRole()"><ArrowLeft :size="16" />返回角色</button>
+      <div class="ml row library-actions">
+        <template v-if="!focusMode">
+          <ChoiceMenu
+            kind="field"
+            form
+            trigger-class="plain"
+            label="导入"
+            caption="选择导入方式"
+            value=""
+            :options="importOptions"
+            @change="startImport"
+            ><FolderInput :size="16" />导入<ChevronDown :size="13"
+          /></ChoiceMenu>
+          <ChoiceMenu
+            kind="field"
+            form
+            trigger-class="primary"
+            label="新建"
+            caption="选择资源类型"
+            value=""
+            :options="createOptions"
+            @change="create($event)"
+            ><Plus :size="16" />新建<ChevronDown :size="13"
+          /></ChoiceMenu>
+        </template>
+        <button
+          v-if="draft"
+          class="icon"
+          :title="focusMode ? '退出全屏' : '全屏编辑'"
+          @click="focusMode = !focusMode"
+        >
+          <Minimize2 v-if="focusMode" /><Maximize2 v-else />
+        </button>
       </div>
-      <button v-else class="plain" @click="edit(undefined, '分组')"><FolderPlus :size="16" />新建分组</button>
-      <button class="primary" @click="edit()">
-        <Plus :size="16" />{{ skillsOnly ? '新建技能' : mcpOnly ? '新建 MCP' : '新建资源' }}
-      </button>
-    </div>
+    </header>
     <div class="shelves">
-      <section class="tree scroll">
-        <button
-          class="group-row"
-          :class="{ picked: !group }"
-          @click="changeGroup('')"
-          @dragover.prevent
-          @drop="move($event, '')"
-        >
-          <Boxes />全部资源<span class="ml">{{ resourceDocs.length }}</span>
-        </button>
-        <button class="group-row" :class="{ picked: group === 'stars' }" @click="changeGroup('stars')">
-          <Star />收藏
-        </button>
-        <button class="group-row" :class="{ picked: group === 'recent' }" @click="changeGroup('recent')">
-          <Clock3 />最近使用
-        </button>
-        <button class="group-row" :class="{ picked: skillsOnly }" @click="changeGroup('skills')">
-          <Sparkles />Skills<span class="ml">{{ resourceDocs.filter((r) => r.skill).length }}</span>
-        </button>
-        <button class="group-row" :class="{ picked: mcpOnly }" @click="changeGroup('mcp')">
-          <Cable />MCP 服务<span class="ml">{{ resourceDocs.filter((r) => r.mcp).length }}</span>
-        </button>
-        <div class="row groups-label">
-          分组<button class="icon ml" title="添加分组" @click="edit(undefined, '分组')"><Plus /></button>
-        </div>
+      <div v-if="visible && narrow" class="shade" @click="drawer = false" />
+      <div class="tree" v-show="visible" :style="{ width: size + 'px' }">
+        <ResourceTree
+          ref="tree"
+          :selected="draft?.id"
+          :parent="parent"
+          @parent="parent = $event"
+          @select="select"
+          @action="action"
+          @move="move"
+        />
         <div
-          v-for="{ r, depth, branch } of tree"
-          :key="r.id"
-          class="row group-line"
-          @dragover.prevent
-          @drop="move($event, r.id)"
-        >
-          <button
-            :class="['group-row', { picked: group === r.id }]"
-            :style="{ paddingLeft: 10 + depth * 12 + 'px' }"
-            @click="changeGroup(r.id)"
-            @dblclick="edit(r)"
-            draggable="true"
-            @dragstart="$event.dataTransfer?.setData('application/codepaw-resource', r.id)"
-          >
-            <Folder /><span class="truncate">{{ r.name }}</span>
-          </button>
-          <button
-            class="icon"
-            v-if="branch"
-            title="展开或收起分组"
-            @click="folded.has(r.id) ? folded.delete(r.id) : folded.add(r.id)"
-          >
-            {{ folded.has(r.id) ? '＋' : '−' }}
-          </button>
-        </div>
-        <small v-if="!tree.length" class="tree-hint">按自己的习惯整理资源</small>
-      </section>
-      <section class="index scroll">
-        <div class="row index-head">
-          <strong class="truncate">{{
-            folder?.name || (skillsOnly ? '技能列表' : mcpOnly ? 'MCP 服务' : '资源列表')
-          }}</strong><small>{{ list.length }}</small>
-          <template v-if="folder"
-            ><button class="icon ml" title="编辑分组" @click="edit(folder)"><Pencil /></button>
-            <button class="plain lib-danger" title="删除空分组" @click="remove(folder)">
-              <template v-if="confirmDelete === folder.id">确认</template><Trash2 v-else :size="15" /></button
-          ></template>
-        </div>
-        <button
-          v-for="r of list"
-          :key="r.id"
-          class="doc-row"
-          :class="{ picked: r.id === item?.id }"
-          @click="select(r.id)"
-          @dblclick="!r.builtin && edit(r)"
-          :draggable="!r.builtin"
-          @dragstart="$event.dataTransfer?.setData('application/codepaw-resource', r.id)"
-        >
-          <component :is="r.skill ? Sparkles : r.mcp ? Cable : FileText" :size="17" /><span class="lib-grow"
-            ><strong class="truncate">{{ r.name }}</strong
-            ><small v-if="r.builtin" class="truncate"
-              >内置 · {{ r.kind }} · {{ appEnabled ? '按需启用' : '已停用' }}</small
-            ><ResourceTags v-else-if="r.tags" :model-value="r.tags" compact /><small
-              v-else
-              class="truncate"
-              >{{
-                r.mcp
-                  ? r.mcp.transport.toUpperCase() + ' · ' + (r.mcp.global ? '全局启用' : '按需启用')
-                  : r.skill?.description || folderPath(r.parent) || r.text || r.kind
-              }}</small
-            ></span
-          ><Star v-if="r.favorite" :size="13" fill="currentColor" />
-        </button>
-        <div v-if="!list.length" class="tree-hint">
-          {{ query ? '没有匹配项' : skillsOnly ? '暂无技能' : mcpOnly ? '暂无服务' : '暂无资源' }}
-        </div>
-      </section>
-      <section v-if="item?.builtin" :key="item.id" class="detail scroll">
-        <CodePawBuiltin :item="item" @copy="copyBuiltin(item)" @open="openBuiltin" />
-      </section>
-      <section v-else-if="item" :key="item.id" class="detail scroll">
-        <div class="row actions">
-          <span class="row breadcrumb">
-            <Folder :size="17" /><span class="truncate" :title="folderPath(item.parent)">{{
-              folderPath(item.parent) || '未分组'
-            }}</span>
-          </span>
-          <div class="row ml">
-            <button
-              class="icon"
-              :class="{ accent: item.favorite }"
-              :aria-pressed="item.favorite"
-              title="收藏或取消收藏"
-              @click="favorite(item)"
-            >
-              <Star :fill="item.favorite ? 'currentColor' : 'none'" />
-            </button>
-            <button
-              v-if="!item.mcp?.source && !item.mcp?.locked"
-              class="icon"
-              title="复制为新资源"
-              @click="item.skill ? loadSkill(item.id, true) : edit(item, item.kind, true)"
-            >
-              <Copy />
-            </button>
-            <button class="icon" title="编辑资源" @click="edit(item)"><Pencil /></button>
-            <button class="plain lib-danger" title="删除资源" @click="remove(item)">
-              <span v-if="confirmDelete === item.id">确认删除</span><Trash2 v-else :size="17" />
-            </button>
-          </div>
-        </div>
-        <h1>{{ item.name }}</h1>
-        <p v-if="item.skill" class="skill-description">{{ item.skill.description }}</p>
-        <div class="row resource-meta" v-if="item.tags || item.environment || item.kind !== '资源'">
-          <span v-if="item.skill" class="row accent"><Sparkles :size="15" />按需引用</span>
-          <span v-else-if="item.mcp" class="row accent"><Cable :size="15" />MCP 服务</span>
-          <span v-else-if="item.kind !== '资源'">{{ item.kind }}</span>
-          <span v-if="item.environment">{{ item.environment }}</span>
-          <ResourceTags :model-value="item.tags" />
-        </div>
-        <SkillActions v-if="item.skill" :item="item" />
-        <div v-if="!item.mcp" class="row lib-tabs">
-          <button
-            :class="['plain', { picked: !showContext }]"
-            :aria-pressed="!showContext"
-            @click="showContext = false"
-          >
-            {{ item.skill ? '技能详情' : '资源详情' }}
-          </button>
-          <button
-            :class="['plain', { picked: showContext }]"
-            :aria-pressed="showContext"
-            @click="showContext = true"
-          >
-            <Eye :size="16" />AI 上下文预览
-          </button>
-        </div>
-        <div v-if="showContext && !item.mcp" class="context-view">
-          <div class="row"><Eye :size="17" />{{ context.length }} 字符</div>
-          <p v-if="services.length" class="lib-muted">随引用启用 MCP · {{ services.join('、') }}</p>
-          <pre class="lib-preview">{{ context }}</pre>
-        </div>
-        <div v-else class="resource-content">
-          <McpService v-if="item.mcp" :item="item" />
-          <div v-else-if="item.text" class="markdown resource-text" v-html="markdown.render(item.text)"></div>
-          <SkillFiles v-if="item.skill" :item="item" @reload="loadSkill(item.id)" />
-          <section v-if="'parameters' in preview && preview.parameters?.length">
-            <h2>输入参数</h2>
-            <dl class="resource-fields">
-              <div v-for="p in preview.parameters" :key="p.name">
-                <dt>{{ p.name }}</dt>
-                <dd>
-                  {{ kinds[p.kind] }} · {{ p.required ? '必填' : '可选'
-                  }}{{ p.display ? ' · ' + p.display : '' }}
-                </dd>
-              </div>
-            </dl>
-          </section>
-          <section v-if="item.fields.length">
-            <h2>自定义字段</h2>
-            <dl class="resource-fields">
-              <div v-for="(field, i) in item.fields" :key="i">
-                <dt>{{ field.name }}</dt>
-                <dd>{{ field.value || '—' }}</dd>
-              </div>
-            </dl>
-          </section>
-          <section v-if="item.refs.length">
-            <h2>{{ item.skill ? '依赖的 MCP 服务' : '关联资源' }}</h2>
-            <div class="row linked">
-              <button v-for="id in item.refs" :key="id" class="lib-chip" @click="openReference(id)">
-                <component :is="byId(id)?.mcp ? Cable : byId(id)?.skill ? Sparkles : Link2" :size="16" /><span
-                  class="truncate"
-                  >{{ byId(id)?.name || '引用失效' }}</span
-                >
-                <small v-if="item.skill">{{
-                  item.mcpTools?.[id]?.length ? item.mcpTools[id].length + ' 个工具' : '默认工具'
-                }}</small>
-              </button>
-            </div>
-          </section>
-          <div class="ref-list">
-            <FolderTree :size="17" />
-            <span>{{
-              usedBy.length
-                ? '被引用 · ' + usedBy.join('、')
-                : item.mcp
-                  ? '可在 MCP 菜单、技能或任务中启用'
-                  : item.skill
-                    ? '输入 $ 选择技能'
-                    : '输入 @ 引用资源'
-            }}</span>
-          </div>
-        </div>
-      </section>
-      <div v-else-if="mcpOnly" class="lib-empty">
-        <Cable :size="40" />
-        <h3>{{ query ? '没有匹配的服务' : '按需使用 MCP 工具' }}</h3>
-        <p v-if="!query">从 Codex 或 JSON 导入，也可新建本地或远程服务。</p>
-        <button v-if="query" class="secondary" @click="query = ''">清空搜索</button>
-        <button v-else class="secondary" @click="importing = 'global'">
-          <FolderInput :size="16" />从 Codex 导入
-        </button>
+          v-if="!narrow"
+          class="tree-split"
+          tabindex="0"
+          role="separator"
+          aria-label="调整资源树宽度"
+          aria-orientation="vertical"
+          :aria-valuenow="size"
+          :aria-valuemin="244"
+          :aria-valuemax="maximum"
+          @pointerdown.prevent="start"
+          @pointermove="drag"
+          @dblclick="resize(288)"
+          @keydown.left.prevent="resize(size - 16)"
+          @keydown.right.prevent="resize(size + 16)"
+        />
       </div>
-      <div v-else-if="skillsOnly" class="lib-empty">
-        <Sparkles :size="40" />
-        <h3>{{ query ? '没有匹配的技能' : '把常用技能存到资源库' }}</h3>
-        <p v-if="!query">搜索技能或从 ZIP、文件夹导入，输入 $ 即可引用。</p>
-        <button v-if="query" class="secondary" @click="query = ''">清空搜索</button>
-        <button v-else class="secondary" :disabled="saving" @click="skillImport = true">
-          <FolderInput :size="16" />选择技能来源
-        </button>
-      </div>
-      <div v-else class="lib-empty">
-        <Library :size="42" />
-        <h3>{{ resourceDocs.length ? '当前范围没有资源' : '保存第一份可复用的资料' }}</h3>
-        <p v-if="!resourceDocs.length">在会话、待办或任务中输入 @ 引用资源。</p>
-        <button class="secondary" @click="edit()"><Plus :size="15" />新建资源</button>
+      <div class="desk" :inert="(narrow && visible) || reading">
+        <section class="detail scroll built-in" v-if="draft?.builtin" :key="draft.id">
+          <CodePawBuiltin :item="draft" @copy="copyBuiltin(draft)" @open="select($event, true)" />
+        </section>
+        <ResourceDetail
+          v-else-if="draft"
+          ref="detail"
+          :key="draft.id"
+          :item="draft"
+          :dirty="dirty"
+          :saving="saving"
+          :problem="unsafe ? '检测到疑似密钥，请移除后再保存。' : problem"
+          :unsafe="unsafe"
+          :conflict="conflict"
+          :explicit="explicit"
+          :source="importSource"
+          :flush="flush"
+          @action="action($event, draft.id)"
+          @select="select($event, true)"
+          @role="visitRole"
+          @discard="discard"
+          @rescue="copyOrReload(draft, true)"
+          @accept="accept"
+          @error="problem = $event"
+        />
+        <div v-else class="lib-empty">
+          <Library :size="43" />
+          <h3>{{ resourceDocs.length ? '选择资源' : '资源库' }}</h3>
+          <button v-if="!visible && resourceDocs.length" class="secondary" @click="toggleTree">
+            打开资源树
+          </button>
+          <button class="primary" @click="create('资源')"><Plus :size="16" />新建资料</button>
+        </div>
       </div>
     </div>
-    <SkillImport v-if="skillImport" @ready="useImport" @close="skillImport = false" />
+    <SkillImport v-if="importing === 'skill'" @ready="useImport" @close="importing = ''" />
     <McpImport
-      v-if="importing"
+      v-else-if="importing"
       :json="importing === 'json'"
-      :parent="folder?.id || ''"
+      :parent="parent"
       @saved="imported"
       @close="importing = ''"
     />
+    <ResourceRole v-if="adding" :item="adding" @close="adding = undefined" />
     <dialog
-      ref="editor"
-      class="lib-dialog lib-editor resource-editor"
-      :class="{ 'folder-editor': draft.kind === '分组' }"
-      aria-labelledby="resource-editor-title"
-      @close="editorClosed"
-      @cancel.prevent="!saving && editor?.close()"
+      class="lib-dialog organize"
+      ref="modal"
+      aria-label="整理资源"
+      @cancel="working && $event.preventDefault()"
+      @close="organizing = undefined"
     >
-      <div class="row editor-head">
-        <h2 id="resource-editor-title">
-          {{ draft.revision ? '编辑' : '新建'
-          }}{{ draft.kind === '分组' ? '分组' : draft.skill ? '技能' : draft.mcp ? 'MCP 服务' : '资源' }}
-        </h2>
-        <button class="icon ml" type="button" title="关闭" :disabled="saving" @click="editor?.close()">
-          <X />
-        </button>
-      </div>
-      <form v-if="editorActive" @submit.prevent="save">
-        <div class="scroll lib-form editor-body">
-          <div v-if="canSwitch" class="inline type-options" role="group" aria-label="资源类型">
-            <button
-              type="button"
-              :aria-pressed="!draft.skill && !draft.mcp"
-              :disabled="saving"
-              @click="changeType('资源')"
-            >
-              <FileText :size="16" />普通资源
-            </button>
-            <button
-              type="button"
-              :aria-pressed="!!draft.skill"
-              :disabled="saving"
-              @click="changeType('Skill')"
-            >
-              <Sparkles :size="16" />Skill
-            </button>
-            <button type="button" :aria-pressed="!!draft.mcp" :disabled="saving" @click="changeType('MCP')">
-              <Cable :size="16" />MCP 服务
-            </button>
-            <button
-              v-if="draft.skill && !draft.skillEdits?.import"
-              class="plain ml"
-              type="button"
-              :disabled="saving || !emptySkill"
-              title="仅可导入到空白技能，避免覆盖草稿"
-              @click="skillImport = true"
-            >
-              <FolderInput :size="16" />导入技能
-            </button>
-          </div>
-          <p v-if="importJob && draft.skill" class="lib-muted">导入来源 · {{ importSource }}</p>
-          <p v-else-if="draft.skillEdits?.import" class="lib-muted">
-            {{ draft.revision ? '已从磁盘重新载入，请核对后保存。' : '保存后将在资源库创建独立副本。'
-            }}{{ draft.skill?.dir }}
-          </p>
-          <div :class="draft.kind === '分组' ? 'lib-form' : 'pair resource-name'">
-            <label
-              >{{ draft.skill ? '技能名称' : draft.mcp ? '服务名称' : '名称'
-              }}<input
-                v-model="draft.name"
-                autofocus
-                required
-                :placeholder="draft.skill ? '中文、小写字母、数字或连字符' : '输入名称'"
-            /></label>
-            <div class="lib-label">
-              所属分组
-              <ChoiceMenu
-                kind="field"
-                label="所属分组"
-                :value="draft.parent"
-                :options="groupChoices"
-                :search-placeholder="groupChoices.length > 5 ? '搜索分组' : undefined"
-                @change="draft.parent = $event"
-              />
-            </div>
-          </div>
-          <template v-if="draft.kind !== '分组'">
-            <label v-if="draft.skill"
-              >技能说明<input
-                v-model="draft.skill.description"
-                required
-                placeholder="说明这个技能能做什么、适合何时使用"
-            /></label>
-            <div class="lib-label">
-              <ResourceTags editable v-model="draft.tags" />
-            </div>
-            <McpService v-if="draft.mcp" :item="draft" editable />
-            <template v-else>
-              <div class="lib-label">
-                <label for="resource-body" class="row body-title"
-                  >{{ draft.skill ? '技能指令' : '正文'
-                  }}<span>{{ draft.skill ? 'SKILL.md' : 'Markdown' }}</span></label
-                >
-                <div v-if="draft.skill" class="instructions">
-                  <textarea
-                    id="resource-body"
-                    rows="5"
-                    required
-                    placeholder="写下操作步骤和输出要求。名称和说明会自动写入文件头。"
-                    v-model="draft.text"
-                  />
-                </div>
-                <ResourceLinks
-                  v-else
-                  v-model="draft.refs"
-                  v-model:params="draft.params"
-                  :field-values="draft.fields.map((f) => f.value)"
-                  @rename="
-                    (name, to) =>
-                      draft.fields.forEach((f) => (f.value = renderParams(f.value, { [name]: to })))
-                  "
-                  v-model:text="draft.text"
-                  :exclude="draft.id"
-                  input-id="resource-body"
-                  placeholder="写下可复用的内容，输入 {{ 插入参数、@ 引用资源、$ 选择技能。"
-                >
-                  <button type="button" class="plain lib-add" @click="addField">
-                    <Plus :size="16" />添加字段
-                  </button>
-                </ResourceLinks>
-                <small v-if="!draft.skill && services.length"
-                  >随引用启用 MCP · {{ services.join('、') }}</small
-                >
-              </div>
-              <SkillFiles v-if="draft.skill" :item="draft" editable @error="problem = $event" />
-              <SkillDependencies v-if="draft.skill" :item="draft" />
-              <label v-if="draft.environment !== undefined">环境<input v-model="draft.environment" /></label>
-              <div v-if="draft.fields.length" class="lib-label custom-fields">
-                自定义字段
-                <div v-for="(f, i) in draft.fields" :key="i" class="row">
-                  <input
-                    class="field-name"
-                    v-model="f.name"
-                    placeholder="字段名"
-                    :aria-label="'字段名 ' + (i + 1)"
-                    required
-                  />
-                  <input v-model="f.value" placeholder="字段值" :aria-label="'字段值 ' + (i + 1)" />
-                  <button type="button" title="移除字段" class="icon" @click="draft.fields.splice(i, 1)">
-                    <X />
-                  </button>
-                </div>
-              </div>
-              <div class="settings-list">
-                <details class="advanced" @toggle="revealSection">
-                  <summary class="setting">
-                    <Eye :size="17" />AI 上下文预览<span class="lib-muted">{{ context.length }} 字符</span
-                    ><ChevronRight class="ml" :size="18" />
-                  </summary>
-                  <pre class="lib-preview">{{ context }}</pre>
-                </details>
-              </div>
-            </template>
-          </template>
+      <form v-if="organizing" @submit.prevent="commitOrganization">
+        <div class="row">
+          <h2>
+            {{
+              operation === 'delete'
+                ? '确认删除'
+                : operation === 'move'
+                  ? '移动到'
+                  : operation === 'folder'
+                    ? '新建分组'
+                    : '重命名分组'
+            }}
+          </h2>
+          <button type="button" class="icon ml" title="关闭" :disabled="working" @click="modal?.close()">
+            <X />
+          </button>
         </div>
-        <div class="footbar">
-          <div v-if="problem || suspicious" class="lib-error scroll" role="alert">
-            {{ suspicious ? '检测到疑似密码或密钥，请移除后再保存。' : problem }}
+        <div class="lib-form">
+          <label v-if="operation === 'folder' || operation === 'rename'"
+            >分组名称<input required v-model="organizing.name" autofocus
+          /></label>
+          <strong v-else>{{ organizing.name }}</strong>
+          <ChoiceMenu
+            v-if="operation !== 'delete'"
+            kind="field"
+            label="所属分组"
+            :options="locations"
+            :value="organizing.parent"
+            :search-placeholder="locations.length > 5 ? '搜索分组' : undefined"
+            @change="organizing.parent = $event"
+          />
+          <div v-else-if="resourceUsages(organizing.id).length" class="lib-error">
+            仍被引用 ·
+            {{
+              resourceUsages(organizing.id)
+                .map((u) => u.name)
+                .join('、')
+            }}
           </div>
-          <div class="row">
-            <button type="button" class="plain ml" :disabled="saving" @click="editor?.close()">取消</button>
-            <button class="primary" :disabled="saving || !draft.name.trim() || suspicious">保存</button>
-          </div>
+          <p v-else-if="organizing.skill">技能包和附属文件将一起删除。</p>
+          <div v-if="organizeError" class="lib-error" role="alert">{{ organizeError }}</div>
+        </div>
+        <div class="row footbar">
+          <button type="button" class="plain ml" :disabled="working" @click="modal?.close()">取消</button>
+          <button :class="operation === 'delete' ? 'secondary lib-danger' : 'primary'" :disabled="working">
+            {{ operation === 'delete' ? '确认删除' : '保存' }}
+          </button>
         </div>
       </form>
     </dialog>
   </section>
 </template>
 <style scoped>
-.resources-page .page-head button {
-  font-size: 14px;
-}
-.type-options button {
-  border-radius: var(--radius-button);
-  padding: 9px 14px;
-  font-size: 14px;
-  border: 1px solid var(--border);
-}
-.mcp-import-actions {
+.resources-page .page-head {
+  flex: none;
   gap: 8px;
-  flex-wrap: wrap;
-}
-.type-options button[aria-pressed='true'] {
-  background: var(--selected);
-  border-color: var(--accent);
-  color: var(--accent);
-}
-.type-options button.plain {
-  border-color: transparent;
-}
-.detail .skill-description {
-  color: var(--normal);
-  margin: 10px 0 0;
-  line-height: 1.7;
-  font-size: 15px;
-}
-.detail .lib-tabs {
-  flex-wrap: wrap;
-  gap: 8px;
-}
-.resource-meta .row,
-.actions .row {
-  gap: 8px;
-}
-.shelves {
-  display: grid;
-  grid-template-columns: clamp(160px, 18%, 228px) clamp(215px, 27%, 336px) minmax(0, 1fr);
-  min-height: 0;
-  flex: 1;
-  border-top: 1px solid var(--border);
-}
-.tree,
-.index {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  border-right: 1px solid var(--border);
-  padding: 16px 12px;
-  background: color-mix(in srgb, var(--side) 48%, transparent);
-}
-.tree > *,
-.index > * {
-  flex-shrink: 0;
-}
-.group-row,
-.doc-row {
-  width: 100%;
-  justify-content: flex-start;
-  color: var(--normal);
-  padding: 10px 11px;
-  text-align: left;
-  min-width: 0;
-  font-size: 14px;
-  gap: 10px;
-}
-.group-row svg,
-.doc-row svg {
-  width: 17px;
-  height: 17px;
-  color: var(--accent);
-}
-.group-line .group-row {
-  width: auto;
-  flex: 1;
-}
-.groups-label,
-.index-head {
-  padding: 6px 10px;
-  color: var(--muted);
-  font-size: 14px;
-  min-height: 40px;
-}
-.groups-label {
-  border-top: 1px solid var(--border);
-  margin-top: 6px;
-  padding-top: 12px;
-}
-.index-head strong {
-  color: var(--normal);
-  font-size: 15px;
-}
-.tree-hint {
-  display: block;
-  padding: 8px 10px;
-  color: var(--muted);
-  font-size: 13px;
-}
-.doc-row {
-  padding: 14px 12px;
-  border-radius: var(--radius-menu);
-}
-.doc-row strong,
-.doc-row small {
-  display: block;
-}
-.doc-row strong {
-  font-size: 15px;
-  font-weight: 560;
-}
-.doc-row small {
-  margin-top: 6px;
-  font-size: 13px;
-}
-.doc-row.picked strong {
-  color: var(--text);
-}
-.detail {
-  padding: 24px 28px;
-  overflow-wrap: anywhere;
-}
-.actions,
-.resource-meta,
-.linked {
-  flex-wrap: wrap;
-}
-.breadcrumb {
-  min-width: 0;
-  color: var(--muted);
-  flex: 1 1 94px;
-}
-.actions .icon {
-  width: 32px;
-  height: 32px;
-}
-.detail h1 {
-  font-size: 24px;
-  margin: 14px 0 0;
-  line-height: 1.45;
-}
-.resource-meta {
-  gap: 10px;
-  margin-top: 12px;
-  color: var(--muted);
-}
-.detail .lib-tabs {
+  padding: 14px 20px;
   border-bottom: 1px solid var(--border);
-  padding-bottom: 12px;
-  margin: 22px 0;
 }
-.resource-content {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 24px;
-  color: var(--normal);
-  font-size: 15px;
-  line-height: 1.75;
-}
-.resource-content h2 {
-  font-size: 16px;
-  color: var(--text);
-  margin-bottom: 10px;
-}
-.resource-content .resource-text {
-  font-size: 15px;
-  line-height: 1.85;
-}
-.resource-fields {
-  overflow-wrap: anywhere;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-menu);
-  margin: 0;
-  padding: 0 16px;
-}
-.resource-fields div {
-  display: grid;
-  grid-template-columns: minmax(72px, 30%) minmax(0, 1fr);
-  gap: 16px;
-  padding: 12px 0;
-}
-.resource-fields div + div {
-  border-top: 1px solid var(--border);
-}
-.resource-fields dd {
-  margin: 0;
-  white-space: pre-wrap;
-}
-.resource-fields dt,
-.ref-list,
-.context-view .row {
-  font-weight: 400;
-  color: var(--muted);
-  font-size: 14px;
-}
-.ref-list {
-  border-top: 1px solid var(--border);
-  padding: 18px 0;
-  display: flex;
-  gap: 9px;
-}
-.ref-list svg {
-  margin-top: 4px;
-}
-.linked button {
-  font-size: 14px;
-  padding: 7px 10px;
+.library-actions {
   gap: 8px;
 }
-.context-view pre,
-.resource-editor pre {
-  margin-top: 12px;
-  font-size: 14px;
-  padding: 16px;
+.resources-page.focused {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
 }
-.context-view pre {
-  max-height: none;
-}
-.resource-editor.folder-editor {
-  width: min(500px, 94vw);
-}
-.resource-editor .resource-name {
-  gap: 16px;
-  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
-}
-.resource-name :deep(.choice-trigger.field) {
-  font-size: 15px;
-}
-.resource-editor .body-title {
+.shelves,
+.desk {
   display: flex;
+  position: relative;
+  min-height: 0;
+  min-width: 0;
+  flex: 1;
 }
-.body-title span {
-  color: var(--muted);
-  font-size: 13px;
+.desk {
+  flex-direction: column;
 }
-.custom-fields .row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) auto;
+.tree {
+  position: relative;
+  flex: none;
+  min-height: 0;
+  max-width: calc(100% - 36px);
 }
-@container (max-width: 820px) {
-  .shelves {
-    grid-template-columns: clamp(188px, 32%, 232px) minmax(0, 1fr);
-    grid-template-rows: auto minmax(0, 1fr);
-  }
-  .tree {
-    flex-direction: row;
-    align-items: center;
-    grid-column: span 2;
-    padding: 8px 10px;
-    border-bottom: 1px solid var(--border);
-  }
-  .tree > * {
-    width: auto;
-  }
-  .groups-label {
-    margin-top: 0;
-    margin-left: 4px;
-    padding-top: 6px;
-    border-top: 0;
-    border-left: 1px solid var(--border);
-  }
-  .tree .tree-hint {
-    display: none;
-  }
-  .detail {
-    padding: 16px 18px;
-  }
-  .detail h1 {
-    font-size: 21px;
-  }
-  .detail .lib-tabs {
-    margin: 16px 0;
-  }
-  .index {
-    padding: 12px 8px;
-  }
-  .doc-row {
-    padding: 11px 9px;
-  }
-  .doc-row > svg:first-child {
-    display: none;
-  }
+.tree-split {
+  position: absolute;
+  right: -4px;
+  inset-block: 0;
+  width: 9px;
+  cursor: ew-resize;
+  z-index: 2;
+  touch-action: none;
 }
-@container (max-width: 500px) {
-  .shelves {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: auto auto minmax(0, 1fr);
+.tree-split:hover,
+.tree-split:focus-visible {
+  background: linear-gradient(90deg, transparent 3px, var(--accent) 3px 5px, transparent 5px);
+}
+.narrow .tree {
+  position: absolute;
+  inset: 0 auto 0 0;
+  z-index: 5;
+  box-shadow: var(--shadow);
+}
+.shade {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  background: #08071788;
+}
+.built-in {
+  padding: 20px clamp(16px, 3cqw, 40px);
+  width: 100%;
+  max-width: 970px;
+  margin-inline: auto;
+}
+.organize {
+  width: min(460px, 94vw);
+  overflow-wrap: anywhere;
+}
+.organize .footbar {
+  margin-top: 24px;
+}
+.lib-empty {
+  flex: 1;
+}
+@container (max-width:510px) {
+  .resources-page .page-head {
+    padding: 10px;
   }
-  .tree {
-    grid-column: auto;
-  }
-  .index {
-    flex-direction: row;
-    padding: 8px 10px;
-    align-items: center;
-    border-right: 0;
-    border-bottom: 1px solid var(--border);
-  }
-  .index-head {
-    padding: 0;
-    gap: 8px;
-  }
-  .index-head:not(:has(button)) {
-    display: none;
-  }
-  .doc-row {
-    width: min(190px, 80%);
-    padding: 8px 12px;
-  }
-  .doc-row small {
-    margin-top: 3px;
+  .page-head h1 {
+    font-size: 18px;
   }
 }
 </style>

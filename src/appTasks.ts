@@ -1,3 +1,4 @@
+import { executionRole, checkExecutionRole, roleLabel } from './appRoles'
 import { call } from 'mygo-runtime'
 import { interruptTurn, sessionDefaults } from './board'
 import { requestValues, resolveParameters } from './parameters'
@@ -48,6 +49,7 @@ import {
 
 const scheduleFields: Field[] = ['kind', 'time', 'date', 'minutes', 'days']
 const taskFields: Field[] = [
+  'roleId',
   'paused',
   'params',
   'refs',
@@ -69,6 +71,7 @@ const taskFields: Field[] = [
 function taskMeta(t: Task) {
   return {
     id: t.id,
+    roleId: t.roleId,
     revision: t.revision,
     name: safeText(t.name),
     autoLearn: !!t.autoLearn,
@@ -81,6 +84,7 @@ function taskMeta(t: Task) {
 function taskScope(t: Task, entries: Resource[], text?: string) {
   return {
     任务: t.name,
+    执行角色: roleLabel(t.roleId),
     任务说明: text,
     执行计划: t.plan.kind
       ? planLabel(t.plan) + (t.plan.paused ? '（已暂停）' : '') + ' · ' + timeZone.value
@@ -92,7 +96,8 @@ function taskScope(t: Task, entries: Resource[], text?: string) {
     通知: { all: '每次完成', failed: '仅失败', issue: '仅异常或提醒', silent: '静默' }[t.notify],
     结构化结果: t.structured ? '开启' : '关闭',
     自动积累任务经验: t.autoLearn
-      ? '开启 · 成功后按需更新记忆、参考资料和脚本，保留任务说明' + (t.access === 'read-only' ? '（只读时暂停）' : '')
+      ? '开启 · 成功后按需更新记忆、参考资料和脚本，保留任务说明' +
+        (t.access === 'read-only' ? '（只读时暂停）' : '')
       : '关闭',
     会话记录: t.history ? (t.paths.join('、') || '全部可读会话') + ' · 按需查阅，不限时间' : '未授权',
     引用资源: entries.map((r) => r.kind + ' · ' + r.name).join('、') || '无',
@@ -251,6 +256,7 @@ register('tasks', 'runs', '查询执行记录和消息发送状态', ['id'], run
       readOnlyFallback: !!r.readOnlyFallback,
       messageSent: d.messageSent,
       ...(chat && {
+        role: d.role,
         configured: d.configured,
         effectiveAccess: d.effectiveAccess,
         turnId: d.turnId,
@@ -320,7 +326,7 @@ register('tasks', 'diagnose', '诊断任务权限、沙箱与发送状态', ['id
     historicalConfigs(t.id, r ? [r] : []),
   ])
   const result = {
-    task: { id: t.id, name: safeText(t.name), revision: t.revision, ...savedOptions(t) },
+    task: { id: t.id, name: safeText(t.name), revision: t.revision, roleId: t.roleId, ...savedOptions(t) },
     defaults: savedOptions(sessionDefaults.value),
     currentWindowsSandbox: currentWindowsSandbox || null,
     run: r
@@ -493,7 +499,7 @@ for (const action of ['create', 'update', 'duplicate'] as const) {
     copy ? '复制为独立手动任务，不继承内置授权和会话目标' : update ? '修改任务' : '创建任务',
     update || copy ? existing : ['name', 'text'],
     copy
-      ? ['name', 'autoLearn']
+      ? ['name', 'autoLearn', 'roleId']
       : update
         ? [...taskFields, 'name', 'text', 'documentHash']
         : [...taskFields, 'documentHash'],
@@ -549,6 +555,8 @@ for (const action of ['create', 'update', 'duplicate'] as const) {
           appAccess: undefined,
           autoLearn: false,
         })
+      const role = executionRole(t.roleId, p.roleId)
+      t.roleId = role?.id
       await configureTask(t, p)
       if (update && !moving && doc) t.hash = doc.hash
       if (destination?.hash) t.hash = destination.hash
@@ -569,6 +577,7 @@ for (const action of ['create', 'update', 'duplicate'] as const) {
         模板参数: resolved.fields.length ? parameterSummary(resolved, true) : undefined,
       })
       if (previous) find(taskList.value, p)
+      checkExecutionRole(role)
       if (zone !== timeZone.value) fail('时区已变化，请重新确认计划')
       checkDependencies(resolved.entries)
       if (t.session === 'target' && p.target) {
@@ -637,6 +646,7 @@ for (const [action, title] of [
       const t = find(taskList.value, p)
       if (['pause', 'resume', 'cancel'].includes(action) && !t.plan.kind) fail('该任务未设置计划')
       const start = ['run', 'resume', 'retry'].includes(action)
+      const role = start ? executionRole(t.roleId) : undefined
       const text = start ? await taskText(t) : ''
       const source = { ...t, text }
       const prior = p.runId ? taskRun(p).r : undefined
@@ -673,6 +683,7 @@ for (const [action, title] of [
       })
       find(taskList.value, p)
       if (zone !== timeZone.value) fail('时区已变化，请重新确认')
+      checkExecutionRole(role)
       if (resolved) checkDependencies(resolved.entries)
       if (action === 'retry' || action === 'run') {
         const runId =

@@ -51,6 +51,7 @@ var updates = mygo.NewEvent[string]("codex")
 type Board struct {
 	skillPicks    sync.Map
 	skillImports  sync.Map
+	rolePreviews  sync.Map
 	storeMu       sync.Mutex
 	store         *workspaceStore
 	mu            sync.Mutex
@@ -331,6 +332,11 @@ func (b *Board) Request(ctx context.Context, method, body string) (string, error
 			key = "cwds"
 		}
 		roots, _ := params[key].([]any)
+		// Before a project is selected, discover global skills without borrowing a project's scope.
+		if method == "skills/list" && roots != nil && len(roots) == 0 {
+			roots = []any{codexHome()}
+			params[key] = roots
+		}
 		if len(roots) != 1 {
 			return "", errors.New("请先选择一个项目")
 		}
@@ -384,6 +390,9 @@ func (b *Board) Request(ctx context.Context, method, body string) (string, error
 		var result json.RawMessage
 		var err error
 		if method == "turn/start" {
+			if err := b.prepareRoleTurn(params); err != nil {
+				return "", err
+			}
 			if run, ok := params["codePawTaskRun"]; ok {
 				id, _ := run.(string)
 				scope, err := b.taskHistoryFor(id)

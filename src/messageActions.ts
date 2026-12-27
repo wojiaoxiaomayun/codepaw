@@ -32,6 +32,7 @@ export async function messageDraft(item: Item, cwd: string) {
   const parts = userSections(item)
   const pasted = parts.some((p) => p.paste)
   for (const p of parts) {
+    if (p.name?.startsWith('角色 · ') && p.text.startsWith('## 角色描述\n')) continue
     if (p.quote) {
       draft.quotes ??= []
       draft.quotes.push(p.quote)

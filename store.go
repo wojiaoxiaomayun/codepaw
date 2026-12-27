@@ -38,6 +38,10 @@ var schema = []string{
 	`INSERT OR IGNORE INTO state VALUES ('timeZone','');`,
 	retireResourceSources,
 	recoverySchema,
+	roleSchema,
+	`CREATE TABLE IF NOT EXISTS thread_roles(
+ thread TEXT PRIMARY KEY, role TEXT NOT NULL REFERENCES roles, title TEXT NOT NULL
+);`,
 }
 
 // Queries below are compiled into the application. No SQL or table name is
@@ -155,6 +159,10 @@ func (b *Board) library() (*workspaceStore, error) {
 }
 
 func (b *Board) closeStore() {
+	b.rolePreviews.Range(func(key, _ any) bool {
+		b.ReleaseRoleSkill(key.(string))
+		return true
+	})
 	b.storeMu.Lock()
 	defer b.storeMu.Unlock()
 	if b.store != nil {

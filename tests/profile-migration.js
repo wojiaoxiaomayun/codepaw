@@ -229,9 +229,9 @@
   await page.waitForFunction(() => window.db.recovery.includes('最新草稿'))
   check(await page.evaluate((n) => window.db.uploads === n, uploads), 'typing staged files again')
   await page.locator('.resources-nav').click()
-  await page.locator('.group-row').filter({ hasText: '最近使用' }).click()
+  await page.locator('.shortcuts button').filter({ hasText: '最近使用' }).click()
   await page.locator('.doc-row').getByText('资料r1').waitFor()
-  await page.locator('.group-row').filter({ hasText: '全部' }).first().click()
+  await page.locator('.shortcuts button').filter({ hasText: '最近使用' }).click()
   await page.locator('.doc-row').getByText('资料r2').click()
   await page.waitForFunction(() => window.db.state['codepaw.recentResources'] === '["r2","r1"]')
   check(

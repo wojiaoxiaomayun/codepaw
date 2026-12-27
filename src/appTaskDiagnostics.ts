@@ -4,7 +4,7 @@ import { runThread, type Run, type WindowsSandboxStatus } from './tasks'
 import { safeText } from './appRegistry'
 
 const savedDescription =
-  '返回保存后的 id、revision、documentHash、workspace、model、effort、access 和 autoLearn。空模型跟随 Codex，空强度跟随模型。'
+  '返回保存后的 id、revision、documentHash、workspace、roleId（已绑定时）、model、effort、access 和 autoLearn。空模型跟随 Codex，空强度跟随模型。'
 export const taskOutputs: Record<string, string> = {
   get: '返回磁盘上的 TASK.md 和 documentHash。external 表示文件与上次保存的内容不同，传 includeDefaults 可读取非敏感的固定默认值。',
   create: savedDescription,
@@ -12,8 +12,9 @@ export const taskOutputs: Record<string, string> = {
   duplicate: savedDescription,
   runs: '按时间倒序返回 runId、配置、实际权限、发送状态、turnId 与原因代码。单次详情用 diagnose。',
   diagnose:
-    'task、defaults、currentWindowsSandbox 为当前值。run 为指定或最近一次执行，无记录为 null。run.configured 表示当时保存的设置，effectiveAccess 表示实际权限，turn 表示发送参数。messageSent 为是否已发送，null 表示无法确认。结合 stage、error、downgradeReason、windowsSandbox 诊断，缺失的历史信息不能用当前设置推断。',
-  result: '返回单次执行的权限和发送诊断、摘要、错误、结构化结果及产出文件。learned 列出已更新的任务经验文件，learningError 表示更新失败。仅排查问题时优先用 diagnose。',
+    'task、defaults、currentWindowsSandbox 为当前值。run 为指定或最近一次执行，无记录为 null。run.role 为执行时记录的角色与依赖版本，未记录时为空。run.configured 表示当时保存的设置，effectiveAccess 表示实际权限，turn 表示发送参数。messageSent 为是否已发送，null 表示无法确认。结合 stage、error、downgradeReason、windowsSandbox 诊断，缺失的历史信息不能用当前设置推断。',
+  result:
+    '返回单次执行的权限和发送诊断、摘要、错误、结构化结果及产出文件。learned 列出已更新的任务经验文件，learningError 表示更新失败。仅排查问题时优先用 diagnose。',
 }
 
 export function savedOptions({ model, effort, access }: SessionConfig) {
@@ -83,6 +84,16 @@ export function runDiagnosis(r: Run, snapshot?: SessionConfig) {
             ? 'failed'
             : null
   return {
+    role: r.role
+      ? {
+          ...r.role,
+          name: safeText(r.role.name),
+          sources: r.role.sources?.map(safeText),
+          dependencies: Object.fromEntries(
+            Object.entries(r.role.dependencies).map(([id, x]) => [id, { ...x, name: safeText(x.name) }]),
+          ),
+        }
+      : null,
     configured: config ? savedOptions(config) : null,
     configurationSource: r.configured ? 'run' : snapshot ? 'snapshot' : 'unknown',
     requestedAccess: config?.access ?? null,

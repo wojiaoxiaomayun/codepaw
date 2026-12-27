@@ -4,6 +4,7 @@ import {
   blankResource,
   expandResources,
   folders,
+  folderPath,
   resources,
   resourceUsages,
   type Resource,
@@ -38,6 +39,7 @@ export function meta(r: Resource) {
     name: safeText(r.name),
     kind: r.kind,
     parent: r.parent,
+    folderPath: safeText(folderPath(r.parent)),
     tags: safeText(r.tags),
     environment: safeText(r.environment ?? ''),
     builtin: r.builtin,
@@ -70,16 +72,24 @@ register(
       p,
     ),
 )
-register('resources', 'used_by', '查询直接引用该资源的资料、任务和待办', existing, perPage, direct, (p) => {
-  const r = find(resources.value, p)
-  if (r.builtin || r.kind === '分组') fail('请选择非内置资源')
-  return page(
-    resourceUsages(r.id)
-      .map((v) => ({ ...v, name: safeText(v.name) }))
-      .filter((v) => match(v.name, p)),
-    p,
-  )
-})
+register(
+  'resources',
+  'used_by',
+  '查询直接引用该资源的角色、资料、任务和待办',
+  existing,
+  perPage,
+  direct,
+  (p) => {
+    const r = find(resources.value, p)
+    if (r.builtin || r.kind === '分组') fail('请选择非内置资源')
+    return page(
+      resourceUsages(r.id)
+        .map((v) => ({ ...v, name: safeText(v.name) }))
+        .filter((v) => match(v.name, p)),
+      p,
+    )
+  },
+)
 register(
   'resources',
   'capabilities',

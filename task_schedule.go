@@ -165,6 +165,16 @@ func (s *workspaceStore) tick(now int64, online bool) error {
 				}
 				count++
 			}
+			if e := checkTaskRole(tx, task); e != nil {
+				task.Next = 0
+				task.Plan.Paused = true
+				if err = updateTask(tx, task); err != nil {
+					return err
+				}
+				run := newRun(task, "scheduled", now)
+				run.Planned, run.Status, run.Error, run.End = at, "failed", e.Error(), now
+				return insertRun(tx, run)
+			}
 			if next == 0 {
 				task.Plan = schedule{}
 			}
@@ -247,6 +257,9 @@ func (b *Board) queueTask(id, retry, revision string, values paramValues) (strin
 		}
 		if busyTask(tx, id) {
 			return errors.New("该任务已在排队或执行中")
+		}
+		if err := checkTaskRole(tx, task); err != nil {
+			return err
 		}
 		r := newRun(task, "manual", time.Now().UnixMilli())
 		if retry != "" {

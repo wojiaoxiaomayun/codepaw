@@ -251,7 +251,7 @@
   })
   await page.goto('http://127.0.0.1:51389/?desktop')
   await page.locator('.resources-nav').click()
-  await button('AI 上下文预览').click()
+  await button('AI 上下文').click()
   const preview = await page.locator('.detail pre').innerText()
   check(preview.includes('按项目归纳交付') && preview.includes('列出来源'), 'nested resource missing')
   check(!preview.includes('private-binding-id'), 'credential in preview')

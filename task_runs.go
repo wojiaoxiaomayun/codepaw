@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"os"
@@ -19,6 +20,7 @@ type taskFile struct {
 	Size int64  `json:"size"`
 }
 type taskRun struct {
+	Role       *runRole        `json:"role,omitempty"`
 	ID         string          `json:"id"`
 	TaskID     string          `json:"taskId"`
 	Created    int64           `json:"created"`
@@ -82,10 +84,11 @@ func replaceRun(tx *sql.Tx, r taskRun, expected string) error {
 }
 
 type claim struct {
-	Zone      string     `json:"zone"`
-	Run       taskRun    `json:"run"`
-	Text      string     `json:"text"`
-	Resources []resource `json:"resources"`
+	Role      *taskRolePlan `json:"role,omitempty"`
+	Zone      string        `json:"zone"`
+	Run       taskRun       `json:"run"`
+	Text      string        `json:"text"`
+	Resources []resource    `json:"resources"`
 }
 
 func (b *Board) ClaimTask(ctx context.Context, id, revision string) (out claim, err error) {
@@ -169,14 +172,30 @@ func (s *workspaceStore) prepare(ctx context.Context, t taskDefinition, out *cla
 	if err != nil {
 		return err
 	}
-	refs, scope, err := taskInputs(s.db, t)
+	var q queryOne = s.db
+	var tx *sql.Tx
+	if t.RoleID != "" {
+		tx, err = s.db.BeginTx(ctx, nil)
+		if err != nil {
+			return err
+		}
+		defer tx.Rollback()
+		q = tx
+	}
+	refs, scope, err := taskInputs(q, t)
 	if err != nil {
+		if t.RoleID != "" && !errors.Is(err, errConfirmTask) {
+			return fmt.Errorf("%w · 执行角色或依赖不可用 · %v", errConfirmTask, err)
+		}
 		return err
+	}
+	if t.RoleID != "" && scope != t.Approval {
+		return fmt.Errorf("%w · 执行角色、资料或工具范围已变化", errConfirmTask)
 	}
 	if doc.Hash != t.Hash || scope != t.Approval {
 		return errConfirmTask
 	}
-	loc, err := workspaceLocation(s.db)
+	loc, err := workspaceLocation(q)
 	if err != nil {
 		return err
 	}
@@ -184,7 +203,7 @@ func (s *workspaceStore) prepare(ctx context.Context, t taskDefinition, out *cla
 	if out.Run.Planned != 0 {
 		at = out.Run.Planned
 	}
-	binding, err := bindParameters(s.db, t, out.Run.Values, time.UnixMilli(at).In(loc), true)
+	binding, err := bindParameters(q, t, out.Run.Values, time.UnixMilli(at).In(loc), true)
 	if err != nil {
 		return err
 	}
@@ -194,6 +213,19 @@ func (s *workspaceStore) prepare(ctx context.Context, t taskDefinition, out *cla
 		return err
 	}
 	size := len(out.Text)
+	if t.RoleID != "" {
+		n, err := prepareTaskRole(q, t, out, binding)
+		if err != nil {
+			return err
+		}
+		size += n
+		if err = tx.Rollback(); err != nil {
+			return err
+		}
+		// The single role plan already carries every direct task attachment.
+		// Keep the resource snapshot, but never append those resources twice.
+		refs = binding.entries
+	}
 	for i := range refs {
 		r := &refs[i]
 		if r.MCP != nil || r.Skill != nil {
@@ -208,10 +240,12 @@ func (s *workspaceStore) prepare(ctx context.Context, t taskDefinition, out *cla
 			}
 		}
 	}
-	for _, r := range refs {
-		size += len(r.Text)
-		for _, f := range r.Fields {
-			size += len(f.Value)
+	if t.RoleID == "" {
+		for _, r := range refs {
+			size += len(r.Text)
+			for _, f := range r.Fields {
+				size += len(f.Value)
+			}
 		}
 	}
 	if size > 512<<10 {
@@ -236,6 +270,10 @@ func (s *workspaceStore) prepare(ctx context.Context, t taskDefinition, out *cla
 		}
 	}
 	out.Resources = refs
+	roleText := ""
+	if out.Role != nil {
+		roleText = out.Role.Text
+	}
 	snapshot, err := json.Marshal(struct {
 		Text      string         `json:"text"`
 		Resources []resource     `json:"resources"`
@@ -243,13 +281,22 @@ func (s *workspaceStore) prepare(ctx context.Context, t taskDefinition, out *cla
 		Values    paramValues    `json:"values,omitempty"`
 		Labels    paramValues    `json:"labels,omitempty"`
 		Template  string         `json:"template,omitempty"`
-	}{out.Text, out.Resources, t, binding.values, binding.labels, doc.Text})
+		Role      *runRole       `json:"role,omitempty"`
+		RoleText  string         `json:"roleText,omitempty"`
+	}{out.Text, out.Resources, t, binding.values, binding.labels, doc.Text, out.Run.Role, roleText})
 	if err != nil {
 		return err
 	}
 	sandbox, err := json.Marshal(out.Run.WindowsSandbox)
 	if err != nil {
 		return err
+	}
+	if out.Run.Role != nil {
+		meta, e := json.Marshal(out.Run.Role)
+		if e != nil {
+			return e
+		}
+		return changed(s.db.ExecContext(ctx, "UPDATE task_runs SET snapshot=?,body=json_set(body,'$.windowsSandbox',json(?),'$.role',json(?)) WHERE id=? AND status='running'", string(snapshot), string(sandbox), string(meta), out.Run.ID))
 	}
 	return changed(s.db.ExecContext(ctx, "UPDATE task_runs SET snapshot=?,body=json_set(body,'$.windowsSandbox',json(?)) WHERE id=? AND status='running'", string(snapshot), string(sandbox), out.Run.ID))
 }

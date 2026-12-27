@@ -9,7 +9,7 @@ import type { Draft } from './draft'
 import { message, toast, type Session } from './board'
 import McpTools from './McpTools.vue'
 
-const props = defineProps<{ draft: Draft; session?: Session }>()
+const props = defineProps<{ draft: Draft; session?: Session; overflow?: HTMLButtonElement }>()
 const id = useId()
 const panel = ref<HTMLElement>()
 const trigger = ref<HTMLButtonElement>()
@@ -74,7 +74,7 @@ function reset() {
   expanded.value = ''
 }
 function position() {
-  const box = trigger.value?.getBoundingClientRect()
+  const box = (props.overflow || trigger.value)?.getBoundingClientRect()
   const el = panel.value
   if (!el || !box) return
   const up = box.top > innerHeight - box.bottom
@@ -104,9 +104,11 @@ async function toggled() {
   search.value?.focus({ preventScroll: true })
 }
 onBeforeUnmount(cleanup)
+defineExpose({ count, show: () => panel.value?.showPopover() })
 </script>
 <template>
   <button
+    v-show="!overflow"
     ref="trigger"
     type="button"
     class="icon mcp-trigger"

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, useId, watch, type Component } from 'vue'
-import { Check, ChevronDown, Layers3, RefreshCw, Search } from 'lucide-vue-next'
+import { Check, ChevronDown, Layers3, RefreshCw, Search, X } from 'lucide-vue-next'
 
 export type Choice = {
   value: string
@@ -15,7 +15,17 @@ export type Choice = {
 }
 const props = defineProps<{
   label: string
-  kind: 'model' | 'effort' | 'access' | 'thread' | 'branch' | 'project' | 'concurrency' | 'field' | 'suggestions'
+  kind:
+    | 'model'
+    | 'effort'
+    | 'access'
+    | 'thread'
+    | 'branch'
+    | 'project'
+    | 'concurrency'
+    | 'field'
+    | 'suggestions'
+    | 'role'
   searchPlaceholder?: string
   matchWidth?: boolean
   triggerClass?: string
@@ -39,17 +49,20 @@ const emit = defineEmits<{
 }>()
 const id = useId()
 const trigger = ref<HTMLButtonElement>(),
-  refreshButton = ref<HTMLButtonElement>(),
+  headerButton = ref<HTMLButtonElement>(),
   menu = ref<HTMLDivElement>(),
   search = ref<HTMLInputElement>()
 const shown = ref(false),
   query = ref(''),
   cursor = ref(0)
 const selected = computed(() => props.options.find((o) => o.value === props.value))
-const dynamic = computed(() => ['thread', 'branch', 'project', 'field', 'suggestions'].includes(props.kind))
+const dynamic = computed(() =>
+  ['thread', 'branch', 'project', 'field', 'suggestions', 'role'].includes(props.kind),
+)
 const searchable = computed(
   () =>
     !!props.searchPlaceholder ||
+    props.kind === 'role' ||
     props.kind === 'thread' ||
     props.kind === 'branch' ||
     props.kind === 'project' ||
@@ -57,6 +70,7 @@ const searchable = computed(
 )
 const searchLabel = computed(() => {
   if (props.searchPlaceholder) return props.searchPlaceholder
+  if (props.kind === 'role') return '搜索角色'
   if (props.kind === 'thread') return '搜索本项目会话'
   if (props.kind === 'project') return '搜索分组、项目或路径'
   if (props.kind === 'branch') return '搜索分支'
@@ -65,14 +79,18 @@ const searchLabel = computed(() => {
 const choices = computed(() => {
   if (props.kind === 'thread') return props.options
   const q = query.value.trim().toLowerCase()
-  return props.options.filter(
-    (o) =>
-      !q ||
-      [o.label, props.kind === 'field' ? o.hint : o.value, o.group?.name, o.tag, o.keywords].some((v) =>
-        v?.toLowerCase().includes(q),
-      ),
+  if (!q) return props.options
+  const searchHint = props.kind === 'field' || props.kind === 'role'
+  return props.options.filter((o) =>
+    [o.label, searchHint ? o.hint : o.value, o.group?.name, o.tag, o.keywords].some((v) =>
+      v?.toLowerCase().includes(q),
+    ),
   )
 })
+function optionTitle(option: Choice) {
+  if (props.kind === 'project') return option.value || option.label
+  if (['thread', 'branch', 'field'].includes(props.kind)) return option.label
+}
 const caption = computed(() => props.caption || selected.value?.label || props.value || props.label)
 let placedAt: DOMRect | undefined
 function place() {
@@ -89,12 +107,13 @@ function place() {
   const above = anchor.top - 18,
     below = innerHeight - anchor.bottom - 18
   const upward = above > below && (props.form || props.compact || below < panel.offsetHeight)
-  panel.style.maxHeight = Math.max(0, upward ? above : below) + 'px'
+  panel.style.maxHeight = Math.max(0, Math.min(innerHeight - 20, upward ? above : below)) + 'px'
   const left = composer
     ? Math.max(composer.left, Math.min(box.left, composer.right - panel.offsetWidth))
     : props.form ? box.right - panel.offsetWidth : box.left
   panel.style.left = Math.max(10, Math.min(left, innerWidth - panel.offsetWidth - 10)) + 'px'
-  panel.style.top = (upward ? anchor.top - panel.offsetHeight - 7 : anchor.bottom + 7) + 'px'
+  const top = upward ? anchor.top - panel.offsetHeight - 7 : anchor.bottom + 7
+  panel.style.top = Math.max(10, Math.min(top, innerHeight - panel.offsetHeight - 10)) + 'px'
 }
 function setCursor(i: number) {
   cursor.value = i
@@ -164,18 +183,23 @@ function refresh() {
   menu.value?.focus({ preventScroll: true })
   emit('refresh')
 }
+function clearSearch() {
+  query.value = ''
+  search.value?.focus({ preventScroll: true })
+}
 function keys(e: KeyboardEvent) {
   if (e.isComposing) return
   const count = choices.value.length
-  const onRefresh = e.target === refreshButton.value
-  if (onRefresh && (e.key === 'Enter' || e.key === ' ')) {
+  const onButton = e.target === headerButton.value
+  const listFocus = search.value || menu.value
+  if (onButton && (e.key === 'Enter' || e.key === ' ')) {
     e.stopPropagation()
     return
   }
   if (e.key === 'Tab') {
-    if (refreshButton.value && onRefresh === e.shiftKey) {
+    if (headerButton.value && onButton === e.shiftKey) {
       e.preventDefault()
-      ;(onRefresh ? menu.value : refreshButton.value)?.focus({ preventScroll: true })
+      ;(onButton ? listFocus : headerButton.value)?.focus({ preventScroll: true })
       return
     }
     close()
@@ -188,7 +212,7 @@ function keys(e: KeyboardEvent) {
   if (e.key === 'Escape') close()
   else if (e.key === 'Enter' || e.key === ' ') pick(choices.value[cursor.value])
   else if (count) {
-    if (onRefresh) menu.value?.focus({ preventScroll: true })
+    if (onButton) listFocus?.focus({ preventScroll: true })
     setCursor(
       e.key === 'Home'
         ? 0
@@ -268,7 +292,7 @@ defineExpose({ open })
     @keydown="keys"
   >
     <template v-if="shown || !dynamic">
-      <div v-if="searchable" class="choice-search">
+      <div v-if="searchable" class="choice-search" :class="{ searchbar: kind === 'role' }">
         <Search :size="15" />
         <input
           ref="search"
@@ -280,13 +304,24 @@ defineExpose({ open })
           :aria-controls="id"
           :aria-activedescendant="choices.length ? id + '-' + cursor : undefined"
         />
+        <button
+          v-if="kind === 'role' && query"
+          ref="headerButton"
+          class="icon"
+          type="button"
+          aria-label="清空角色搜索"
+          @mousedown.prevent
+          @click="clearSearch"
+        >
+          <X />
+        </button>
       </div>
       <div v-else class="choice-heading">
         {{ label }}
         <template v-if="kind === 'suggestions'">
           <button
             v-if="!busy"
-            ref="refreshButton"
+            ref="headerButton"
             type="button"
             class="plain refresh-predictions ml"
             aria-label="刷新预测"
@@ -315,6 +350,11 @@ defineExpose({ open })
             <Layers3 :size="14" :style="{ color: opt.group.color }" />
             <span class="truncate">{{ opt.group.name }}</span>
           </div>
+          <div
+            v-if="kind === 'role' && opt.icon && i > 0 && !choices[i - 1].icon"
+            class="role-divider"
+            role="presentation"
+          />
           <button
             :id="id + '-' + i"
             :data-index="i"
@@ -323,30 +363,40 @@ defineExpose({ open })
             role="option"
             :disabled="opt.disabled"
             :aria-selected="opt.value === value"
-            :title="
-              kind === 'project'
-                ? opt.value || opt.label
-                : kind === 'thread' || kind === 'branch' || kind === 'field'
-                  ? opt.label
-                  : undefined
-            "
-            :class="['choice-row', { pointed: cursor === i && !opt.disabled, caution: opt.caution }]"
+            :title="optionTitle(opt)"
+            class="choice-row"
+            :class="{
+              pointed: cursor === i && !opt.disabled,
+              caution: opt.caution,
+              'role-action': kind === 'role' && opt.icon,
+            }"
             @pointermove="cursor = i"
             @mousedown.prevent
             @click="pick(opt)"
           >
-            <component v-if="opt.icon" :is="opt.icon" :size="17" class="choice-symbol" />
-            <span class="choice-copy"
-              ><span class="row"
-                ><span class="truncate">{{ opt.label }}</span
-                ><small v-if="opt.tag" class="choice-tag">{{ opt.tag }}</small></span
+            <slot name="leading" :option="opt">
+              <component v-if="opt.icon" :is="opt.icon" :size="17" class="choice-symbol" />
+            </slot>
+            <span class="choice-copy">
+              <span class="row">
+                <span class="truncate" :data-overflow-tip="kind === 'role' ? opt.label : undefined">
+                  {{ opt.label }}
+                </span>
+                <small v-if="opt.tag" class="choice-tag">{{ opt.tag }}</small>
+              </span>
+              <small
+                v-if="opt.hint"
+                class="choice-note"
+                :data-overflow-tip="kind === 'role' ? opt.hint : undefined"
               >
-              <small v-if="opt.hint" class="choice-note">{{ opt.hint }}</small>
+                {{ opt.hint }}
+              </small>
             </span>
             <Check v-if="value === opt.value" class="choice-check" :size="16" :stroke-width="2.5" />
           </button>
         </template>
         <div class="no-rows" v-if="kind === 'project' && !options.length">请先从侧栏添加项目文件夹</div>
+        <div class="no-rows" v-else-if="kind === 'role' && !choices.length && !status">没有匹配的角色</div>
         <div class="no-rows" v-else-if="kind === 'field' && !choices.length && !status">
           {{ query ? '没有匹配项' : '暂无可选项' }}
         </div>
@@ -639,6 +689,59 @@ button.choice-row[aria-selected='true'].pointed {
 }
 .choice-check {
   margin-left: auto;
+}
+.role-panel {
+  width: min(360px, calc(100vw - 20px));
+  padding: 7px;
+}
+.role-panel .choice-search {
+  margin: 2px 2px 8px;
+  padding: 0 9px;
+  min-height: 34px;
+  font-size: 13px;
+}
+.role-panel .choice-search .icon {
+  width: 22px;
+  height: 22px;
+}
+.role-panel .choices {
+  max-height: min(52vh, 420px);
+}
+.role-panel .choice-row {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr) 16px;
+  gap: 11px;
+}
+.role-panel .choice-row:not(.role-action) .choice-copy > .row {
+  font-size: 14px;
+  font-weight: 550;
+  line-height: 20px;
+}
+.role-panel .choice-note {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+  margin-top: 2px;
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+.role-panel .choice-row:has(.choice-note) {
+  align-items: flex-start;
+}
+.role-panel .choice-row:has(.choice-note) .choice-check {
+  margin-top: 2px;
+}
+.role-divider {
+  height: 1px;
+  margin: 7px 8px;
+  background: var(--border);
+}
+.role-panel .role-action :deep(.choice-symbol) {
+  justify-self: center;
+  color: var(--muted);
 }
 @container (max-width:400px) {
   .choice-trigger.access:not(.caution) span,

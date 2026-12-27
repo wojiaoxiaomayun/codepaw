@@ -1,6 +1,7 @@
 import { reactive, ref } from 'vue'
 import { resolveParameters, type Values } from './parameters'
 import type { McpSelection } from './mcp'
+import type { RoleChoice } from './roleTurns'
 import { pasteElements, pastePreview, validPastes, type PasteRange, type TextElement } from './pastes'
 
 export type Attachment = {
@@ -13,6 +14,7 @@ export type Attachment = {
 }
 export type ReplyQuote = { text: string; comment: string }
 export type Draft = {
+  role?: RoleChoice | null
   mcp?: McpSelection
   text: string
   files: Attachment[]

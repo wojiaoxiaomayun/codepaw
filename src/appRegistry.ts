@@ -9,15 +9,21 @@ import { parameterSchema, parseParameters, type ParameterEdit } from './appParam
 import type { Parameter, Values } from './parameters'
 import { accents, radiusStyles, markdownThemes, type SessionConfig, type Preferences } from './defaults'
 import type { Task } from './tasks'
+import { bots, type RoleGroup, type RolePart } from './roles'
 
 type Module = keyof typeof appModules
 export type Context = {
   notice: AppNotice
   grant: AppGrant
   check: () => Promise<void>
-  confirm: (details: Record<string, unknown>) => Promise<void>
+  confirm: (details: Record<string, unknown>, identifiers?: string) => Promise<void>
 }
 export type Params = {
+  roleId: string
+  summary: string
+  avatar: string
+  groups: { name: string; mode?: RoleGroup['mode']; members?: string[] }[]
+  parts: RolePart[]
   includeDefaults: boolean
   paused: boolean
   length: number
@@ -126,6 +132,13 @@ export type Params = {
   closeToTray: boolean
 }
 const description: Record<keyof Params, string> = {
+  roleId: 'roles.list 返回的执行角色 ID。传空字符串清除，省略沿用当前设置。不会授权内置操作',
+  summary: '角色简介，可传空字符串清空',
+  avatar: '内置头像 ID，省略沿用界面默认或原值。' + bots.map((b) => b.value + ' ' + b.label).join('、'),
+  groups:
+    '按顺序创建分组，members 为资源 ID，每项只属于一个组。mode 默认 always，demand 为按需读取。自动保留未分组',
+  parts:
+    '按顺序替换角色指令。每项只传 text、groupId 或 resourceId 之一，引用本角色内的分组和成员。与 text 互斥，[] 清空',
   includeDefaults: '返回非敏感的固定参数默认值，默认只返回是否已设置',
   paused: '计划暂停状态。修改原计划时省略保留原状态',
   length: '按字符分段读取的最大长度，返回 nextOffset 时可续读',
@@ -205,7 +218,8 @@ const description: Record<keyof Params, string> = {
   workspace: '已有目录的绝对路径，无需加入项目列表。新任务省略时自动创建独立目录。不能覆盖其他 TASK.md',
   notify: 'all 每次完成，failed 仅失败，issue 仅异常或提醒（需要 structured），silent 静默',
   structured: '附加 result.json 以便结果对比',
-  autoLearn: '任务成功后按需更新 MEMORY.md、references/ 和 scripts/，不改动 TASK.md。只读时跳过。新建和复制默认关闭，修改时省略保留原设置。仅按用户明确要求开启',
+  autoLearn:
+    '任务成功后按需更新 MEMORY.md、references/ 和 scripts/，不改动 TASK.md。只读时跳过。新建和复制默认关闭，修改时省略保留原设置。仅按用户明确要求开启',
   memory: '覆盖任务记忆 MEMORY.md，空字符串清空',
   hash: 'get_memory 返回的内容版本，空文件尚不存在时传空字符串',
   file: 'result 清单中登记的产出文件相对路径，省略读取输入快照',
@@ -283,6 +297,7 @@ const actionModes: Record<string, string[]> = {
   git_merge: ['finish', 'abort'],
 }
 const enums: Partial<Record<Field, readonly string[]>> = {
+  avatar: bots.map((b) => b.value),
   proxyMode: ['auto', 'direct', 'manual'],
   transport: ['stdio', 'http'],
   choice: ['ours', 'theirs', 'worktree', 'result'],
@@ -350,6 +365,37 @@ const arrays: Field[] = [
   'days',
 ]
 export function schema(k: Field, a: Action) {
+  if (k === 'groups')
+    return {
+      type: 'array',
+      description: description.groups,
+      items: {
+        type: 'object',
+        required: ['name'],
+        additionalProperties: false,
+        properties: {
+          name: { type: 'string', minLength: 1 },
+          mode: { type: 'string', enum: ['always', 'demand'] },
+          members: { type: 'array', items: { type: 'string', minLength: 1 }, uniqueItems: true },
+        },
+      },
+    }
+  if (k === 'parts')
+    return {
+      type: 'array',
+      description: description.parts,
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        minProperties: 1,
+        maxProperties: 1,
+        properties: {
+          text: { type: 'string', minLength: 1 },
+          resourceId: { type: 'string', minLength: 1 },
+          groupId: { type: 'string', minLength: 1 },
+        },
+      },
+    }
   if (k === 'params') {
     if (a.action === 'update')
       return { ...parameterSchema, items: { ...parameterSchema.items, required: ['name'] } }
@@ -401,6 +447,33 @@ export function schema(k: Field, a: Action) {
   if (a.action === 'diagnose' && k === 'runId')
     desc = 'tasks.runs 返回的执行记录 ID，省略时检查最近一次运行。无记录时只检查当前配置'
   if (['runs', 'compare'].includes(a.action) && k === 'date') desc = '按全局时区的创建日期筛选，YYYY-MM-DD'
+  if (a.module === 'roles') {
+    if (k === 'groupId') desc = '角色分组 ID，用 roles.get 核对。ungrouped 为未分组'
+    if (k === 'archived')
+      desc =
+        a.action === 'list'
+          ? 'true 仅已归档，false 仅活跃，省略查全部'
+          : 'true 归档，false 恢复，保留已有绑定'
+    if (k === 'mode') desc = 'always 始终使用，demand 按需读取资料。新建默认 always，修改省略保留'
+    if (k === 'query') desc = a.action === 'used_by' ? '筛选绑定名称' : '匹配角色名称、简介或分组名称'
+    if (k === 'index') desc = '从 0 开始的目标位置，按移出后计算。省略时成员放末尾、已有分组保留原位置'
+    if (k === 'refs')
+      desc =
+        '按传入顺序排列的资源 ID。先用 resources.list 核对类型、folderPath 和 ID。已有成员移至目标位置，不复制'
+    if (k === 'refs' && a.action === 'remove_members') desc = '要从角色移除的已有成员资源 ID，不删除原件'
+    if (k === 'text')
+      desc =
+        a.action === 'add_note'
+          ? '保存为普通资源并加入角色的正文'
+          : '替换角色全部工作指令，空字符串清空。保留动态引用请用 parts，未传则保留'
+    if (k === 'file') desc = '技能预览内的文本文件相对路径，默认 SKILL.md'
+    if (a.action === 'preview_skill') {
+      if (k === 'summary') desc = '本次技能用途，默认角色简介，不能为空'
+      if (k === 'name') desc = '本次技能名称，默认按角色名称生成'
+    }
+    if (k === 'offset' && a.optional.includes('length'))
+      desc = '从上次 nextOffset 继续读取，默认每次 16000 个字符'
+  }
   if (k === 'fields' || k === 'items' || k === 'editors') {
     const keys = k === 'editors' ? ['name', 'path'] : k === 'fields' ? ['name', 'value'] : ['id', 'revision']
     return {
@@ -445,7 +518,7 @@ export function schema(k: Field, a: Action) {
   const limits = ranges[k]
   if (limits) return { type: 'integer', minimum: limits[0], maximum: limits[1], description: desc }
   let choices = k === 'source' && a.module === 'resources' ? undefined : enums[k]
-  if (k === 'mode') choices = actionModes[a.action]
+  if (k === 'mode') choices = a.module === 'roles' ? ['always', 'demand'] : actionModes[a.action]
   if (k === 'status')
     choices =
       a.module === 'todos'
@@ -456,6 +529,11 @@ export function schema(k: Field, a: Action) {
   if (k === 'model' || k === 'predictionModel') choices = ['', ...models.value.map((m) => m.model)]
   const empty =
     clearPath ||
+    k === 'roleId' ||
+    (a.module === 'roles' &&
+      a.action !== 'add_note' &&
+      a.action !== 'preview_skill' &&
+      (k === 'summary' || k === 'text')) ||
     (k === 'text' && (a.module === 'resources' || a.action === 'resolve')) ||
     ['proxyAddress', 'environment', 'tokenEnv', 'title', 'documentHash'].includes(k) ||
     [
@@ -499,7 +577,32 @@ export function parse(a: Action, raw: unknown): Params {
     const invalid = () => fail('无效参数 ' + name)
     if (spec.type === 'array') {
       if (!Array.isArray(value)) fail('无效数组 ' + name)
-      if (k === 'items' || k === 'fields' || k === 'editors') {
+      if (k === 'parts' || k === 'groups') {
+        for (const row of value) {
+          if (!row || typeof row !== 'object' || Array.isArray(row)) invalid()
+          const keys = Object.keys(row)
+          if (k === 'parts') {
+            const key = keys[0]
+            if (
+              keys.length !== 1 ||
+              !['text', 'resourceId', 'groupId'].includes(key) ||
+              typeof row[key] !== 'string' ||
+              !row[key]
+            )
+              invalid()
+          } else if (
+            keys.some((key) => !['name', 'mode', 'members'].includes(key)) ||
+            typeof row.name !== 'string' ||
+            !row.name.trim() ||
+            ('mode' in row && !['always', 'demand'].includes(row.mode)) ||
+            ('members' in row &&
+              (!Array.isArray(row.members) ||
+                row.members.some((id: unknown) => typeof id !== 'string' || !id.trim()) ||
+                new Set(row.members).size !== row.members.length))
+          )
+            invalid()
+        }
+      } else if (k === 'items' || k === 'fields' || k === 'editors') {
         if (k === 'items' && !value.length) invalid()
         const keys =
           k === 'editors' ? ['name', 'path'] : k === 'fields' ? ['name', 'value'] : ['id', 'revision']

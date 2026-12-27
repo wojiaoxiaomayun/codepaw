@@ -294,7 +294,7 @@ func (b *Board) SetCodePawSkill(enabled bool) error {
 		for _, g := range c.refs.grants {
 			if g != nil && g.app != "" {
 				c.clearReferences(g.dest)
-				c.refs.grants[c.refs.tokens[g.dest]] = &referenceGrant{sources: g.sources, history: g.history, dest: g.dest}
+				c.refs.grants[c.refs.tokens[g.dest]] = &referenceGrant{sources: g.sources, history: g.history, documents: g.documents, dest: g.dest}
 			}
 		}
 		c.mu.Unlock()

@@ -4,7 +4,7 @@ import type { SessionConfig } from './defaults'
 import type { TodoTarget } from './todos'
 
 // Keep unfinished entries per scope in this window only.
-type Entry = { draft: Draft; selection: string; config: SessionConfig; thread?: TodoTarget }
+type Entry = { roleId?: string; draft: Draft; selection: string; config: SessionConfig; thread?: TodoTarget }
 const drafts = new Map<string, Entry>()
 </script>
 
@@ -14,6 +14,7 @@ import { Check, ChevronDown, Inbox, MessageSquare, Play, Plus, X } from 'lucide-
 import ChoiceMenu, { type Choice } from './ChoiceMenu.vue'
 import DraftInput from './DraftInput.vue'
 import GitBranchPicker from './GitBranchPicker.vue'
+import ExecutionRole from './ExecutionRole.vue'
 import SessionOptions from './SessionOptions.vue'
 import TodoThreadMenu from './TodoThreadMenu.vue'
 import {
@@ -35,6 +36,7 @@ const props = defineProps<{ item?: Todo; draftKey?: string; execute?: boolean }>
 const emit = defineEmits<{ saved: []; cancel: []; new: [cwd: string] }>()
 const entry = ref<Entry>(
   (props.draftKey && drafts.get(props.draftKey)) || {
+    roleId: props.item?.roleId,
     draft: emptyDraft(),
     selection: props.item?.cwd || '',
     thread: props.item?.target,
@@ -103,12 +105,14 @@ async function submit() {
       entry.value.config,
       props.item,
       entry.value.thread,
+      entry.value.roleId || '',
     )
     if (props.execute) executeTodo(saved)
     else if (props.item && !same(props.item.cwd, saved.cwd))
       toast(saved.cwd ? '已移至 ' + nameOf(saved.cwd) : '已移至未关联项目')
     if (props.draftKey) drafts.delete(props.draftKey)
     entry.value.draft = emptyDraft()
+    entry.value.roleId = undefined
     saving.value = false
     emit('saved')
     if (!props.item) {
@@ -178,6 +182,7 @@ onBeforeUnmount(() => {
       <button v-else class="control" title="先选项目，再选择执行会话" @click="chooseProject(true)">
         <MessageSquare :size="15" />选择会话<ChevronDown :size="13" />
       </button>
+      <ExecutionRole v-model="entry.roleId" :draft="entry.draft" />
     </div>
     <DraftInput
       no-app-skill

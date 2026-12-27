@@ -1,5 +1,8 @@
 <script setup lang="ts">
 import { computed, ref, watch, nextTick } from 'vue'
+import { calculateRole } from './roleTurns'
+import { roles } from './roles'
+import { message } from './board'
 import { Play, X, Eye } from 'lucide-vue-next'
 import ParameterField from './ParameterField.vue'
 import { parameterRequest as request, resolveParameters, validateParam, type Values } from './parameters'
@@ -14,11 +17,48 @@ const plan = computed(() => {
     return undefined
   }
 })
-const preview = computed(() => [plan.value?.text, plan.value?.context].filter(Boolean).join('\n\n'))
+const expanded = ref(false)
+const rolePreview = ref('')
+const preview = computed(() =>
+  request.value?.source.roleId
+    ? rolePreview.value
+    : [plan.value?.text, plan.value?.context].filter(Boolean).join('\n\n'),
+)
+// Use the same delivery plan as a real task. In particular, the parameter
+// dialog must not present the contents of demand-only files as direct input.
+watch([plan, expanded], ([current, open], _, cleanup) => {
+  const source = request.value?.source
+  if (!open || !current || !source?.roleId) return
+  const role = roles.value.find((r) => r.id === source.roleId)
+  if (!role) return
+  let stale = false
+  rolePreview.value = '正在生成预览…'
+  const timer = window.setTimeout(async () => {
+    try {
+      const result = await calculateRole({ role, task: source }, current.values)
+      if (!stale)
+        rolePreview.value = [
+          result.plan.problem || result.mcp.error,
+          result.plan.instructions,
+          result.plan.text,
+        ]
+          .filter(Boolean)
+          .join('\n\n')
+    } catch (e) {
+      if (!stale) rolePreview.value = message(e)
+    }
+  }, 120)
+  cleanup(() => {
+    stale = true
+    clearTimeout(timer)
+  })
+})
 watch(request, async (r) => {
   dialog.value?.close()
   if (!r) return
   problem.value = ''
+  expanded.value = false
+  rolePreview.value = ''
   inputs.value = { ...r.seed }
   await nextTick()
   dialog.value?.showModal()
@@ -69,7 +109,10 @@ function submit() {
             @update:model-value="change(p.name, $event)"
           />
         </div>
-        <details v-if="preview">
+        <details
+          v-if="preview || request.source.roleId"
+          @toggle="expanded = ($event.target as HTMLDetailsElement).open"
+        >
           <summary><Eye :size="16" />预览实际内容</summary>
           <pre class="lib-preview">{{ preview }}</pre>
         </details>

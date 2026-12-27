@@ -22,7 +22,7 @@ const emit = defineEmits<{
   keyAction: [event: KeyboardEvent]
   paste: [event: ClipboardEvent]
   inspect: []
-  blur: []
+  blur: [event: FocusEvent]
 }>()
 const mount = ref<HTMLElement>()
 const dialog = ref<HTMLDialogElement>()
@@ -248,8 +248,8 @@ onMounted(() => {
     },
     handleKeyDown: keyDown,
     handleDOMEvents: {
-      blur() {
-        emit('blur')
+      blur(_, event) {
+        emit('blur', event)
       },
       drop(_, event) {
         // File drops are handled by the surrounding composer.

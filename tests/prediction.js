@@ -308,7 +308,12 @@ async (page) => {
   )
   await field.press('Escape')
   check(!(await ghost.count()) && !(await field.inputValue()), 'Escape did not dismiss')
-  await manual.press('Enter')
+  const more = page.locator('.composer .draft-more')
+  const narrowPredict = async () => {
+    await more.press('Enter')
+    await page.locator('.draft-menu:popover-open').getByText('预测下一条消息').press('Enter')
+  }
+  await narrowPredict()
   await options.nth(3).waitFor()
   await checkRefresh()
   check((await manualCount()) === 2, 'new turn did not make exactly one manual request')
@@ -338,7 +343,7 @@ async (page) => {
   await page.evaluate(() => {
     window.manualPending = true
   })
-  await manual.click()
+  await narrowPredict()
   await options.nth(3).waitFor()
   check((await manualCount()) === 2, 'same live turn requested again')
   await page.keyboard.press('Tab')
@@ -362,7 +367,7 @@ async (page) => {
     !(await menu.count()) && (await field.inputValue()) === '检查窄窗口布局',
     'late manual results leaked',
   )
-  await manual.click()
+  await narrowPredict()
   await options.nth(3).waitFor()
   check((await manualCount()) === 3, 'canceling refresh evicted cached suggestions')
   await page.evaluate(() => {
@@ -377,11 +382,11 @@ async (page) => {
     window.failManual = false
     window.suggestions[0] = '刷新后的建议'
   })
-  await manual.click()
+  await narrowPredict()
   await refresh.click()
   await options.filter({ hasText: '刷新后的建议' }).waitFor()
   await page.keyboard.press('Escape')
-  await manual.click()
+  await narrowPredict()
   await options.filter({ hasText: '刷新后的建议' }).waitFor()
   check((await manualCount()) === 5, 'refresh did not replace cached predictions')
   await page.keyboard.press('Escape')

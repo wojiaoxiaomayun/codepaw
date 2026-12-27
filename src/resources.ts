@@ -5,6 +5,7 @@ import type { McpSpec } from './mcp'
 import type { Parameter } from './parameters'
 import type { Todo } from './todos'
 import type { Task } from './tasks'
+import type { Role } from './roles'
 
 export type Resource = {
   builtin?: boolean
@@ -23,7 +24,12 @@ export type Resource = {
   mcp?: McpSpec
   mcpTools?: Record<string, string[]>
   skill?: { description: string; dir: string; hash: string; files: string[] }
-  skillEdits?: { inline?: Record<string, string>; import?: string; remove?: string[]; add?: Record<string, string> }
+  skillEdits?: {
+    inline?: Record<string, string>
+    import?: string
+    remove?: string[]
+    add?: Record<string, string>
+  }
 }
 
 export const resources = computed(() => [
@@ -45,6 +51,9 @@ export const pickedText = ref('')
 export const byId = (id: string) => resources.value.find((r) => r.id === id)
 export function resourceUsages(id: string) {
   return [
+    ...collection<Role>('roles')
+      .filter((r) => r.groups.some((g) => g.members.includes(id)))
+      .map((r) => ({ module: 'roles', id: r.id, name: r.name })),
     ...resourceDocs.value
       .filter((r) => r.refs.includes(id))
       .map((r) => ({ module: 'resources', id: r.id, name: r.name })),
@@ -129,7 +138,7 @@ export function resourceText(r: Resource) {
   ].filter(Boolean)
   return '## ' + (r.name || '未命名资源') + '\n' + lines.join('\n')
 }
-export function expandResources(ids: string[], editing?: Resource) {
+export function expandResources(ids: string[], editing?: Resource, limit = 128000) {
   const visited = new Set<string>()
   const path: Resource[] = []
   const entries: Resource[] = []
@@ -147,7 +156,7 @@ export function expandResources(ids: string[], editing?: Resource) {
     path.push(r)
     const part = resourceText(r)
     size += part.length
-    if (size > 128000) throw new Error('资源展开后超过 128,000 字符，请减少引用')
+    if (size > limit) throw new Error('资源展开后超过 128,000 字符，请减少引用')
     if (part) parts.push(part)
     for (const ref of r.refs) visit(ref)
     path.pop()

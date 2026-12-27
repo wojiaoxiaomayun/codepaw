@@ -167,9 +167,12 @@ async (page) => {
   await preview.waitFor()
   const snapshot = await preview.innerText()
   check(
-    snapshot.includes('会话 ID：docs') && snapshot.includes('按需读取') && !snapshot.includes('第二个答案'),
+    snapshot.includes('会话 ID：docs') && snapshot.includes('只发送标题和 ID') && !snapshot.includes('第二个答案'),
     'reference should only show its identity',
   )
+  await preview.getByRole('button', { name: '引用会话说明' }).click()
+  await page.getByRole('tooltip').filter({ hasText: '按需读取' }).waitFor()
+  await page.keyboard.press('Escape')
   await page.screenshot({ path: 'build/mention-preview.png' })
   await page.keyboard.press('Escape')
   await input.fill('参考 @修复')

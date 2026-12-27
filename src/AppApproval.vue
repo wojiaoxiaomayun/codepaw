@@ -40,6 +40,10 @@ watch(
             <dd>{{ typeof v === 'string' ? v : JSON.stringify(v, null, 2) }}</dd>
           </div>
         </dl>
+        <details v-if="current.identifiers" class="identifiers">
+          <summary>核对完整 ID</summary>
+          <div>{{ current.identifiers }}</div>
+        </details>
       </div>
       <div class="footbar">
         <span class="lib-muted">仅对本次操作有效</span>
@@ -54,6 +58,23 @@ watch(
   width: min(520px, 94vw);
   font-size: 14px;
   overflow-wrap: anywhere;
+}
+.app-approval .editor-head h2 {
+  white-space: normal;
+}
+.identifiers {
+  margin-top: 16px;
+}
+.identifiers summary {
+  cursor: pointer;
+  padding-block: 6px;
+  color: var(--accent);
+}
+.identifiers div {
+  white-space: pre-wrap;
+  unicode-bidi: plaintext;
+  line-height: 1.7;
+  font-size: 13px;
 }
 .source,
 .footbar {

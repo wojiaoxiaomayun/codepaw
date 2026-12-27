@@ -128,6 +128,7 @@ async function optimize() {
   }
 }
 const unchanged = computed(() => result.value === input.value?.draft)
+defineExpose({ open, disabledReason })
 function apply() {
   if (disabledReason.value || pending.value || !result.value || unchanged.value) return
   const replacement = parts(result.value)

@@ -71,7 +71,8 @@
         if (method === 'Board.Projects') return ['D:\\Example']
         if (method === 'Board.TaskRoot') return 'D:\\Tasks'
         if (method === 'Board.SaveResource') {
-          resources.push({ ...a, revision: '2' })
+          const index = resources.findIndex((r) => r.id === a.id)
+          resources[index < 0 ? resources.length : index] = { ...a, revision: String(version + 1) }
           window.resource = a
           version++
           return
@@ -122,12 +123,13 @@
   })
   await page.goto('http://127.0.0.1:51389/?desktop')
   await page.locator('.resources-nav').click()
-  const resource = page.locator('.resource-editor[open]'),
+  const resource = page.locator('.resource-editor'),
     edit = page.locator('.parameter-editor[open]'),
     dialog = page.locator('.parameter-dialog[open]')
   const option = (text) => page.getByRole('option').filter({ hasText: text }).first()
-  await button('新建资源').first().click()
-  await resource.getByPlaceholder('输入名称', { exact: true }).fill('测试模板')
+  await button(/新建 · 选择资源类型/).click()
+  await option('新建资料').click()
+  await resource.getByLabel('名称', { exact: true }).fill('测试模板')
   const body = resource.locator('#resource-body')
   await body.fill('检查@中间')
   await body.press('Enter')
@@ -163,8 +165,7 @@
   await button('保存参数', edit).click()
   await gap(button('编辑参数 主题', resource), button('编辑参数 期间', resource))
   await shot('resource')
-  await button('保存', resource).click()
-  await resource.waitFor({ state: 'hidden' })
+  await resource.getByText('已保存', { exact: true }).waitFor()
   check(
     await page.evaluate(
       () => window.resource.params.length === 2 && window.resource.text === '检查{{主题}}{{期间}}',

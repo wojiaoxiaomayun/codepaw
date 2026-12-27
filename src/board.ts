@@ -30,16 +30,20 @@ import { collection, library, writeStore } from './store'
 import type { Run } from './tasks'
 import { profileKeys, profileValue, saveProfile } from './profile'
 import { resolveMcp, type McpSelection } from './mcp'
+import {
+  choice,
+  persistRole,
+  prepareRole,
+  queuedRole,
+  savedRole,
+  type RoleChoice,
+  type WorkPlan,
+  type Prepared,
+  roleInputs,
+} from './roleTurns'
 import { answerText, asyncPrompt, type AsyncQuestion } from './asyncQuestions'
 import { call, isMyGo, on } from 'mygo-runtime'
-import {
-  forgetMembership,
-  normalize,
-  owners,
-  projectGroups,
-  ungrouped,
-  type ProjectGroup,
-} from './groups'
+import { forgetMembership, normalize, owners, projectGroups, ungrouped, type ProjectGroup } from './groups'
 export { normalize } from './groups'
 
 export const appName = 'CodePaw'
@@ -136,6 +140,12 @@ export type Prompt = {
 }
 export type QueuedMessage = { id: string; draft: Draft }
 export type Session = SessionConfig & {
+  role?: RoleChoice | null
+  roleReady?: boolean
+  roleProblem?: string
+  rolePreparing?: boolean
+  activeRole?: RoleChoice
+  roleTools?: Record<string, string[]>
   mcp?: McpSelection
   mcpKey?: string
   mcpClosing?: Promise<void>
@@ -186,7 +196,7 @@ export const connected = ref(false),
 export const history = ref<Thread[]>([]),
   models = ref<Model[]>([]),
   sessions = ref<Session[]>([])
-type View = 'all' | 'todos' | 'git' | 'history' | 'resources' | 'tasks'
+type View = 'all' | 'todos' | 'git' | 'history' | 'roles' | 'resources' | 'tasks'
 export const view = ref<View>('all'),
   focus = ref('')
 export const notice = ref(''),
@@ -524,7 +534,11 @@ function savedMarks() {
   }
 }
 export const marks = reactive(savedMarks())
-watch(() => profileValue(marksKey), () => Object.assign(marks, savedMarks()), { flush: 'sync' })
+watch(
+  () => profileValue(marksKey),
+  () => Object.assign(marks, savedMarks()),
+  { flush: 'sync' },
+)
 export async function markThread(t: Thread, kind: 'pins' | 'stars') {
   const next = { pins: [...marks.pins], stars: [...marks.stars] }
   if (marks[kind].has(t.id)) next[kind] = next[kind].filter((id) => id !== t.id)
@@ -721,7 +735,7 @@ watch([selectedGroup, projectGroups], () => {
   if (groupFilter.value && (!selectedGroup.value || !projectGroups.value.length)) groupFilter.value = ''
 })
 export function navigate(to: View, scope: { project?: string; group?: string } = {}) {
-  if (to === 'resources' || to === 'tasks') scope = { group: '' }
+  if (to === 'resources' || to === 'tasks' || to === 'roles') scope = { group: '' }
   if (to !== 'history') shelf.value = 'all'
   const project = scope.project || ''
   const group = project ? '' : (scope.group ?? groupFilter.value)
@@ -781,6 +795,8 @@ export function make(cwd: string, { model, effort, access }: SessionConfig, t?: 
   const s = reactive<Session>({
     key: crypto.randomUUID(),
     threadId: t?.id || '',
+    role: t?.id ? savedRole(t.id) : undefined,
+    roleReady: !!t?.id,
     title: t ? titleOf(t) : '新会话',
     cwd,
     draftScope: cwd ? undefined : { project: projectFilter.value, group: groupFilter.value },
@@ -905,7 +921,9 @@ export async function loadTurns(s: Session) {
     const latest = page.data[0]
     // Paging through older turns must not change the target of a manual prediction.
     if (!position && !s.active && !s.turnTime) {
-      const hasMessage = latest?.items?.some((item) => item.type === 'userMessage' || item.type === 'agentMessage')
+      const hasMessage = latest?.items?.some(
+        (item) => item.type === 'userMessage' || item.type === 'agentMessage',
+      )
       s.completedTurnId = latest?.status === 'completed' && hasMessage ? latest.id : undefined
     }
     if (!s.cursor && !s.items.length && !s.active && latest?.status === 'interrupted') {
@@ -914,7 +932,8 @@ export async function loadTurns(s: Session) {
     }
     const loaded = new Set(s.items.map((item) => item.turnId))
     const data = page.data.reverse().flatMap((turn) => {
-      if (turn.id && (loaded.has(turn.id) || turn.id === s.turnId || turn.id === s.turnTime?.turnId)) return []
+      if (turn.id && (loaded.has(turn.id) || turn.id === s.turnId || turn.id === s.turnTime?.turnId))
+        return []
       const items = (turn.items || []).filter(displayable)
       const applied = new Map<string, FileChange[]>()
       for (const item of items) {
@@ -1008,10 +1027,7 @@ function isBrowserCompletion(item: Item, streaming = false) {
   const value = item.text?.trim() || ''
   if (!value.startsWith(browserPrefix)) return streaming && browserPrefix.startsWith(value)
   const title = value.slice(browserPrefix.length)
-  return (
-    /^(?:[^"\\\r\n]|\\.)*"\}$/.test(title) ||
-    (streaming && /^(?:[^"\\\r\n]|\\.)*(?:\\|")?$/.test(title))
-  )
+  return /^(?:[^"\\\r\n]|\\.)*"\}$/.test(title) || (streaming && /^(?:[^"\\\r\n]|\\.)*(?:\\|")?$/.test(title))
 }
 function displayable(i: Item) {
   return isExecution(i) || ['agentMessage', 'userMessage', 'reasoning', 'plan'].includes(i.type)
@@ -1084,6 +1100,8 @@ function finish(s: Session, status: Session['status'], err = '', keepQuestions =
     : undefined
   s.elapsed = s.turnTime?.durationMs ?? Math.max(0, Date.now() - s.started)
   s.active = false
+  s.activeRole = undefined
+  s.roleTools = undefined
   s.turnId = ''
   trimTurns(s)
   s.status = status
@@ -1168,11 +1186,11 @@ async function openSessionSource(
   }
   const approval = requested === 'full' ? 'never' : 'on-request'
   const sameApproval = res.approvalPolicy === approval
-  s.loadedAccess = sameApproval && (effective === requested || effective === 'read-only') ? effective : undefined
+  s.loadedAccess =
+    sameApproval && (effective === requested || effective === 'read-only') ? effective : undefined
   if (s.access !== requested) return { message: '启动会话期间权限已变更。' }
   if (effective !== requested || !sameApproval) {
-    if (effective === 'read-only' || (requested === 'full' && effective === 'workspace'))
-      s.access = effective
+    if (effective === 'read-only' || (requested === 'full' && effective === 'workspace')) s.access = effective
     return {
       message: !sameApproval
         ? 'Codex 返回的审批策略与选择不一致。'
@@ -1203,17 +1221,29 @@ export async function resumeForPrediction(s: Session, signal: AbortSignal) {
   }
 }
 
-export async function send(s: Session, source?: string | Draft, job?: Job) {
+export async function send(s: Session, source?: string | Draft, job?: Job, work?: WorkPlan) {
   if (!s.cwd) return
   const answer = typeof source === 'string'
   if (!answer && s.prompts.length) return
   const draft: Draft = answer ? { text: source, files: [] } : (source ?? s.draft)
-  if (!connected.value || s.active || s.starting || s.loading || !hasDraft(draft) || reading(draft)) return
+  if (
+    !connected.value ||
+    s.active ||
+    s.starting ||
+    s.rolePreparing ||
+    s.loading ||
+    !hasDraft(draft) ||
+    reading(draft)
+  )
+    return
   if (draft.files.some((f) => f.kind === 'skill' && f.cwd && !same(f.cwd, s.cwd))) {
     toast('请移除其他项目的技能后重新选择')
     return
   }
   let input: Content[]
+  let roleTurn: Prepared | undefined
+  const queued = !!source && s.queue.some((item) => item.draft === draft)
+  const role = !answer && !job && !s.taskRun && (queued ? draft.role : s.role)
   let mcp: ReturnType<typeof resolveMcp>
   const before = s.mcp
   const skillHashes: Record<string, string> = {}
@@ -1223,18 +1253,38 @@ export async function send(s: Session, source?: string | Draft, job?: Job) {
   if (job && job !== 'todo' && job.appAccess) app = { role: job.appAccess, paths: job.paths }
   else if (!job && !s.taskRun && (selected || remembered)) app = { role: 'chat' }
   try {
-    const sourceParams = !job && resourceParams(draft)
+    if (role) {
+      s.rolePreparing = true
+      const text = draft.text
+      const files = draft.files.slice()
+      roleTurn = await prepareRole(s, draft, role, queued)
+      if (!roleTurn || !connected.value || s.active || s.starting || s.loading || s.prompts.length) return
+      if (
+        text !== draft.text ||
+        files.length !== draft.files.length ||
+        files.some((f, i) => f !== draft.files[i]) ||
+        (source === undefined && s.draft !== draft) ||
+        (!queued && s.role?.id !== role.id) ||
+        s.mcp !== before
+      ) {
+        throw Error('草稿、角色或工具已变化，请重新发送')
+      }
+    }
+    const sourceParams = !roleTurn && !job && resourceParams(draft)
     let values: Values | undefined
     if (sourceParams) {
       values = await requestValues('填写资源参数', '发送消息', sourceParams)
       if (!values || !connected.value || s.active || s.starting || s.loading || s.prompts.length) return
     }
-    input = inputs(draft, skillHashes, values)
-    mcp = resolveMcp(s.mcp, draft, !!app)
+    input = work ? roleInputs(draft) : (roleTurn?.input ?? inputs(draft, skillHashes, values))
+    mcp = roleTurn?.mcp ?? resolveMcp(job ? undefined : s.mcp, draft, !!app, work?.tools)
     if (mcp.error) throw Error(mcp.error)
   } catch (e) {
+    if (job) throw e
     toast(message(e))
     return
+  } finally {
+    s.rolePreparing = false
   }
   const codePawReferenceIds = draft.files.flatMap((f) =>
     f.kind === 'thread' && f.threadId ? [f.threadId] : [],
@@ -1249,7 +1299,14 @@ export async function send(s: Session, source?: string | Draft, job?: Job) {
   s.problem = ''
   s.historyLoadFailed = false
   if (source === undefined) s.draft = emptyDraft()
-  s.pending = { type: 'userMessage', id: 'pending', content: input }
+  s.activeRole = work?.role ?? (roleTurn && choice(roleTurn.role))
+  s.roleTools = work?.tools ?? roleTurn?.plan.tools
+  const roleText = work?.text ?? roleTurn?.plan.text
+  s.pending = {
+    type: 'userMessage',
+    id: 'pending',
+    content: roleText ? [...input, { type: 'text', text: roleText }] : input,
+  }
   s.plan = []
   freezeTurn(s)
   s.started = Date.now()
@@ -1259,7 +1316,12 @@ export async function send(s: Session, source?: string | Draft, job?: Job) {
     if (Object.keys(skillHashes).length) await call('Board.ValidateSkills', skillHashes)
     if (s.mcpClosing) await s.mcpClosing
     const task = typeof job === 'object' ? job : undefined
-    if (!s.loaded || !s.loadedAccess || (s.mcpKey ?? '') !== mcp.key || (task && s.loadedAccess !== s.access)) {
+    if (
+      !s.loaded ||
+      !s.loadedAccess ||
+      (s.mcpKey ?? '') !== mcp.key ||
+      (task && s.loadedAccess !== s.access)
+    ) {
       const reason = await openSessionSource(s, mcp, !!app, task?.runtime)
       // A background task has no composer to confirm a downgrade. Send only
       // the narrower policy returned by Codex, never retry with more access.
@@ -1285,7 +1347,7 @@ export async function send(s: Session, source?: string | Draft, job?: Job) {
       return
     }
     // Keep changes made in the picker while the app-server was connecting.
-    if (s.mcp === before) s.mcp = mcp.selection
+    if (!job && s.mcp === before) s.mcp = mcp.selection
     const access = task?.readOnlyFallback ? 'read-only' : s.access
     if (task) {
       task.runtime.stage = 'turn/start'
@@ -1294,6 +1356,7 @@ export async function send(s: Session, source?: string | Draft, job?: Job) {
     const result = await request<{ turn: Turn }>('turn/start', {
       threadId: s.threadId,
       codePawReferenceIds: codePawReferenceIds.length ? codePawReferenceIds : undefined,
+      codePawRole: work?.req ?? roleTurn?.req,
       codePawTaskRun: job && job !== 'todo' ? job.historyRun : undefined,
       codePawAppGrant: app ? beginAppTurn(s.threadId, s.title, app) : undefined,
       codePawAppContinue: app?.role === 'chat' && !selected ? true : undefined,
@@ -1305,6 +1368,10 @@ export async function send(s: Session, source?: string | Draft, job?: Job) {
     if (s.active && s.turnId !== result.turn.id) {
       s.turnId = result.turn.id
       trimTurns(s)
+    }
+    if (!job && !answer && !s.taskRun) {
+      s.roleReady = true
+      if (s.role || s.roleProblem) void persistRole(s)
     }
     if (app?.role === 'chat' && selected && !remembered) {
       // A failed send should not enable the service. A failed settings write
@@ -1331,6 +1398,7 @@ function unsupportedImage(s: Session, draft: Draft) {
 export function enqueue(s: Session, draft = s.draft) {
   if (!hasDraft(draft) || reading(draft)) return
   if (!s.queue.length) s.queuePaused = false
+  draft.role = queuedRole(s.role, draft)
   s.queue.push({ id: crypto.randomUUID(), draft })
   if (draft === s.draft) s.draft = emptyDraft()
 }
@@ -1348,7 +1416,7 @@ export function steerBlock(s: Session, draft: Draft) {
   if (s.prompts.length) return '请先处理会话中的问题或审批'
   if (s.sending) return '消息正在发送'
   if (draft.files.some((f) => f.kind === 'thread')) return '引用其他会话需要新一轮对话，请排队发送'
-  const mcp = resolveMcp(s.mcp, draft, appInChat(s.threadId))
+  const mcp = resolveMcp(s.mcp, draft, appInChat(s.threadId), s.roleTools)
   if (mcp.error || mcp.key !== (s.mcpKey ?? '')) return mcp.error || '切换 MCP 需要新一轮对话，请排队发送'
   if (draft.files.some((f) => f.kind === 'skill' && f.cwd && !same(f.cwd, s.cwd)))
     return '请移除其他项目的技能后重新选择'
@@ -1402,6 +1470,7 @@ function readyForNext(s: Session) {
     connected.value &&
     !s.active &&
     !s.starting &&
+    !s.rolePreparing &&
     !s.sending &&
     !s.loading &&
     !s.prompts.length

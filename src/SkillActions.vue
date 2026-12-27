@@ -7,7 +7,7 @@ import { attachResource } from './draft'
 import type { Resource } from './resources'
 import ChoiceMenu from './ChoiceMenu.vue'
 
-const props = defineProps<{ item: Resource }>()
+const props = defineProps<{ item: Resource; beforeUse?: () => Promise<boolean> }>()
 const targets = computed(() => [
   { value: 'new', label: '新建会话', icon: Plus },
   ...previewSessions.value.map((s) => ({
@@ -17,7 +17,8 @@ const targets = computed(() => [
     icon: MessageSquare,
   })),
 ])
-function attach(id: string) {
+async function attach(id: string) {
+  if (props.beforeUse && !(await props.beforeUse())) return
   const s = id === 'new' ? make('', sessionDefaults.value) : previewSessions.value.find((s) => s.key === id)
   if (!s) return toast('会话已关闭，请重新选择')
   attachResource(s.draft, props.item)
@@ -31,6 +32,7 @@ const confirmGlobal = ref(false)
 const busy = ref(false)
 async function publish(mode: string) {
   if (busy.value) return
+  if (props.beforeUse && !(await props.beforeUse())) return
   busy.value = true
   confirmGlobal.value = false
   try {
@@ -47,7 +49,7 @@ async function publish(mode: string) {
   <div class="skill-tools">
     <ChoiceMenu
       kind="field"
-      trigger-class="secondary"
+      :trigger-class="item.builtin ? 'secondary' : 'primary'"
       label="引用到会话"
       caption="选择会话"
       value=""
@@ -58,7 +60,7 @@ async function publish(mode: string) {
       <MessageSquare :size="16" />引用到会话<ChevronDown :size="14" />
     </ChoiceMenu>
     <ChoiceMenu
-      v-if="!item.builtin"
+      v-if="item.skill && !item.builtin"
       kind="field"
       trigger-class="plain"
       label="安装"
@@ -70,7 +72,7 @@ async function publish(mode: string) {
     >
       <PackagePlus :size="16" />安装<ChevronDown :size="14" />
     </ChoiceMenu>
-    <button v-if="!item.builtin" class="plain" :disabled="busy" @click="publish('export')">
+    <button v-if="item.skill && !item.builtin" class="plain" :disabled="busy" @click="publish('export')">
       <Download :size="16" />导出
     </button>
   </div>

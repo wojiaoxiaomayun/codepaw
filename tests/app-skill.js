@@ -1,4 +1,4 @@
-async (page) => {
+;async (page) => {
   page.setDefaultTimeout(5500)
   page.setDefaultNavigationTimeout(30000)
   const errors = []
@@ -26,7 +26,7 @@ async (page) => {
       version++
       window.dispatchEvent(new Event('focus'))
     }
-    const records = (window.records = { tasks: [], todos: [], resources: [], runs: [] })
+    const records = (window.records = { tasks: [], todos: [], resources: [], runs: [], roles: [] })
     window.legacyUnsent = () => {
       // Older versions saved a provisional thread ID even if turn/start never ran.
       const run = records.runs[0]
@@ -174,6 +174,31 @@ async (page) => {
           version++
           return
         }
+        if (method === 'Board.SaveRole' || method === 'Board.SaveRoleNote') {
+          const role = method === 'Board.SaveRole' ? a : records.roles.find((r) => r.id === a)
+          if (method === 'Board.SaveRoleNote') {
+            if (role.revision !== b) throw Error('stale role')
+            records.resources.push({ ...d, revision: String(version + 1) })
+            role.groups.find((g) => g.id === c).members.push(d.id)
+          }
+          role.revision = String(++version)
+          records.roles = [...records.roles.filter((r) => r.id !== role.id), role]
+          return role.revision
+        }
+        if (method === 'Board.RoleUsages')
+          return [...records.todos, ...records.tasks]
+            .filter((x) => x.roleId === a)
+            .map((x) => ({ id: x.id, name: x.name || x.title }))
+        if (method === 'Board.DeleteRole') {
+          records.roles = records.roles.filter((r) => r.id !== a)
+          version++
+          return
+        }
+        if (method === 'Board.PreviewRoleTurn')
+          return { text: '预览内容', fields: [], demand: [], tools: {}, versions: {} }
+        if (method === 'Board.PrepareRoleSkill') return { token: 'internal', files: ['SKILL.md'], count: 1 }
+        if (method === 'Board.RoleSkillFile') return '技能预览'
+        if (method === 'Board.ReleaseRoleSkill') return void (window.releasedPreview = a === 'internal')
         if (method === 'Board.TakeAppCall') return window.calls[a]
         if (method === 'Board.AppCallActive') return !!window.calls[a]
         if (method === 'Board.ReplyAppCall') {
@@ -439,14 +464,20 @@ async (page) => {
   const syncPreference = (value) => page.evaluate((v) => window.syncConfirmation(v), value)
   const settings = page.locator('dialog.settings[open]')
   const confirmation = page.locator('.builtin').getByRole('switch', { name: '操作二次确认' })
+  const showBuiltin = async () => {
+    await page.locator('.types').getByText('技能', { exact: true }).click()
+    const section = page.locator('.folder-row').filter({ hasText: '内置资源' })
+    if ((await section.getAttribute('aria-expanded')) === 'false') await section.click()
+    await page.locator('.doc-row').filter({ hasText: 'codepaw' }).click()
+  }
   const openSkill = async () => {
     await page.locator('.resources-nav').click()
-    await page.locator('.group-row').filter({ hasText: 'Skills' }).click()
+    await showBuiltin()
     await confirmation.waitFor()
   }
   await page.goto('http://127.0.0.1:51389/?desktop')
   await page.locator('.resources-nav').click()
-  await page.locator('.group-row').filter({ hasText: 'Skills' }).click()
+  await showBuiltin()
   const detail = page.locator('.builtin')
   await detail.getByText('$codepaw', { exact: true }).waitFor()
   await button('设置').click()
@@ -484,8 +515,9 @@ async (page) => {
   await shot('skill')
   await button('复制为普通技能').click()
   const modal = page.locator('dialog[open]')
-  check((await modal.getByLabel('技能名称').inputValue()) === 'codepaw-copy', 'bad copy')
-  await button('取消', modal).click()
+  const copyEditor = page.locator('.resource-editor')
+  check((await copyEditor.getByLabel('技能名称').inputValue()) === 'codepaw-copy', 'bad copy')
+  await button('取消', copyEditor).click()
   await button('关联的 MCP').click()
   await detail.getByText('describe_action').waitFor()
   check(!(await confirmation.count()), 'skill option shown in MCP panel')
@@ -514,7 +546,12 @@ async (page) => {
     'missing or sticky grant',
   )
   const modules = await result(await start(undefined, undefined, {}, 'list_modules'))
-  check(modules.length === 7 && modules.some((m) => m.module === 'settings'), 'missing module')
+  check(
+    modules.length === 8 &&
+      modules.some((m) => m.module === 'roles') &&
+      modules.some((m) => m.module === 'settings'),
+    'missing module',
+  )
   const catalog = {}
   for (const { module } of modules) {
     const actions = await result(await start(module, undefined, {}, 'list_actions'))
@@ -828,6 +865,153 @@ async (page) => {
       )
     await button('允许一次', approval).click()
     return result(id)
+  }
+  // Role actions use the normal authorized chat, including both confirmation settings.
+  {
+    const opts = (await result(await start('roles', 'create', {}, 'describe_action'))).inputSchema.properties
+    check(
+      opts.groups.items.properties.mode.enum.join() === 'always,demand' &&
+        opts.parts.items.maxProperties === 1,
+      'role schema',
+    )
+    await exec('roles', 'create', { name: 'test', groups: [{ name: 'X', members: ['codepaw:skill'] }] }, true)
+    await exec('roles', 'create', { name: 'test', groups: [{ name: 'X', mode: 'unknown' }] }, true)
+    await exec('roles', 'create', { name: 'test', parts: [{ text: 'password=sample' }] }, true)
+    await exec('roles', 'create', { name: 'test', parts: [{ text: 'a', groupId: 'ungrouped' }] }, true)
+    const twin = await allow('resources', 'create', { name: '格式', text: '另一份' })
+    const candidates = (await exec('resources', 'list', { query: '格式' })).items
+    check(
+      candidates.find((x) => x.id === template.id).folderPath === '文档' &&
+        candidates.find((x) => x.id === twin.id).folderPath === '',
+      'duplicate resource paths',
+    )
+    const options = {
+      name: 'Atlas',
+      summary: '后台设计',
+      text: '核对布局',
+      groups: [
+        { name: 'Styles', members: [template.id, twin.id] },
+        { name: '灵感', mode: 'demand' },
+      ],
+    }
+    let request = await start('roles', 'create', options)
+    await approval.getByText('新建角色并添加分组和成员').waitFor()
+    await fits(approval)
+    await shot('roles-create')
+    await approval.locator('.identifiers summary').click()
+    const content = await approval.innerText()
+    check(
+      content.includes('资源 · 文档 · 格式') && content.includes(template.id) && content.includes(twin.id),
+      'missing choice details',
+    )
+    await fits(approval.locator('.identifiers'))
+    await button('允许一次', approval).click()
+    let r = await result(request)
+    const styles = r.groups[0].id,
+      ideas = r.groups[1].id
+    check(r.groups[2].id === 'ungrouped' && r.avatar === 'bot-0' && !r.archived, 'role defaults')
+    const first = key(r)
+    r = await allow('roles', 'update', {
+      ...first,
+      parts: [{ text: '参考 ' }, { groupId: styles }, { text: ' 与 ' }, { resourceId: template.id }],
+    })
+    await exec('roles', 'update', { ...first, name: 'stale' }, true)
+    await exec('roles', 'organize', { ...key(r), groupId: styles, refs: ['codepaw:mcp'] }, true)
+    await exec('roles', 'remove_group', { ...key(r), groupId: 'ungrouped' }, true)
+    await exec('roles', 'organize', { ...key(r), groupId: ideas, refs: [template.id], index: 1 }, true)
+    request = await start('roles', 'organize', { ...key(r), groupId: ideas, refs: [template.id] })
+    await approval.getByText('保存后分组').waitFor()
+    await page.setViewportSize({ width: 470, height: 666 })
+    await fits(approval.locator('dl'))
+    await gap(button('拒绝', approval), button('允许一次', approval))
+    await fits(approval.locator('h2'))
+    await approval.getByText('保存后分组').scrollIntoViewIfNeeded()
+    await approval.locator('.identifiers summary').focus()
+    await approval.locator('.identifiers summary').press('Enter')
+    await fits(approval.locator('.identifiers'))
+    await approval.locator('.identifiers summary').press('Enter')
+    await button('允许一次', approval).hover()
+    await shot('roles-move')
+    await button('允许一次', approval).click()
+    r = await result(request)
+    check(r.groups[1].members.join() === template.id && r.groups[0].members.join() === twin.id, 'wrong move')
+    await page.setViewportSize({ width: 1280, height: 850 })
+    const add = { ...key(r), name: '笔记', text: '按需经验', groupId: ideas }
+    request = await start('roles', 'add_note', add)
+    await approval.getByText('按需经验').waitFor()
+    await button('拒绝', approval).click()
+    await result(request, true)
+    check(!(await exec('resources', 'list', { query: '笔记' })).total, 'orphan note on denial')
+    const note = await allow('roles', 'add_note', add)
+    r = await allow('roles', 'get', key(note))
+    check(
+      r.parts[1].groupId === styles && r.groups[1].members.at(-1) === note.resource.id,
+      'note or part lost',
+    )
+    request = await start('roles', 'update', { ...key(r), summary: 'stale' })
+    await approval.waitFor()
+    await page.evaluate(() => {
+      window.records.roles[0].revision = 'other'
+      window.syncConfirmation('enabled')
+    })
+    await button('允许一次', approval).click()
+    await result(request, true)
+    r = (await exec('roles', 'list', { query: 'Atlas' })).items[0]
+    check(r.summary === '后台设计' && r.revision === 'other', 'stale write')
+    await syncPreference('disabled')
+    await page.waitForFunction(() => sessionStorage.codepawConfirmation === 'disabled')
+    check(
+      (await result(await start('roles', 'organize', {}, 'describe_action'))).policy === '无需确认',
+      'role review still required',
+    )
+    const change = (action, p = {}) => exec('roles', action, { ...key(r), ...p })
+    r = await change('organize', { groupId: ideas, index: 0, refs: [note.resource.id] })
+    check(r.groups[1].members.join() === [note.resource.id, template.id].join(), 'wrong inline order')
+    r = await change('update_group', { groupId: ideas, mode: 'always', name: '方向', index: 0 })
+    check(r.groups[0].mode === 'always' && r.groups[0].name === '方向', 'wrong group fields')
+    const copy = await change('duplicate', { name: 'Atlas 副本' })
+    const detail = await exec('roles', 'get', key(copy))
+    check(copy.groups[1].id !== styles && copy.groups[1].id === detail.parts[1].groupId, 'copied references')
+    r = await change('remove_group', { groupId: styles })
+    r = await change('remove_members', { refs: [template.id] })
+    const read = await change('get')
+    check(
+      read.parts[1].text === '@Styles' &&
+        read.parts[3].text === '@格式' &&
+        read.groups.at(-1).members[0] === twin.id,
+      'remove conversion',
+    )
+    r = await change('create_group', { name: '设计', refs: [twin.id] })
+    const preview = await change('preview', { length: 2 })
+    check(preview.nextOffset === 2 && preview.text === '预览', 'role pagination')
+    const files = await change('preview_skill')
+    check(
+      files.text === '技能预览' && !files.token && (await page.evaluate(() => window.releasedPreview)),
+      'skill preview',
+    )
+    let work = await exec('tasks', 'create', { name: '设计评审', text: '验收', roleId: r.id })
+    let item = await exec('todos', 'create', { title: '设计待办', roleId: r.id })
+    check(work.roleId === r.id && item.roleId === r.id, 'work role not bound')
+    check((await change('used_by')).total === 2, 'missing role usages')
+    await exec('roles', 'delete', key(r), true)
+    r = await change('update', { archived: true })
+    check((await exec('roles', 'list', { archived: true })).total === 1, 'archive')
+    await exec('todos', 'create', { title: '禁止新选', roleId: r.id }, true)
+    item = await exec('todos', 'update', { ...key(item), title: '新标题' })
+    work = await exec('tasks', 'update', { ...key(work), text: '验收更新' })
+    check(work.roleId === r.id && item.roleId === r.id, 'unspecified role cleared')
+    r = await change('update', { archived: false })
+    item = await exec('todos', 'update', { ...key(item), roleId: '' })
+    work = await exec('tasks', 'update', { ...key(work), roleId: '' })
+    check(!item.roleId && !work.roleId, 'role failed to clear')
+    await exec('todos', 'delete', key(item))
+    await exec('tasks', 'delete', key(work))
+    await change('delete')
+    await exec('roles', 'delete', key(copy))
+    await exec('resources', 'delete', key(note.resource))
+    await exec('resources', 'delete', key(twin))
+    check(!(await approval.count()), 'unexpected extra confirmation')
+    await syncPreference('enabled')
   }
   const saved = await allow('tasks', 'get', key(weekly))
   check(saved.autoLearn === false && weekly.autoLearn === false, 'task learning enabled by default')
@@ -1179,6 +1363,14 @@ async (page) => {
     Object.assign(r, {
       status: 'failed',
       error: 'token=HIDDEN_SECRET',
+      role: {
+        id: 'old-role',
+        name: 'Atlas',
+        revision: 'saved-revision',
+        avatar: 'bot-2',
+        dependencies: { doc: { name: '样例', revision: 'old-document' } },
+        sources: ['token=HIDDEN_SECRET'],
+      },
       configured: { ...turn, access: 'workspace' },
       runtime: { stage: 'turn/start', turn, threadSource: 'start', effectiveAccess: 'read-only' },
     })
@@ -1186,7 +1378,10 @@ async (page) => {
   await syncPreference('enabled')
   const unknownDelivery = await allow('tasks', 'diagnose', run)
   check(
-    unknownDelivery.run.messageSent === null && !JSON.stringify(unknownDelivery).includes('HIDDEN_SECRET'),
+    unknownDelivery.run.messageSent === null &&
+      unknownDelivery.run.role.revision === 'saved-revision' &&
+      unknownDelivery.run.role.dependencies.doc.revision === 'old-document' &&
+      !JSON.stringify(unknownDelivery).includes('HIDDEN_SECRET'),
     'ambiguous delivery or secret leaked',
   )
   await page.evaluate(() => {
@@ -1481,7 +1676,10 @@ async (page) => {
     )
     await page.evaluate(
       ([id, path]) => {
-        Object.assign(window.records.todos.find((t) => t.id === id), { cwd: path, revision: 'moved' })
+        Object.assign(
+          window.records.todos.find((t) => t.id === id),
+          { cwd: path, revision: 'moved' },
+        )
         window.syncConfirmation('disabled')
       },
       [attachment.id, missingProject],
@@ -1821,6 +2019,9 @@ async (page) => {
   await exec('resources', 'get', { id: template.id, revision: template.revision }, true)
   await exec('settings', 'get', {}, true)
   await exec('todos', 'create', { title: '越权', refs: [template.id] }, true)
+  await exec('roles', 'list', {}, true)
+  const roleAttempt = await exec('todos', 'create', { title: '越权', roleId: 'old-role' }, true)
+  check(roleAttempt.includes('不支持的参数 roleId'), 'task was allowed to specify a role')
   const addedByTask = await exec('todos', 'create', { title: '待办 2' })
   checkDefaults(
     await page.evaluate((id) => window.records.todos.find((t) => t.id === id).options, addedByTask.id),
@@ -1847,6 +2048,12 @@ async (page) => {
     'task used the chat grant',
   )
   check((await exec('tasks', 'list', {})).total === 3, 'read failed')
+  check(
+    !(await result(await start(undefined, undefined, {}, 'list_modules'))).some((m) => m.module === 'roles'),
+    'task discovered roles',
+  )
+  await exec('roles', 'list', {}, true)
+  await exec('roles', 'create', { name: 'forbidden' }, true)
   await exec('todos', 'create', { title: 'unauthorized' }, true)
   await exec('conversations', 'list', {}, true)
   await exec('commands', 'list', target, true)

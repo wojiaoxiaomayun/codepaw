@@ -8,6 +8,7 @@ import ChoiceMenu from './ChoiceMenu.vue'
 
 const props = defineProps<{ session?: Session }>()
 const emit = defineEmits<{ open: []; insert: [text: string] }>()
+const menu = ref<InstanceType<typeof ChoiceMenu>>()
 const busy = ref(false)
 const error = ref('')
 const elapsed = ref(0)
@@ -90,10 +91,12 @@ async function predict() {
   }
 }
 onBeforeUnmount(dismiss)
+defineExpose({ ready, open: () => menu.value?.open() })
 </script>
 
 <template>
   <ChoiceMenu
+    ref="menu"
     kind="suggestions"
     trigger-class="plain predict-message"
     label="预测下一条消息"

@@ -1,18 +1,16 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, provide, ref } from 'vue'
 import {
   ArrowUp,
   Check,
   ChevronDown,
   Circle,
-  CornerUpLeft,
   FileDiff,
   Folder,
   FolderOpen,
   GitCommitHorizontal,
   GripVertical,
   LoaderCircle,
-  ListPlus,
   Maximize2,
   MessageCircleQuestion,
   Minimize2,
@@ -45,6 +43,9 @@ import {
 import MessageStream from './MessageStream.vue'
 import WorkingCat from './WorkingCat.vue'
 import CommandRail from './CommandRail.vue'
+import ResourceRole from './ResourceRole.vue'
+import { blankResource, type Resource } from './resources'
+import { addReplyToRole } from './replyRole'
 import ReplySelection from './ReplySelection.vue'
 import GitBranchPicker from './GitBranchPicker.vue'
 import { useGitPending } from './gitPending'
@@ -58,9 +59,20 @@ const composer = ref<InstanceType<typeof DraftInput>>()
 const project = ref<InstanceType<typeof ProjectPicker>>()
 const emit = defineEmits<{ new: []; temporary: []; actions: [event: MouseEvent]; project: [path: string] }>()
 import ComposerOptions from './ComposerOptions.vue'
+import RolePicker from './RolePicker.vue'
+import { persistRole } from './roleTurns'
 import AccessMenu from './AccessMenu.vue'
 import Approval from './Approval.vue'
 const props = defineProps<{ s: Session; solo: boolean; canZoom: boolean; compact: boolean }>()
+const replyResource = ref<Resource>()
+provide(addReplyToRole, (text) => {
+  const name = text
+    .trim()
+    .split('\n')[0]
+    .replace(/^#+\s*/, '')
+    .slice(0, 48)
+  replyResource.value = { ...blankResource(), name, text }
+})
 const stream = ref<InstanceType<typeof MessageStream>>(),
   dragging = ref(false)
 const changes = computed(() => turnReviewEdits(props.s))
@@ -75,7 +87,6 @@ const progressLabel = computed(() => {
 function zoom() {
   if (props.canZoom) focus.value = props.solo ? '' : props.s.key
 }
-const blocked = computed(() => steerBlock(props.s, props.s.draft))
 const ready = computed(() => connected.value && hasDraft(props.s.draft) && !reading(props.s.draft))
 function submit() {
   const { s } = props
@@ -95,7 +106,7 @@ function submit() {
 }
 function guide() {
   if (!ready.value) return
-  if (!blocked.value) stream.value?.toBottom()
+  if (!steerBlock(props.s, props.s.draft)) stream.value?.toBottom()
   void steer(props.s)
   composer.value?.focus()
 }
@@ -231,7 +242,11 @@ function drop(event: DragEvent) {
         </div>
         <div v-if="s.problem" class="error">
           {{ s.problem }}
-          <button v-if="s.historyLoadFailed && !s.items.length && s.threadId && !s.active" class="plain" @click="loadTurns(s)">
+          <button
+            v-if="s.historyLoadFailed && !s.items.length && s.threadId && !s.active"
+            class="plain"
+            @click="loadTurns(s)"
+          >
             重新读取
           </button>
         </div>
@@ -239,6 +254,13 @@ function drop(event: DragEvent) {
       <CommandRail v-if="s.cwd && !temporary" :key="s.cwd" :cwd="s.cwd" />
     </div>
     <ReplySelection @add="addQuote" />
+    <ResourceRole
+      v-if="replyResource"
+      :item="replyResource"
+      reply
+      :preferred="s.role?.id"
+      @close="replyResource = undefined"
+    />
     <Approval v-if="s.prompts.length" :p="s.prompts[0]" :key="s.prompts[0].id" :s="s" />
     <ProjectPicker
       v-if="!s.threadId && !temporary"
@@ -267,10 +289,14 @@ function drop(event: DragEvent) {
       <template #before>
         <span class="composer-glow" aria-hidden="true"><i /></span>
         <MessageQueue v-if="s.queue.length" :s="s" @edit="composer?.focus()" />
+        <div v-if="s.roleProblem" class="row lib-danger" role="alert">
+          {{ s.roleProblem }}<button class="plain" @click="persistRole(s)">重试保存</button>
+        </div>
       </template>
       <template #access>
         <AccessMenu v-model="s.access" toolbar :disabled="s.active" />
       </template>
+      <template #role><RolePicker :draft="s.draft" :session="s" /></template>
       <template #settings>
         <ComposerOptions
           v-model:model="s.model"
@@ -283,32 +309,15 @@ function drop(event: DragEvent) {
         <button
           v-if="changes"
           class="plain changes"
-          title="查看本轮变更"
+          :class="{ 'large-counts': changes.additions > 9999 || changes.deletions > 9999 }"
+          :title="`查看本轮变更 · +${changes.additions} -${changes.deletions}`"
+          :aria-label="`查看本轮变更，新增 ${changes.additions} 行，删除 ${changes.deletions} 行`"
           aria-haspopup="dialog"
           @click="stream?.reviewCurrent()"
         >
           <FileDiff :size="14" /><span class="plus">+{{ changes.additions }}</span>
           <span class="minus">-{{ changes.deletions }}</span>
         </button>
-        <div v-if="s.active" class="row follow-actions" :class="{ empty: !hasDraft(s.draft) }">
-          <button
-            class="plain steer"
-            :disabled="!ready || !!blocked"
-            :title="blocked || '立即引导当前任务  Ctrl+Enter'"
-            @click="guide"
-          >
-            <LoaderCircle v-if="s.sending === 'steer'" :size="14" class="spin" />
-            <CornerUpLeft v-else :size="14" />立即引导
-          </button>
-          <button
-            class="plain lit enqueue"
-            :disabled="!ready"
-            title="本轮完成后按顺序发送  Enter"
-            @click="submit"
-          >
-            <ListPlus :size="15" />排队发送
-          </button>
-        </div>
       </template>
       <button v-if="s.active" class="send stop" :disabled="!s.turnId" @click="interrupt(s)" title="停止执行">
         <Square :size="11" fill="currentColor" />

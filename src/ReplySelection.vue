@@ -1,9 +1,11 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from 'vue'
-import { MessageSquarePlus, BookMarked } from 'lucide-vue-next'
+import { addReplyToRole } from './replyRole'
+import { inject, onBeforeUnmount, onMounted, ref } from 'vue'
+import { MessageSquarePlus, BookMarked, UserRoundPlus } from 'lucide-vue-next'
 import { pickedText } from './resources'
 import { navigate } from './board'
 
+const addToRole = inject(addReplyToRole)
 const emit = defineEmits<{ add: [text: string] }>()
 const action = ref<HTMLButtonElement>()
 const listeners = new AbortController()
@@ -46,7 +48,8 @@ function position() {
   const top = Math.max(rect.top, bounds.top) - button.offsetHeight - 7
   button.style.left =
     Math.max(6, Math.min(left, Math.min(innerWidth, bounds.right) - button.offsetWidth - 6)) + 'px'
-  button.style.top = (top < 6 ? rect.bottom + 7 : top) + 'px'
+  button.style.top =
+    Math.max(6, Math.min(innerHeight - button.offsetHeight - 6, top < 6 ? rect.bottom + 7 : top)) + 'px'
 }
 function update() {
   if (selecting || window.getSelection()?.isCollapsed) return hide()
@@ -66,13 +69,14 @@ function up() {
 function move() {
   if (action.value?.matches(':popover-open')) update()
 }
-function add(save=false) {
+function add(save: 'library' | 'role' | 'quote' = 'quote') {
   const current = selection()
   hide()
   if (!current) return
   window.getSelection()?.removeAllRanges()
-  if(save) {
-    pickedText.value=current.text
+  if (save === 'role') addToRole?.(current.text)
+  else if (save === 'library') {
+    pickedText.value = current.text
     navigate('resources')
   } else emit('add', current.text)
 }
@@ -94,7 +98,12 @@ onBeforeUnmount(() => {
 <template>
   <div ref="action" class="add-quote row" popover="auto" @mousedown.prevent>
     <button type="button" @click="add()"><MessageSquarePlus :size="14" />添加到对话</button>
-    <button type="button" title="保存到资源库" @click="add(true)"><BookMarked :size="14" />保存到资源库</button>
+    <button type="button" title="保存到资源库" @click="add('library')">
+      <BookMarked :size="14" />保存到资源库
+    </button>
+    <button v-if="addToRole" type="button" @click="add('role')">
+      <UserRoundPlus :size="14" />添加到角色
+    </button>
   </div>
 </template>
 
@@ -105,6 +114,8 @@ onBeforeUnmount(() => {
   margin: 0;
   padding: 6px 10px;
   gap: 6px;
+  max-width: calc(100vw - 12px);
+  flex-wrap: wrap;
   font-size: 12px;
   font-weight: 500;
   border: 1px solid var(--edge);

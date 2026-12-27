@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { roles } from './roles'
 import InfoHint from './InfoHint.vue'
 import OpenDocumentButton from './OpenDocumentButton.vue'
 import { openExternalFile, ruleFor } from './fileRules'
@@ -56,6 +57,10 @@ import TaskEditor from './TaskEditor.vue'
 import ChoiceMenu from './ChoiceMenu.vue'
 import DatePicker from './DatePicker.vue'
 import { createMarkdown } from './markdown'
+function roleName(id: string) {
+  const r = roles.value.find((r) => r.id === id)
+  return r ? r.name + (r.archived ? ' · 已归档' : '') : '角色已失效'
+}
 const md = createMarkdown()
 md.disable('image')
 const query = ref('')
@@ -282,6 +287,7 @@ async function viewFile(r: Run, path: string) {
         ? [
             '任务说明',
             snapshot.text,
+            ...(snapshot.roleText ? [snapshot.roleText] : []),
             ...Object.entries(snapshot.labels || {}).map(([key, value]) => key + ' · ' + (value || '未填写')),
             '完整快照',
             JSON.stringify(snapshot, null, 2),
@@ -326,8 +332,12 @@ function ask(t: Task) {
         <div class="row">
           <span>任务根目录</span>
           <InfoHint label="任务根目录" text="仅影响以后自动创建的任务目录，已有文件保留原位置。" />
-          <code class="truncate lib-grow" :title="folder">{{ folder }}</code
-          ><button class="secondary" @click="configureRoot">更改目录</button>
+          <code class="truncate lib-grow" :title="folder">{{ folder }}</code><button
+            class="secondary"
+            @click="configureRoot"
+          >
+            更改目录
+          </button>
         </div>
       </div>
       <div class="row schedule-filters">
@@ -349,7 +359,8 @@ function ask(t: Task) {
               <span class="lib-grow"
                 ><strong class="truncate">{{ t.name }}</strong>
                 <small class="truncate"
-                  >{{ planLabel(t.plan) }}{{ t.plan.paused ? ' · 已暂停' : '' }}</small
+                  >{{ planLabel(t.plan) }}{{ t.plan.paused ? ' · 已暂停' : ''
+                  }}{{ t.roleId ? ' · ' + roleName(t.roleId) : '' }}</small
                 ></span
               >
               <ChevronRight :size="16" />
@@ -403,9 +414,7 @@ function ask(t: Task) {
         <div v-else class="lib-empty">
           <CalendarClock :size="44" />
           <h3>{{ taskList.length ? '没有匹配的任务' : '创建可重复执行的任务' }}</h3>
-          <p v-if="!taskList.length">
-            可手动运行或设置计划，每次执行单独保存结果。
-          </p>
+          <p v-if="!taskList.length">可手动运行或设置计划，每次执行单独保存结果。</p>
           <button v-if="taskList.length" class="secondary" @click="clearFilters">清除筛选</button>
           <button v-else class="secondary" @click="edit = { duplicate: false }">
             <Plus :size="15" />创建第一个任务
@@ -446,6 +455,9 @@ function ask(t: Task) {
             <span v-if="active.plan.paused">已暂停</span>
             <span v-else-if="active.next">下次 {{ formatTime(active.next) }}</span>
           </div>
+          <span class="truncate" v-if="active.roleId" :title="roleName(active.roleId)"
+            >执行角色 · {{ roleName(active.roleId) }}</span
+          >
           <div class="task-location">
             <button class="plain" @click="openProjectFolder(active.workspace)" :title="active.workspace">
               <FolderOpen :size="17" /><span class="truncate" dir="rtl"
@@ -524,7 +536,9 @@ function ask(t: Task) {
                 <td>
                   <div class="run-status">
                     <span :class="['state', r.status]" :title="runError(r)">{{ runStates[r.status] }}</span>
-                    <span v-if="r.readOnlyFallback" class="level warning" title="本次运行仅获只读权限">只读</span>
+                    <span v-if="r.readOnlyFallback" class="level warning" title="本次运行仅获只读权限"
+                      >只读</span
+                    >
                     <span v-if="r.result && r.level" :class="['level', r.level]">{{ levels[r.level] }}</span>
                   </div>
                 </td>
@@ -565,7 +579,9 @@ function ask(t: Task) {
                     >
                       <RotateCcw :size="15" />{{ r.status === 'skipped' ? '补跑' : '重试' }}
                     </button>
-                    <button v-else-if="!runThread(r)" class="plain" @click.stop="toggleRun(r.id)">详情</button>
+                    <button v-else-if="!runThread(r)" class="plain" @click.stop="toggleRun(r.id)">
+                      详情
+                    </button>
                   </div>
                 </td>
               </tr>
@@ -604,6 +620,22 @@ function ask(t: Task) {
                         <dt>会话范围</dt>
                         <dd>{{ formatTime(r.from) }} 至 {{ formatTime(r.until) }}</dd>
                       </div>
+                      <template v-if="r.role">
+                        <div>
+                          <dt>执行角色</dt>
+                          <dd :title="r.role.revision">
+                            {{ r.role.name }} · {{ r.role.revision.slice(0, 8) }}
+                          </dd>
+                        </div>
+                        <div v-for="(dep, id) in r.role.dependencies" :key="id">
+                          <dt>依赖版本</dt>
+                          <dd :title="dep.revision">{{ dep.name }} · {{ dep.revision.slice(0, 8) }}</dd>
+                        </div>
+                        <div v-for="source in r.role.sources" :key="source">
+                          <dt>工具来源</dt>
+                          <dd>{{ source }}</dd>
+                        </div>
+                      </template>
                       <div v-for="(value, name) in r.labels" :key="name">
                         <dt>{{ name }}</dt>
                         <dd>{{ value || '未填写' }}</dd>

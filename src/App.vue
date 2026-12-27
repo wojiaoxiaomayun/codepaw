@@ -9,6 +9,7 @@ import {
   LayoutDashboard,
   Layers3,
   Library,
+  ContactRound,
   CalendarClock,
   ListTodo,
   MessageCircleDashed,
@@ -57,6 +58,7 @@ import codePawMark from './codepaw.svg?raw'
 import HistoryList from './History.vue'
 import TodoList from './TodoList.vue'
 import Resources from './Resources.vue'
+import Roles from './Roles.vue'
 import Tasks from './Tasks.vue'
 import { runs, startTasks } from './tasks'
 import './library.css'
@@ -78,6 +80,9 @@ import ParameterDialog from './ParameterDialog.vue'
 import FileActions from './FileActions.vue'
 import { emptyDraft, hasDraft, preview, reading } from './draft'
 import ComposerOptions from './ComposerOptions.vue'
+import RolePicker from './RolePicker.vue'
+import RolePreview from './RolePreview.vue'
+import { reviewing, roleOrigin } from './roleTurns'
 import AccessMenu from './AccessMenu.vue'
 import Settings from './Settings.vue'
 import Quota from './Quota.vue'
@@ -98,6 +103,7 @@ const titles = {
   git: '版本控制',
   history: '历史会话',
   resources: '资源库',
+  roles: '角色',
   tasks: '任务',
 }
 const windows = window.mygo?.platform === 'win32'
@@ -194,6 +200,8 @@ function chooseProject(s: Session, path: string) {
   focusDraft(s)
 }
 function takeIntro(s: Session) {
+  s.role = initial.value.role
+  delete initial.value.role
   s.draft = initial.value
   initial.value = emptyDraft()
   draftProject.value = ''
@@ -335,6 +343,9 @@ onUnmounted(() => window.removeEventListener('keydown', key))
             >待回复</span
           >
         </button>
+        <button class="roles-nav" :class="{ picked: view === 'roles' }" @click="navigate('roles')">
+          <ContactRound />角色
+        </button>
         <button
           class="resources-nav"
           :class="{ picked: view === 'resources' }"
@@ -445,11 +456,12 @@ onUnmounted(() => window.removeEventListener('keydown', key))
         {{ offline }}<button class="ml plain" @click="connect"><RotateCw :size="14" />重连</button>
       </div>
 
+      <KeepAlive><Roles v-if="view === 'roles'" /></KeepAlive>
+      <KeepAlive><Resources v-if="view === 'resources'" /></KeepAlive>
       <TodoList v-if="view === 'todos'" @new="newSession" />
-      <Resources v-else-if="view === 'resources'" />
       <Tasks v-else-if="view === 'tasks'" />
       <GitView v-else-if="view === 'git'" />
-      <div v-else-if="selectedGroup && !selectedGroup.paths.length && !visible.length" class="blank">
+      <div v-else-if="view === 'all' && selectedGroup && !selectedGroup.paths.length && !visible.length" class="blank">
         <Layers3 :size="33" :style="{ color: selectedGroup.color }" />
         <h3>{{ selectedGroup.id === ungrouped ? '所有项目都已分组' : '这个分组还没有项目' }}</h3>
         <button v-if="selectedGroup.id !== ungrouped" class="secondary" @click="sidebar?.edit(selectedGroup)">
@@ -459,7 +471,8 @@ onUnmounted(() => window.removeEventListener('keydown', key))
       </div>
       <div v-else-if="view === 'history'" class="history-view scroll"><HistoryList /></div>
       <div
-        v-else-if="visible.length"
+        v-else-if="(view === 'all' || roleOrigin) && visible.length"
+        v-show="view === 'all'"
         ref="workspace"
         :class="['workspace', 'scroll', { grouped: groupedByProject }]"
       >
@@ -489,7 +502,7 @@ onUnmounted(() => window.removeEventListener('keydown', key))
         </section>
       </div>
 
-      <div class="start scroll" v-else>
+      <div class="start scroll" v-else-if="view === 'all' || roleOrigin" v-show="view === 'all'">
         <div class="welcome">
           <div class="illustration" aria-hidden="true">
             <svg viewBox="0 0 720 174" fill="none">
@@ -535,6 +548,7 @@ onUnmounted(() => window.removeEventListener('keydown', key))
               <template #access>
                 <AccessMenu v-model="intro.access" toolbar />
               </template>
+              <template #role><RolePicker :draft="initial" /></template>
               <template #settings>
                 <ComposerOptions v-model:model="intro.model" v-model:effort="intro.effort" />
               </template>
@@ -571,6 +585,7 @@ onUnmounted(() => window.removeEventListener('keydown', key))
     <AppApproval />
     <CodexCloseDialog />
     <ParameterDialog />
+    <RolePreview v-if="reviewing" :review="reviewing" />
     <CommandManager v-if="commandDialog" :request="commandDialog" />
     <dialog ref="lightbox" class="lightbox" @click="lightbox?.close()" @close="preview = ''">
       <img v-if="preview" :src="preview" alt="图片预览" />
