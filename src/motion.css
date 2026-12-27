@@ -58,6 +58,36 @@
   animation-play-state: running;
 }
 
+/* WebView2 can drop the old snapshot when animating an even-odd clip path. */
+@property --theme-reveal-radius {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+/* Only snapshot the old theme. Keep the new UI live and clickable under it. */
+:root.theme-revealing {
+  view-transition-name: none;
+}
+:root.theme-revealing::view-transition {
+  pointer-events: none;
+}
+:root.theme-revealing::view-transition-group(root),
+:root.theme-revealing::view-transition-old(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+:root.theme-revealing::view-transition-old(root) {
+  mask-image: radial-gradient(
+    circle at var(--theme-origin),
+    transparent var(--theme-reveal-radius),
+    black calc(var(--theme-reveal-radius) + 1px)
+  );
+}
+/* Apply the new palette in one frame, without a second color fade. */
+:root.theme-capture .app * {
+  transition-duration: 0s;
+}
+
 /* Keep interactive targets and the terminal at their final layout size. */
 @media (prefers-reduced-motion: no-preference) {
   .app {
@@ -119,6 +149,9 @@
   }
   #board-sidebar nav:has(.picked:nth-child(6))::before {
     --nav-index: 5;
+  }
+  #board-sidebar nav:has(.picked:nth-child(7))::before {
+    --nav-index: 6;
   }
   #board-sidebar nav button.picked {
     background: transparent;

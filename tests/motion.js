@@ -28,6 +28,61 @@ async (page) => {
           .map((a) => a.finished),
       ),
     )
+  const theme = page.locator('.theme-toggle')
+  await theme.waitFor()
+  const button = await theme.boundingBox()
+  const sample = async (x) => {
+    const clip = { x: Math.floor(x), y: Math.floor(button.y + button.height / 2), width: 4, height: 4 }
+    return (await page.screenshot({ clip })).toString('base64')
+  }
+  // An animation can be running even when the WebView dropped the old snapshot.
+  const near = () => sample(button.x - 120)
+  const far = () => sample(4)
+  const nearDark = await near()
+  const farDark = await far()
+  const reveal = () =>
+    page.waitForFunction(() => {
+      const animations = document.getAnimations()
+      const circle = animations.find((a) => a.id === 'theme-reveal')
+      const icon = animations.find((a) => a.id === 'theme-icon')
+      if (!circle || !icon) return false
+      circle.pause()
+      circle.currentTime = 100
+      return true
+    })
+  const instantTheme = (value) =>
+    page.evaluate(
+      (value) =>
+        localStorage.getItem('codepaw.theme') === value &&
+        document.querySelector('.app').classList.contains('light') === (value === 'light') &&
+        !document.getAnimations().some((a) => a.id.startsWith('theme-')),
+      value,
+    )
+  await theme.click()
+  await reveal()
+  check(await page.locator('.app.light').isVisible(), 'new theme unavailable during reveal')
+  check((await near()) !== nearDark && (await far()) === farDark, 'expected both themes on screen mid-reveal')
+  await theme.click()
+  check(await instantTheme('dark'), 'repeat click did not interrupt the reveal')
+  await theme.evaluate((el) => {
+    el.click()
+    el.click()
+  })
+  await theme.press('Enter')
+  await reveal()
+  await page.setViewportSize({ width: 760, height: 600 })
+  await page.waitForFunction(() => !document.documentElement.classList.contains('theme-revealing'))
+  check(await instantTheme('light'), 'resize did not complete the keyboard toggle')
+  await theme.click()
+  await reveal()
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.waitForFunction(() => !document.documentElement.classList.contains('theme-revealing'))
+  check(await instantTheme('dark'), 'motion preference did not stop the reveal')
+  await theme.click()
+  check(await instantTheme('light'), 'theme toggle ignored reduced motion')
+  await theme.click()
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  await page.setViewportSize({ width: 1500, height: 900 })
   const panes = page.locator('.pane')
   const add = page.locator('.new')
   await add.click()
@@ -144,5 +199,5 @@ async (page) => {
   await page.keyboard.press('Escape')
   check((await panes.count()) === 2, 'restore failed')
   check(!errors.length, errors.join(', '))
-  return 'Tile zoom, interruption, swap, sidebar indicator and reduced motion passed'
+  return 'Theme reveal, tile zoom, interruption, swap, sidebar indicator and reduced motion passed'
 }

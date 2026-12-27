@@ -94,6 +94,7 @@ import { loadEditors } from './editors'
 import Projects from './Projects.vue'
 import ResizableSidebar from './ResizableSidebar.vue'
 import { animatePaneLayout } from './paneMotion'
+import { useThemeToggle } from './themeMotion'
 import { ungrouped } from './groups'
 const sidebar = ref<InstanceType<typeof Projects>>()
 const terminalPanel = ref<InstanceType<typeof TerminalPanel>>()
@@ -143,6 +144,7 @@ const settings = ref<Preferences>()
 const settingsPage = ref<'session' | 'editors' | 'updates'>('session')
 useAutoUpdate()
 useThemeIcons(light, settings)
+const toggleTheme = useThemeToggle(light)
 const accent = computed(() => accents[settings.value?.accent ?? savedSettings.accent])
 function openSettings(page: 'session' | 'editors' | 'updates' = updateHint.value ? 'updates' : 'session') {
   settingsPage.value = page
@@ -415,7 +417,13 @@ onUnmounted(() => window.removeEventListener('keydown', key))
         <span v-if="view === 'all' && current.length" class="count">{{ current.length }}</span>
         <div class="ml row actions">
           <PortServices v-if="windows" />
-          <button class="icon" :title="light ? '深色主题' : '浅色主题'" @click="light = !light">
+          <button
+            type="button"
+            class="icon theme-toggle"
+            :title="light ? '深色主题' : '浅色主题'"
+            :aria-label="light ? '深色主题' : '浅色主题'"
+            @click="toggleTheme"
+          >
             <Moon v-if="light" /><Sun v-else />
           </button>
           <Quota v-if="collapsed" compact />

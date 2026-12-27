@@ -180,6 +180,7 @@ async (page) => {
   await page.screenshot({ animations: 'disabled', path: 'build/accents-board.png' })
   await page.setViewportSize({ width: 820, height: 590 })
   await page.locator('button[title="浅色主题"]').click()
+  await page.locator('.app.light').waitFor()
   const lightPurple = await color()
   check(lightPurple !== purple, 'light variant')
   await expectIcons('violet-light', 'violet-light', 2)
