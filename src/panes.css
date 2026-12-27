@@ -404,9 +404,12 @@ main:has(.terminal-panel.expanded) .workspace {
   line-break: strict;
   text-wrap-style: balance;
 }
+.user-message:has(.url-block),
+.long-message {
+  text-wrap-style: auto;
+}
 .long-message {
   white-space: normal;
-  text-wrap-style: auto;
 }
 .long-excerpt,
 .long-body {

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { Fragment, h, nextTick, onBeforeUnmount, onMounted, ref, render, watch } from 'vue'
 import { Schema, type Node as DocNode } from 'prosemirror-model'
-import { EditorState, TextSelection } from 'prosemirror-state'
+import { EditorState, Plugin, TextSelection } from 'prosemirror-state'
 import { EditorView } from 'prosemirror-view'
 import { closeHistory, history, redo, undo } from 'prosemirror-history'
 import 'prosemirror-view/style/prosemirror.css'
@@ -9,7 +9,8 @@ import { Eye, X } from 'lucide-vue-next'
 import type { Draft } from './draft'
 import { pasteLabel, validPastes, type PasteRange } from './pastes'
 import { textStats } from './textPreview'
-import { mentionRef, rangeSuffix } from './fileRefs'
+import { isWebUrl, mentionRef, rangeSuffix } from './fileRefs'
+import UrlBlock from './UrlBlock.vue'
 
 const props = defineProps<{
   draft: Draft
@@ -31,7 +32,7 @@ let view: EditorView
 let synced = ''
 let editPosition: (() => number | undefined) | undefined
 
-// A single plain-text field with atomic pasted spans and file mentions. The visible labels never
+// A single plain-text field with atomic pasted spans and references. The visible labels never
 // participate in clipboard text, undo history or the message sent to Codex.
 const schema = new Schema({
   nodes: {
@@ -42,29 +43,55 @@ const schema = new Schema({
       group: 'inline',
       atom: true,
       selectable: false,
-      attrs: { text: {}, file: { default: false } },
+      attrs: { text: {}, kind: {} },
       leafText: (node) => node.attrs.text,
       toDOM: (node) => ['span', node.attrs.text],
     },
   },
 })
 
-function state() {
+function inlineNodes(text: string, mentions?: PasteRange[], pastes?: PasteRange[]) {
   const nodes: DocNode[] = []
-  synced = props.draft.text
   let pos = 0
   const blocks = [
-    ...validPastes(synced, props.draft.pastes).map((range) => ({ ...range, file: false })),
-    ...validPastes(synced, props.draft.mentions).map((range) => ({ ...range, file: true })),
+    ...validPastes(text, pastes).map((range) => ({ ...range, kind: 'paste' })),
+    ...validPastes(text, mentions).map(({ from, to }) => ({
+      from,
+      to,
+      kind: isWebUrl(text.slice(from, to)) ? 'url' : 'file',
+    })),
   ].sort((a, b) => a.from - b.from)
-  for (const { from, to, file } of blocks) {
+  for (const { from, to, kind } of blocks) {
     if (from < pos) continue
-    if (pos < from) nodes.push(schema.text(synced.slice(pos, from)))
-    nodes.push(schema.node('paste', { text: synced.slice(from, to), file }))
+    if (pos < from) nodes.push(schema.text(text.slice(pos, from)))
+    nodes.push(schema.node('paste', { text: text.slice(from, to), kind }))
     pos = to
   }
-  if (pos < synced.length) nodes.push(schema.text(synced.slice(pos)))
-  return EditorState.create({ doc: schema.node('doc', null, nodes), plugins: [history()] })
+  if (pos < text.length) nodes.push(schema.text(text.slice(pos)))
+  return nodes
+}
+
+// History is plain text. Keep a separately pasted URL or newly typed word
+// from becoming part of the preceding address when the message is reloaded.
+const separateLinks = new Plugin({
+  appendTransaction(transactions, _, state) {
+    if (!transactions.some((tr) => tr.docChanged)) return
+    const tr = state.tr
+    let previous: DocNode | undefined
+    state.doc.forEach((node, pos) => {
+      const afterLink = previous?.attrs.kind === 'url' && (!node.isText || /^[\p{L}\p{N}_]/u.test(node.text!))
+      const beforeLink = node.attrs.kind === 'url' && /[a-z0-9_@./+-]$/i.test(previous?.text ?? '')
+      if (afterLink || beforeLink) tr.insertText(' ', tr.mapping.map(pos))
+      previous = node
+    })
+    if (tr.docChanged) return tr
+  },
+})
+
+function state() {
+  synced = props.draft.text
+  const nodes = inlineNodes(synced, props.draft.mentions, props.draft.pastes)
+  return EditorState.create({ doc: schema.node('doc', null, nodes), plugins: [history(), separateLinks] })
 }
 
 function sync(doc: DocNode) {
@@ -76,7 +103,7 @@ function sync(doc: DocNode) {
     else {
       const from = text.length
       text += node.attrs.text
-      const target = node.attrs.file ? mentions : ranges
+      const target = node.attrs.kind === 'paste' ? ranges : mentions
       target.push({ from, to: text.length })
     }
   })
@@ -95,12 +122,16 @@ const filePositions = new WeakMap<HTMLElement, () => number | undefined>()
 function filePosition(anchor: HTMLElement) {
   return filePositions.get(anchor)?.()
 }
-function replace(start: number, end: number, text: string, kind?: 'paste' | 'file') {
+function replace(start: number, end: number, text: string, kind?: 'paste' | 'file' | PasteRange[]) {
   const tr = closeHistory(view.state.tr)
   let caret = start + text.length
-  if (kind && text) {
+  if (Array.isArray(kind)) {
+    // Insert mixed prose and all its links in one undoable transaction.
+    tr.replaceWith(start, end, inlineNodes(text, kind))
+    caret = tr.mapping.map(end)
+  } else if (kind && text) {
     const file = kind === 'file'
-    tr.replaceWith(start, end, schema.node('paste', { text, file }))
+    tr.replaceWith(start, end, schema.node('paste', { text, kind }))
     caret = start + 1
     if (file && start === end && start && /\S/.test(view.state.doc.textBetween(start - 1, start))) {
       tr.insertText(' ', start)
@@ -115,7 +146,7 @@ function replace(start: number, end: number, text: string, kind?: 'paste' | 'fil
   if (kind) view.dispatch(closeHistory(view.state.tr))
   view.focus()
 }
-// Keep atomic paste and file nodes intact. One transaction makes the entire
+// Keep atomic paste and reference nodes intact. One transaction makes the entire
 // confirmed rewrite undoable in a single step.
 function replaceParts(parts: string[]) {
   const { doc } = view.state
@@ -138,9 +169,17 @@ defineExpose({ focus: () => view.focus(), focused: () => view.hasFocus(), select
 
 function chip(node: DocNode, _view: EditorView, getPos: () => number | undefined) {
   const dom = document.createElement('span')
-  const file = node.attrs.file
-  dom.className = file ? 'paste-block file-block' : 'paste-block'
   dom.contentEditable = 'false'
+  const removeBlock = () => {
+    const pos = getPos()
+    if (pos !== undefined) replace(pos, pos + 1, '')
+  }
+  if (node.attrs.kind === 'url') {
+    render(h(UrlBlock, { url: node.attrs.text, removable: true, onRemove: removeBlock }), dom)
+    return { dom, stopEvent: () => true, destroy: () => render(null, dom) }
+  }
+  const file = node.attrs.kind === 'file'
+  dom.className = file ? 'paste-block file-block' : 'paste-block'
   const edit = document.createElement('button')
   edit.type = 'button'
   if (file) {
@@ -181,10 +220,7 @@ function chip(node: DocNode, _view: EditorView, getPos: () => number | undefined
   remove.textContent = '×'
   remove.title = file ? '移除文件引用' : '移除粘贴文本'
   remove.setAttribute('aria-label', remove.title)
-  remove.onclick = () => {
-    const pos = getPos()
-    if (pos !== undefined) replace(pos, pos + 1, '')
-  }
+  remove.onclick = removeBlock
   dom.append(edit, remove)
   return {
     dom,
@@ -215,6 +251,13 @@ function keyDown(editor: EditorView, event: KeyboardEvent) {
   }
   if (event.ctrlKey || event.metaKey) {
     const key = event.key.toLowerCase()
+    // A native select-all updates the DOM before ProseMirror receives
+    // selectionchange. Keep an immediate copy in sync with the visible range.
+    if (key === 'a' && !event.shiftKey && !event.altKey) {
+      const { doc, tr } = editor.state
+      editor.dispatch(tr.setSelection(TextSelection.create(doc, 0, doc.content.size)))
+      return true
+    }
     if (key === 'z' || key === 'y') {
       const run = event.shiftKey || key === 'y' ? redo : undo
       run(editor.state, editor.dispatch)

@@ -73,6 +73,7 @@ async (page) => {
     )
   }
   await loaded(artwork)
+  check(!(await page.locator('.halftone').count()), 'replayed reveal for history')
   await page.locator('.dock-tick').hover()
   check((await page.locator('.mini-answer').innerText()) === '图标已生成。', 'raw disclosure in Dock preview')
   await page.mouse.move(0, 0)
@@ -119,18 +120,43 @@ async (page) => {
   await page.mouse.move(0, 0)
   check(!(await page.locator('.progress.row').count()), 'duplicate progress indicator')
   await painting.scrollIntoViewIfNeeded()
-  check(await painting.evaluate((el) => el.getAnimations({ subtree: true }).length >= 2), 'missing animation')
-  await layout()
+  const dots = painting.locator('canvas')
+  const checkMatrix = async () => {
+    await layout()
+    await page.waitForFunction(() => {
+      const grid = document.querySelector('.painting canvas')
+      return (
+        grid &&
+        getComputedStyle(grid.parentElement).opacity === '1' &&
+        Math.abs(grid.width - grid.clientWidth * Math.min(devicePixelRatio, 2)) <= 1
+      )
+    })
+    const text = await painting.getByText('正在生成图片').boundingBox()
+    const grid = await dots.boundingBox()
+    check(text && grid && text.y + text.height + 8 <= grid.y && text.width <= grid.width, 'status overlaps dots')
+  }
+  await checkMatrix()
+  check(await painting.locator('.progress-copy').evaluate((el) => el.getAnimations().length), 'no sheen')
+  const pixels = () => dots.evaluate((el) => el.toDataURL())
+  const waitForMovement = (snapshot) =>
+    page.waitForFunction((data) => document.querySelector('.painting canvas').toDataURL() !== data, snapshot)
+  await waitForMovement(await pixels())
   await page.screenshot({ path: 'build/imagegen-live.png' })
   await page.getByTitle('浅色主题').click()
   await page.setViewportSize({ width: 600, height: 830 })
   await painting.scrollIntoViewIfNeeded()
-  await layout()
+  await checkMatrix()
   await page.screenshot({ path: 'build/imagegen-narrow.png' })
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await page.waitForFunction(
     () => !document.querySelector('.painting').getAnimations({ subtree: true }).length,
   )
+  const still = await pixels()
+  await page.waitForTimeout(150)
+  check((await pixels()) === still, 'dots continued moving with reduced motion')
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  await waitForMovement(still)
+  await checkMatrix()
   await page.evaluate(async () => {
     const blob = await (await fetch('/codepaw.png')).blob()
     const reader = new FileReader()
@@ -144,13 +170,55 @@ async (page) => {
       status: 'completed',
       result: data.split(',')[1],
     }
+    // Hold the new image between load and decode to check the handoff.
+    const decode = HTMLImageElement.prototype.decode
+    HTMLImageElement.prototype.decode = async function () {
+      HTMLImageElement.prototype.decode = decode
+      await decode.call(this)
+      await new Promise((resolve) => {
+        window.finishDecode = resolve
+      })
+    }
     window.send('item/completed', { turnId: 'live', item })
     window.send('turn/completed', {
       turn: { id: 'live', status: 'completed', items: [{ ...item, result: '' }] },
     })
   })
+  await page.waitForFunction(() => !!window.finishDecode)
+  check((await painting.isVisible()) && !(await artwork.last().isVisible()), 'image shown before decode')
+  await page.evaluate(() => window.finishDecode())
   await painting.waitFor({ state: 'hidden' })
-  await loaded(artwork.last())
+  const overlay = page.locator('.halftone canvas')
+  await overlay.waitFor()
+  const result = artwork.last()
+  await result.locator('img').evaluate((img) => img.getAnimations()[0].pause())
+  await loaded(result)
+  const sample = (ms) =>
+    overlay.evaluate(async (canvas, ms) => {
+      const img = canvas.closest('.generation').querySelector('img')
+      img.getAnimations()[0].currentTime = ms
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+      const pixels = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data
+      let color = 0
+      for (let i = 0; i < pixels.length; i += 4) {
+        if (pixels[i + 3] > 100 && pixels[i + 2] > pixels[i] + 30) color++
+      }
+      return { color, corner: pixels[3], blur: getComputedStyle(img).filter }
+    }, ms)
+  const small = await sample(260)
+  const large = await sample(550)
+  check(small.color && large.color > 2 * small.color, 'image colours did not expand into halftone dots')
+  check(large.corner === 0, 'lost transparency')
+  await result.screenshot({ path: 'build/imagegen-halftone.png' })
+  const focus = await sample(900)
+  check(focus.blur.startsWith('blur(') && focus.color < large.color, 'dots did not dissolve into soft focus')
+  await result.click()
+  await enlarged.waitFor()
+  await page.keyboard.press('Escape')
+  await enlarged.waitFor({ state: 'hidden' })
+  await result.locator('img').evaluate((img) => img.getAnimations()[0].play())
+  await overlay.waitFor({ state: 'detached' })
+  check(await result.locator('img').evaluate((img) => getComputedStyle(img).filter === 'none'), 'still blurry')
   check((await page.locator('.artwork img[src^="data:"]').count()) === 1, 'raw result lost or duplicated')
   await layout()
   await begin('stop')

@@ -4,6 +4,7 @@ import { ChevronDown, Eye } from 'lucide-vue-next'
 import { nameOf } from './board'
 import { mentionsIn, rangeSuffix } from './fileRefs'
 import { longText } from './textPreview'
+import UrlBlock from './UrlBlock.vue'
 
 const props = defineProps<{ text: string; expanded: boolean }>()
 defineEmits<{ toggle: [] }>()
@@ -13,28 +14,28 @@ defineEmits<{ toggle: [] }>()
 const message = computed(() => {
   let text = ''
   let offset = 0
-  const files = mentionsIn(props.text).map((file) => {
-    text += props.text.slice(offset, file.from)
+  const refs = mentionsIn(props.text).map((ref) => {
+    text += props.text.slice(offset, ref.from)
     const index = text.length
     text += '\uFFFC'
-    offset = file.to
-    return { ...file, index, suffix: rangeSuffix(file) }
+    offset = ref.to
+    return 'url' in ref ? { ...ref, index } : { ...ref, index, suffix: rangeSuffix(ref) }
   })
   text += props.text.slice(offset)
-  return { text, files, summary: longText(text) }
+  return { text, refs, summary: longText(text) }
 })
 const visible = computed(() => {
-  const { text, files, summary } = message.value
+  const { text, refs, summary } = message.value
   const folded = summary && !props.expanded
   const body = folded ? summary.excerpt : text
   const end = folded ? body.length - 1 : body.length
-  const parts: (string | (typeof files)[number])[] = []
+  const parts: (string | (typeof refs)[number])[] = []
   let offset = 0
-  for (const file of files) {
-    if (file.index >= end) break
-    if (offset < file.index) parts.push(body.slice(offset, file.index))
-    parts.push(file)
-    offset = file.index + 1
+  for (const ref of refs) {
+    if (ref.index >= end) break
+    if (offset < ref.index) parts.push(body.slice(offset, ref.index))
+    parts.push(ref)
+    offset = ref.index + 1
   }
   if (offset < body.length) parts.push(body.slice(offset))
   return parts
@@ -50,6 +51,11 @@ const visible = computed(() => {
     >
       <template v-for="(file, i) in visible" :key="i">
         <template v-if="typeof file === 'string'">{{ file }}</template>
+        <UrlBlock
+          v-else-if="'url' in file"
+          :url="file.url"
+          :class="{ 'before-text': typeof visible[i + 1] === 'string' }"
+        />
         <span v-else class="file-block">
           <button
             type="button"
@@ -77,6 +83,10 @@ const visible = computed(() => {
 </template>
 
 <style scoped>
+/* Leave room for punctuation immediately after a long link. */
+.url-block.before-text {
+  max-width: min(320px, 100% - 6px - 1.2em);
+}
 .file-block button.source-link {
   max-width: min(320px, 100% - 6px);
   padding: 2px 9px;

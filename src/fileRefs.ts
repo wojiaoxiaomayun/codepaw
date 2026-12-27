@@ -93,10 +93,48 @@ export function mentionRef(text: string): SourceRef {
   return file
 }
 
-// Codex history stores the original @path text. Restore file chips from that
-// spelling, excluding email addresses, directories and literal pasted blocks.
+// Only pass explicit HTTP(S) addresses without credentials to the desktop bridge.
+export function isWebUrl(value: string) {
+  return (
+    /^https?:\/\/[^/?#]/i.test(value) &&
+    !/[\s\\"\x00-\x1f]/.test(value) &&
+    !/^https?:\/\/[^/?#]*@/i.test(value) &&
+    URL.canParse(value)
+  )
+}
+
+export function webLinksIn(text: string) {
+  const links: (PasteRange & { url: string })[] = []
+  const pattern = /(?<![a-z0-9_@./+-])https?:\/\/[^\s<>"`，。；：！？、（）【】《》「」『』“”‘’…]+/gi
+  for (const match of text.matchAll(pattern)) {
+    // Leave prose punctuation and enclosing brackets in the original text.
+    // Balanced parentheses in e.g. Wikipedia paths belong to the address.
+    const candidate = match[0]
+    let end = candidate.length
+    const pairs = ['()', '[]', '{}']
+    const excess = new Map<string, number>()
+    while (end > 0) {
+      const last = candidate[end - 1]
+      if (!/[.,;:!?']/.test(last)) {
+        const pair = pairs.find((p) => p[1] === last)
+        if (!pair) break
+        const extra = excess.get(last) ?? candidate.split(last).length - candidate.split(pair[0]).length
+        if (extra <= 0) break
+        excess.set(last, extra - 1)
+      }
+      end--
+    }
+    const url = candidate.slice(0, end)
+    if (isWebUrl(url)) links.push({ from: match.index, to: match.index + url.length, url })
+  }
+  return links
+}
+
+// Restore both kinds of inline reference from plain history. A URL can
+// itself contain an @path. Never turn that into a local file reference.
 export function mentionsIn(text: string, pastes?: PasteRange[]) {
-  const matches: (PasteRange & SourceRef)[] = []
+  const links = webLinksIn(text).filter(({ from, to }) => !pastes?.some((p) => p.from < to && from < p.to))
+  const matches: (PasteRange & (SourceRef | { url: string }))[] = [...links]
   const pattern =
     /(?<![a-zA-Z0-9_.+@-])@(?:"(?:[^"\\\n]|\\.)+"(?::\d+:\d+-\d+:\d+|:\d+(?:-\d+)?|#L?\d+(?:-L?\d+)?)?|[^\s@",;，。；：！？、（）()<>`]+)/gu
   for (const m of text.matchAll(pattern)) {
@@ -117,9 +155,10 @@ export function mentionsIn(text: string, pastes?: PasteRange[]) {
     )
       continue
     if (pastes?.some((p) => p.from < to && from < p.to)) continue
+    if (links.some((p) => p.from < to && from < p.to)) continue
     matches.push({ from, to, ...file, path })
   }
-  return matches
+  return matches.sort((a, b) => a.from - b.from)
 }
 
 export function installFileRefs(md: MarkdownIt) {
@@ -127,8 +166,7 @@ export function installFileRefs(md: MarkdownIt) {
   // Keep the text selectable without giving the WebView a navigable href.
   // The desktop bridge validates the URL again before opening.
   function webLink(href: string) {
-    if (!/^https?:\/\/[^/?#]/i.test(href) || /[\s\\"]/.test(href)) return
-    if (!URL.canParse(href) || /^https?:\/\/[^/?#]*@/i.test(href)) return
+    if (!isWebUrl(href)) return
     const url = escape(href)
     return (
       '<span role="link" tabindex="0" class="web-link" data-url="' +

@@ -17,13 +17,13 @@ const elapsed = ref(0)
 let request: AbortController | undefined
 let timer: ReturnType<typeof setInterval> | undefined
 
-// A rich editor represents pasted blocks and file mentions as atomic nodes.
+// A rich editor represents pasted blocks and references as atomic nodes.
 // Send only numbered labels and apply edits to the text between those nodes.
 const input = computed(() => {
   const { text, pastes, mentions } = props.draft
   const blocks = [
     ...validPastes(text, pastes).map((r) => ({ ...r, label: '粘贴文本' })),
-    ...validPastes(text, mentions).map((r) => ({ ...r, label: '文件引用' })),
+    ...validPastes(text, mentions).map((r) => ({ ...r, label: text[r.from] === '@' ? '文件引用' : '链接' })),
   ].sort((a, b) => a.from - b.from)
   const labels: string[] = []
   let pos = 0,
@@ -43,7 +43,7 @@ const input = computed(() => {
 function parts(text: string) {
   const labels = input.value?.labels
   if (!labels?.length) return [text]
-  const pieces = text.split(/(⟦(?:粘贴文本|文件引用)\d+⟧)/)
+  const pieces = text.split(/(⟦(?:粘贴文本|文件引用|链接)\d+⟧)/)
   if (pieces.length !== labels.length * 2 + 1 || labels.some((label, i) => pieces[i * 2 + 1] !== label))
     return
   const plain = pieces.filter((_, i) => i % 2 === 0)

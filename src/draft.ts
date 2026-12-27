@@ -21,6 +21,7 @@ export type Draft = {
   quotes?: ReplyQuote[]
   pendingFiles?: number
   pastes?: PasteRange[]
+  // Inline file mentions and web links, indexed in the original text.
   mentions?: PasteRange[]
 }
 export type Content = {

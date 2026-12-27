@@ -52,7 +52,7 @@ import { chooseFiles, droppedFiles, pastedFiles } from './localFiles'
 import { longText } from './textPreview'
 import PasteEditor from './PasteEditor.vue'
 import ReplyQuotes from './ReplyQuotes.vue'
-import { foldPaste, outsidePastes } from './pastes'
+import { foldPaste, outsidePastes, type PasteRange } from './pastes'
 import { skillSources, useSkillSuggestions, type SkillSource } from './skillSuggestions'
 import { attachThread, threadChoices } from './threadReferences'
 import {
@@ -63,7 +63,15 @@ import {
   previewResource,
   ordinaryResources,
 } from './resources'
-import { fileToken, isMarkdown, isPreviewImage, previewInputs, type InsertRange } from './fileRefs'
+import {
+  fileToken,
+  isMarkdown,
+  isPreviewImage,
+  isWebUrl,
+  previewInputs,
+  webLinksIn,
+  type InsertRange,
+} from './fileRefs'
 
 const props = defineProps<{
   draft: Draft
@@ -90,7 +98,10 @@ const { suggestion, dismiss: dismissPrediction, composing } = usePrediction(
   () => props.editing ? undefined : props.session,
   root,
 )
-const textInfo = computed(() => longText(outsidePastes(props.draft.text, props.draft.pastes)))
+const textInfo = computed(() => {
+  const { text, pastes = [], mentions = [] } = props.draft
+  return longText(outsidePastes(text, [...pastes, ...mentions].sort((a, b) => a.from - b.from)))
+})
 function focusInput() {
   if (rich.value) rich.value.focus()
   else area.value?.focus({ preventScroll: true })
@@ -193,23 +204,30 @@ function paste(e: ClipboardEvent) {
   } else if (e.clipboardData?.types.includes('text/plain')) {
     const text = e.clipboardData.getData('text/plain')
     const range = selection()
-    if (!range || !foldPaste(text)) return
+    if (!range) return
+    const fold = foldPaste(text) && !isWebUrl(text.trim())
+    const links = fold ? [] : webLinksIn(text)
+    if (!fold && !links.length) return
     e.preventDefault()
     close()
-    insertBlock(range, text, 'paste')
+    insertBlock(range, text, fold ? 'paste' : links)
   } else if (window.mygo?.platform) {
     void addFiles(pastedFiles())
   }
 }
-function insertBlock(range: { start: number; end: number }, text: string, kind: 'file' | 'paste') {
+function insertBlock(
+  range: { start: number; end: number },
+  text: string,
+  kind: 'file' | 'paste' | PasteRange[],
+) {
   const draft = props.draft
   const insert = () => {
     if (props.draft === draft) rich.value?.replace(range.start, range.end, text, kind)
   }
   if (rich.value) insert()
   else {
-    if (kind === 'file') draft.mentions = []
-    else draft.pastes = []
+    if (kind === 'paste') draft.pastes = []
+    else draft.mentions = []
     nextTick(insert)
   }
 }
