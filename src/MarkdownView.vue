@@ -1,5 +1,5 @@
 <script lang="ts">
-import { copyTable, createMarkdown } from './markdown'
+import { copyTable, createMarkdown, followMarkdownLink } from './markdown'
 import { documentImagePath, readImage } from './previewFiles'
 
 const md = createMarkdown()
@@ -7,7 +7,7 @@ md.renderer.rules.image = (tokens, i, _, env) => {
   const token = tokens[i]
   const path =
     typeof env?.path === 'string'
-      ? documentImagePath(env.path, String(token.attrGet('src') || ''))
+      ? documentImagePath(env.path, String(token.attrGet('src') || ''), env.external === true)
       : undefined
   const alt = md.utils.escapeHtml(token.content || path?.split('/').pop() || '图片')
   return path
@@ -18,11 +18,11 @@ md.renderer.rules.image = (tokens, i, _, env) => {
 
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref, watch } from 'vue'
-import { openBrowser } from './board'
 import FileTools from './FileTools.vue'
 
-const props = defineProps<{ cwd: string; path: string; source: string; full: boolean }>()
-const html = md.render(props.source, { path: props.path })
+const props = defineProps<{ cwd: string; path: string; source: string; full: boolean; external: boolean }>()
+const emit = defineEmits<{ openThread: [] }>()
+const html = md.render(props.source, { path: props.path, external: props.external })
 const body = ref<HTMLElement>()
 const tools = ref<InstanceType<typeof FileTools>>()
 const query = ref('')
@@ -34,14 +34,7 @@ function markdownAction(event: MouseEvent | KeyboardEvent) {
   const target = event.target as Element
   const table = target.closest<HTMLButtonElement>('.copy-table')
   if (table && event.type === 'click') return void copyTable(table, props.source)
-  const link = target.closest<HTMLElement>('.web-link')
-  if (
-    !link?.dataset.url ||
-    (event instanceof KeyboardEvent ? event.repeat : !window.getSelection()?.isCollapsed)
-  )
-    return
-  event.preventDefault()
-  void openBrowser(link.dataset.url)
+  followMarkdownLink(event, () => emit('openThread'))
 }
 
 // Keep local file data out of the generated HTML. Read only visible images,
@@ -172,6 +165,7 @@ onUnmounted(() => {
     :class="{ wide: full }"
     aria-label="Markdown 预览"
     tabindex="0"
+    @mousedown.left="markdownAction"
     @click="markdownAction"
     @keydown.enter="markdownAction"
     @contextmenu.prevent.stop

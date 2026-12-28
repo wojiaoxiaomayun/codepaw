@@ -1,10 +1,13 @@
 <script setup lang="ts">
-import { Copy, Link2, X } from 'lucide-vue-next'
-import { openBrowser } from './board'
+import { computed } from 'vue'
+import { Copy, Link2, MessageSquare, Pencil, X } from 'lucide-vue-next'
+import { threadIdFromUrl } from './fileRefs'
+import { openContentLink } from './threadReferences'
 import { copy } from './messageActions'
 
-defineProps<{ url: string; removable?: boolean }>()
-defineEmits<{ remove: [] }>()
+const props = defineProps<{ url: string; editable?: boolean }>()
+const threadId = computed(() => threadIdFromUrl(props.url))
+defineEmits<{ edit: []; remove: [] }>()
 </script>
 
 <template>
@@ -13,23 +16,35 @@ defineEmits<{ remove: [] }>()
       type="button"
       class="url-open"
       role="link"
-      :aria-label="'打开链接 ' + url"
-      :data-tooltip="url"
-      @click="openBrowser(url)"
+      :aria-label="threadId ? '打开会话 ' + threadId : '打开链接 ' + url"
+      :data-tooltip="threadId ? '在 CodePaw 中打开会话 ' + threadId : url"
+      @click="openContentLink(url)"
     >
-      <Link2 :size="15" />
+      <MessageSquare v-if="threadId" :size="15" />
+      <Link2 v-else :size="15" />
       <span class="truncate" dir="ltr">{{ url.replace(/^https?:\/\//i, '') }}</span>
     </button>
-    <button
-      v-if="removable"
-      type="button"
-      class="url-action"
-      title="移除链接"
-      aria-label="移除链接"
-      @click="$emit('remove')"
-    >
-      <X :size="14" />
-    </button>
+    <template v-if="editable">
+      <button
+        type="button"
+        class="url-action"
+        title="编辑链接"
+        aria-label="编辑链接"
+        aria-haspopup="dialog"
+        @click="$emit('edit')"
+      >
+        <Pencil :size="13" />
+      </button>
+      <button
+        type="button"
+        class="url-action"
+        title="移除链接"
+        aria-label="移除链接"
+        @click="$emit('remove')"
+      >
+        <X :size="14" />
+      </button>
+    </template>
     <button
       v-else
       type="button"

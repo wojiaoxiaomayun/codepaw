@@ -8,7 +8,7 @@ import 'prosemirror-view/style/prosemirror.css'
 import { AtSign, Eye, Maximize2, Minimize2, Pencil } from 'lucide-vue-next'
 import InfoHint from './InfoHint.vue'
 import { partName, type Role, type RolePart } from './roles'
-import { createMarkdown } from './markdown'
+import { createMarkdown, followMarkdownLink } from './markdown'
 import { byId, folderPath } from './resources'
 
 const props = defineProps<{ role: Role }>()
@@ -256,7 +256,14 @@ defineExpose({
       class="role-prose scroll"
       :class="{ empty: !role.description.length }"
     />
-    <div v-if="reading" class="role-prose markdown scroll" v-html="rendered" />
+    <div
+      v-if="reading"
+      class="role-prose markdown scroll"
+      v-html="rendered"
+      @mousedown.left="followMarkdownLink"
+      @click="followMarkdownLink"
+      @keydown.enter="followMarkdownLink"
+    />
     <div ref="menu" popover="manual" role="listbox" aria-label="引用分组或成员" class="role-mentions scroll">
       <button
         v-for="(c, i) in choices"

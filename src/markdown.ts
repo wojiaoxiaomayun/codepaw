@@ -1,5 +1,26 @@
 import MarkdownIt, { type MarkdownIt as MarkdownRenderer } from 'markdown-it'
 import { installFileRefs } from './fileRefs'
+import { openContentLink } from './threadReferences'
+
+export function linkActivated(event: MouseEvent | KeyboardEvent, link: HTMLElement) {
+  if (event.type === 'mousedown') {
+    // Chromium won't start text selection on a focusable span. Restore
+    // keyboard access once the native mousedown action has run.
+    link.removeAttribute('tabindex')
+    requestAnimationFrame(() => (link.tabIndex = 0))
+    return false
+  }
+  if (event instanceof KeyboardEvent) {
+    event.preventDefault()
+    return !event.repeat
+  }
+  return !event.detail || window.getSelection()?.isCollapsed !== false
+}
+
+export function followMarkdownLink(event: MouseEvent | KeyboardEvent, onThread?: () => void) {
+  const link = (event.target as Element).closest<HTMLElement>('.web-link')
+  if (link?.dataset.url && linkActivated(event, link)) openContentLink(link.dataset.url, onThread)
+}
 
 export const copyIcon =
   '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M16 5V4a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h1"/></svg>'

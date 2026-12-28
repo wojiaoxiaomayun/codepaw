@@ -25,8 +25,8 @@ export async function readImage(cwd: string, path: string): Promise<PreviewImage
 }
 
 // A README in docs/ may reference ../assets/ but cannot leave the project.
-// The native reader independently validates the resulting path and file.
-export function documentImagePath(document: string, url: string) {
+// Outside a project, only load images within the opened document's folder.
+export function documentImagePath(document: string, url: string, external = false) {
   let path: string
   try {
     path = decodeURIComponent(url.split(/[?#]/, 1)[0]).replaceAll('\\', '/')
@@ -35,9 +35,10 @@ export function documentImagePath(document: string, url: string) {
   }
   if (path.startsWith('/') || /[:\x00-\x1f]/.test(path) || !isPreviewImage(path)) return
   const parts = document.split('/').slice(0, -1)
+  const boundary = external ? parts.length : 0
   for (const part of path.split('/')) {
     if (part === '..') {
-      if (!parts.length) return
+      if (parts.length <= boundary) return
       parts.pop()
     } else if (/^\.git[ .]*$/i.test(part)) return
     else if (part && part !== '.') parts.push(part)

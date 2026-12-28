@@ -402,7 +402,7 @@ main:has(.terminal-panel.expanded) .workspace {
   border-radius: var(--radius-bubble) var(--radius-bubble) var(--radius-chip) var(--radius-bubble);
   line-height: 1.75;
   line-break: strict;
-  text-wrap-style: balance;
+  text-wrap-style: pretty;
 }
 .user-message:has(.url-block),
 .long-message {

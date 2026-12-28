@@ -23,9 +23,7 @@
 .answer:not(.comment) > .markdown {
   color: color-mix(in srgb, var(--text) 72%, var(--normal));
 }
-/* Keep prose easy to scan without narrowing tables, diagrams or code. */
 .answer > .markdown > p {
-  max-inline-size: 45em;
   text-wrap: pretty;
 }
 .answer > .markdown strong {
@@ -43,7 +41,7 @@
   font-weight: 630;
   line-height: 1.35;
   margin: 1.35em 0 0.4em;
-  text-wrap: balance;
+  text-wrap: pretty;
   letter-spacing: normal;
   white-space: normal;
 }
@@ -101,7 +99,7 @@
   line-height: 1.45;
   margin-block: 2px;
 }
-.markdown .web-link {
+.markdown :is(.web-link, .file-link) {
   color: var(--md-link);
   cursor: pointer;
   overflow-wrap: anywhere;
@@ -110,9 +108,13 @@
   text-underline-offset: 3px;
   text-decoration-color: color-mix(in srgb, currentColor 42%, transparent);
 }
-.markdown .web-link:is(:hover, :focus-visible) {
+.markdown :is(.web-link, .file-link):is(:hover, :focus-visible) {
   background: var(--highlight);
   text-decoration-color: currentColor;
+}
+.markdown :is(.file-link, .web-link, .source-link) + .file-link,
+.markdown .file-link + :is(.web-link, .source-link) {
+  margin-inline-start: 4px;
 }
 .markdown code {
   font:
@@ -122,7 +124,6 @@
   background: var(--md-code);
   border-radius: var(--radius-chip);
   padding: 0.12em 0.34em;
-  box-decoration-break: clone;
 }
 .markdown pre {
   background: var(--code);

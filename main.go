@@ -496,6 +496,9 @@ func main() {
 	// MyGo uses this stable name for the default paths and single-instance lock.
 	mygo.App.SetName(displayName)
 	mygo.App.SetVersion(appVersion.String())
+	if len(os.Args) > 1 && os.Args[1] == "--setup-workspace" {
+		os.Exit(setupWorkspaceCommand(os.Args[2:]))
+	}
 	// Opening the shortcut while the board is in the tray should bring back
 	// the running tasks. Keep an explicit way to open a second board.
 	if runtime.GOOS == "windows" && !slices.Contains(os.Args[1:], "--new-window") && !mygo.App.RequestSingleInstanceLock() {

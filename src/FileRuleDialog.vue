@@ -121,7 +121,7 @@ async function submit() {
           打开方式
           <InfoHint
             label="打开方式"
-            text="仅用于 CodePaw 的打开按钮，不修改系统文件关联。内置预览支持文本、Markdown 和常见图片，HTML 显示源码。"
+            text="用于回复中的文件链接和打开按钮，不修改系统文件关联。内置预览支持文本、Markdown 和常见图片，HTML 显示源码。"
           />
         </div>
         <ChoiceMenu

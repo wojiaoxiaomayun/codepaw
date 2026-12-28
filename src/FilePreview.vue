@@ -30,7 +30,13 @@ import MarkdownView from './MarkdownView.vue'
 import ImageView from './ImageView.vue'
 
 defineProps<{ light: boolean }>()
-type Target = SourceRef & { cwd: string; anchor: HTMLElement; picker?: string; insert?: InsertRange }
+type Target = SourceRef & {
+  cwd: string
+  external: boolean
+  anchor: HTMLElement
+  picker?: string
+  insert?: InsertRange
+}
 const file = shallowRef<Target>()
 const code = ref<string>()
 const image = shallowRef<PreviewImage>()
@@ -104,7 +110,7 @@ function place(el: HTMLElement, anchor: HTMLElement) {
   el.style.left = Math.max(gap, Math.min(box.left - 14, innerWidth - el.offsetWidth - gap)) + 'px'
   el.style.top = Math.max(gap, up ? box.top - gap - el.offsetHeight : box.bottom + gap) + 'px'
 }
-async function open(anchor: HTMLElement, expand: boolean) {
+async function open(anchor: HTMLElement, expand: boolean, location?: { cwd: string; path: string }) {
   if (full.value) return
   clearTimeout(delay)
   keep()
@@ -112,8 +118,9 @@ async function open(anchor: HTMLElement, expand: boolean) {
   // picker closes as the modal takes focus.
   const existing = expand && file.value?.anchor === anchor
   if (!existing) {
-    const cwd = anchor.closest<HTMLElement>('[data-source-root]')?.dataset.sourceRoot
-    const path = anchor.dataset.source || anchor.dataset.openFile
+    const project = anchor.closest<HTMLElement>('[data-source-root]')?.dataset.sourceRoot
+    const cwd = location?.cwd ?? project
+    const path = location?.path ?? anchor.dataset.source ?? anchor.dataset.openFile
     if (!cwd || !path || !anchor.isConnected) return
     dismiss()
     const input =
@@ -122,6 +129,7 @@ async function open(anchor: HTMLElement, expand: boolean) {
     file.value = {
       anchor,
       cwd,
+      external: cwd !== project,
       path,
       picker: anchor.closest('.suggest') ? input?.dataset.draftInput : undefined,
       insert: input ? previewInputs.get(input)?.(anchor) : undefined,
@@ -325,7 +333,9 @@ onUnmounted(() => {
         :source="code"
         :path="file.path"
         :cwd="file.cwd"
+        :external="file.external"
         :full="full"
+        @open-thread="close"
       />
       <SourceView
         v-else-if="code"

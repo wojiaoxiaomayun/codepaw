@@ -56,7 +56,7 @@ import { library, writeStore, schedulerError, nativeStore } from './store'
 import TaskEditor from './TaskEditor.vue'
 import ChoiceMenu from './ChoiceMenu.vue'
 import DatePicker from './DatePicker.vue'
-import { createMarkdown } from './markdown'
+import { createMarkdown, followMarkdownLink } from './markdown'
 function roleName(id: string) {
   const r = roles.value.find((r) => r.id === id)
   return r ? r.name + (r.archived ? ' · 已归档' : '') : '角色已失效'
@@ -797,7 +797,14 @@ function ask(t: Task) {
         <h2 class="truncate">{{ fileName }}</h2>
         <button class="icon ml" title="关闭预览" @click="preview?.close()"><X /></button>
       </div>
-      <div v-if="isMarkdown" class="markdown" v-html="md.render(content)"></div>
+      <div
+        v-if="isMarkdown"
+        class="markdown"
+        v-html="md.render(content)"
+        @mousedown.left="followMarkdownLink"
+        @click="followMarkdownLink"
+        @keydown.enter="followMarkdownLink"
+      ></div>
       <pre v-else class="lib-preview">{{ content }}</pre>
     </dialog>
   </section>

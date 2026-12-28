@@ -30,6 +30,7 @@ async (page) => {
         if (m === 'Board.OpenDocument') {
           window.opened.push([method, body])
           if (body === '附件.pdf') throw Error('文件已移动')
+          if (body === 'other.pdf') throw Error('文件不存在或已移动')
           return
         }
         if (m !== 'Board.Request') return false
@@ -95,6 +96,8 @@ async (page) => {
   await page.evaluate(() => {
     window.fire('turn/started', { turn: { id: 'new' } })
     const text = [
+      '[点击打开**已匹配ID的Excel文件**](C:/Users/user/Desktop/outputs/' +
+        encodeURIComponent('期刊匹配-6b7938') + '/' + encodeURIComponent('统计问卷 100% #1-已匹配ID.xlsx') + ')',
       '[下载表格](file:///D:/Studio/Atlas/out/预算%20表.XLSX)',
       '⟪交付/测试报告.doc⟫，⟪交付/测试报告.doc⟫',
       '文件：D:\\Studio\\Atlas\\out\\结论.pdf。',
@@ -103,6 +106,7 @@ async (page) => {
       '⟪不存在.pdf⟫ ⟪unsafe.exe⟫ ⟪插件.xlsm⟫ ⟪幻灯片.pptx⟫ ⟪宏.pptm⟫',
       '文件：旧版.PPT，[网页](out/网页%20%231.HTML)，旧版.htm。',
       '[远程](https://example.org/test.html) [目录外](../其他.pptx) ⟪不存在.html⟫',
+      '[共享路径](//server/share/result.xlsx) [设备路径](//?/C:/data/report.xlsx) [程序](C:/temp/setup.exe)',
       '~~~txt',
       'example.docx',
       '~~~',
@@ -135,6 +139,60 @@ async (page) => {
     probes.every((p) => paths.includes(p) || p === '不存在.pdf' || p === '不存在.html'),
     'unsafe candidates ' + JSON.stringify(probes),
   )
+  const article = files.locator('..').locator('article')
+  const desktop = article.getByRole('link', { name: '点击打开已匹配ID的Excel文件' })
+  const external = 'C:/Users/user/Desktop/outputs/期刊匹配-6b7938/统计问卷 100% #1-已匹配ID.xlsx'
+  check((await desktop.getAttribute('title')).includes(external), 'encoded or incomplete tooltip')
+  check(
+    !(await article.getByRole('link', { name: /共享路径|设备路径|程序|父目录/ }).count()),
+    'invalid file link activated',
+  )
+  for (const width of [520, 1280]) {
+    await page.setViewportSize({ width, height: 910 })
+    await desktop.scrollIntoViewIfNeeded()
+    await desktop.focus()
+    await page.keyboard.press('Tab')
+    await page.keyboard.press('Shift+Tab')
+    check(await desktop.evaluate((el) => el.matches(':focus-visible')), 'link focus lost')
+    await desktop.hover()
+    const tip = page.locator('.app-tooltip').filter({ hasText: external })
+    await tip.waitFor()
+    check(
+      await tip.evaluate((el) => {
+        const box = el.getBoundingClientRect()
+        return box.left >= 0 && box.right <= innerWidth && box.top >= 0 && box.bottom <= innerHeight
+      }),
+      'file path tooltip clipped at ' + width,
+    )
+    check(
+      await article.evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
+      'file link caused horizontal overflow at ' + width,
+    )
+    await page.screenshot({ path: 'build/reply-file-link-' + width + '.png', animations: 'disabled' })
+    await page.mouse.move(0, 0)
+  }
+  const rect = await desktop.boundingBox()
+  await page.mouse.move(rect.x + 3, rect.y + rect.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(rect.x + rect.width - 3, rect.y + rect.height / 2, { steps: 8 })
+  await page.mouse.up()
+  check(await page.evaluate(() => window.getSelection().toString().includes('已匹配')), 'link selection lost')
+  await page.evaluate(() => window.getSelection().removeAllRanges())
+  check((await page.evaluate(() => window.opened.length)) === actual.length, 'hover or selection opened file')
+  await desktop.locator('strong').click()
+  check(
+    await page.evaluate((path) => window.opened.at(-1).join('') === path, external),
+    'wrong external Excel file',
+  )
+  await article.getByRole('link', { name: '下载表格' }).press('Enter')
+  check((await page.evaluate(() => window.opened.at(-1)[1])) === 'out/预算 表.XLSX', 'keyboard open')
+  await article.getByText('交付/测试报告.doc', { exact: true }).first().click()
+  check((await page.evaluate(() => window.opened.at(-1)[1])) === '交付/测试报告.doc', 'inline code path')
+  await article.getByRole('link', { name: '网页', exact: true }).click()
+  check((await page.evaluate(() => window.opened.at(-1)[1])) === 'out/网页 #1.HTML', 'HTML link')
+  check((await page.evaluate(() => window.opened.length)) === actual.length + 4, 'duplicate open')
+  await article.getByRole('link', { name: '目录外' }).click()
+  await page.getByText('无法打开文件 · 文件不存在或已移动').waitFor()
   await files.screenshot({ path: 'build/reply-documents.png', animations: 'disabled' })
   await files.locator('.open-document').first().click()
   check((await page.evaluate(() => window.opened.at(-1)[1])) === 'out/预算 表.XLSX', 'link decoding')

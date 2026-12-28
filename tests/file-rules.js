@@ -14,6 +14,7 @@
     let version = 1
     window.state = state
     window.files = []
+    window.reads = []
     window.mygo = {
       platform: 'win32',
       window: { isMaximized: async () => false },
@@ -43,7 +44,11 @@
         }
         if (name === 'Board.Projects') return [cwd]
         if (name === 'Board.ExistingDocuments') return args[1]
-        if (name === 'Board.PreviewFile') return '这是源码 ' + args[1]
+        if (name === 'Board.PreviewFile' || name === 'Board.PreviewImage') {
+          window.reads.push(args[0] + args[1])
+          if (args[1] === 'Desktop/说明.md') return '![封面](图/封面.png) ![目录外](../私人.png)'
+          return '这是源码 ' + args[1]
+        }
         if (name === 'Board.PickFileApplication') return 'C:\\Program Files\\工具\\Viewer.exe'
         if (['Board.OpenDocument', 'Board.OpenFileWith', 'Board.RevealDocument'].includes(name)) {
           window.files.push([name, ...args])
@@ -73,7 +78,11 @@
                 id: 'answer',
                 type: 'agentMessage',
                 phase: 'final_answer',
-                text: '文件：其他.xmind。 [预览](web.htm) [外部](https://example.org/a.xmind)',
+                text: [
+                  '文件：其他.xmind。 [预览](web.htm) [外部](https://example.org/a.xmind)',
+                  '[设计图](C:/Desktop/设计%20图.xmind)[输出网页](file:///C:/Desktop/结果.html)',
+                  '[说明文档](/C:/Desktop/说明.md)',
+                ].join('\n'),
               },
             ],
           }
@@ -122,6 +131,35 @@
     })
   const file = card.getByText('概览.Xmind')
   await file.waitFor()
+  const diagram = page.getByRole('link', { name: '设计图' })
+  const output = page.getByRole('link', { name: '输出网页' })
+  const notes = page.getByRole('link', { name: '说明文档' })
+  const left = await diagram.boundingBox()
+  const rightEdge = await output.boundingBox()
+  check(rightEdge.x - left.x - left.width >= 4, 'adjacent file links touch')
+  await notes.hover()
+  await page.locator('.app-tooltip').getByText(/说明.md/).waitFor()
+  check(await page.evaluate(() => window.reads.length === 0), 'read outside file before click')
+  await right(notes)
+  await menu.getByText('用 CodePaw 预览').click()
+  await page.locator('.source-full article').getByText(/目录外/).waitFor()
+  await page.waitForFunction(() => window.reads.length > 1)
+  check(
+    await page.evaluate(() => window.reads.join('|') === 'C:/Desktop/说明.md|C:/Desktop/图/封面.png'),
+    'external Markdown loaded an image outside its folder',
+  )
+  await page.keyboard.press('Escape')
+  await diagram.click()
+  check(
+    await page.evaluate(() => window.files.at(-1).join('|') === 'Board.OpenFileWith|C:/|Desktop/设计 图.xmind|system'),
+    'missing system fallback for an unconfigured file',
+  )
+  await right(output)
+  await menu.getByText('在文件夹中显示').click()
+  check(
+    await page.evaluate(() => window.files.at(-1).join('|') === 'Board.RevealDocument|C:/|Desktop/结果.html'),
+    'wrong folder for a reply outside the project',
+  )
   check((await card.locator('.open-document').count()) === 1, 'unconfigured files')
   await right(page.locator('.answer article').getByText('其他.xmind'))
   await menu.getByText(/添加 .xmind/).waitFor()
@@ -156,6 +194,12 @@
   await dialog.getByRole('switch').click()
   await dialog.getByText('保存规则').click()
   await reply.getByText('其他.xmind').waitFor()
+  check((await diagram.getAttribute('title')).includes('Viewer.exe'), 'old link kept previous opener')
+  await diagram.click()
+  check(
+    await page.evaluate(() => window.files.at(-1).join('|') === 'Board.OpenDocument|C:/|Desktop/设计 图.xmind'),
+    'configured application bypassed',
+  )
   const open = card.getByRole('button', { name: '打开 概览.Xmind' })
   check((await open.getAttribute('title')).includes('Viewer.exe'), 'custom app title')
   check((await card.locator('.totals .plus').innerText()) === '+2', 'card count includes disabled diff')
@@ -173,6 +217,11 @@
   await menu.getByText(/编辑 .html/).click()
   await choose('CodePaw 预览')
   await dialog.getByText('保存规则').click()
+  const previous = await page.evaluate(() => window.files.length)
+  await output.click()
+  await page.locator('.source-full').getByText('这是源码 Desktop/结果.html').first().waitFor()
+  check((await page.evaluate(() => window.files.length)) === previous, 'preview launched another app')
+  await page.keyboard.press('Escape')
   check(
     (await reply.getByRole('button', { name: '打开 web.htm' }).getAttribute('title')).includes('默认浏览器'),
     'changed .htm too',

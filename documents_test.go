@@ -82,6 +82,31 @@ func TestPreviewFile(t *testing.T) {
 	}
 }
 
+func TestReplyFileLocation(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "期刊匹配")
+	mustOK(t, os.Mkdir(dir, 0700))
+	// Absolute links in replies use the volume root and a checked relative
+	// path. Exercise the same split with a real local document and preview.
+	root := filepath.VolumeName(dir) + "/"
+	for _, name := range []string{"统计问卷 100% #1-已匹配ID.xlsx", "说明.md"} {
+		path := filepath.Join(dir, name)
+		mustOK(t, os.WriteFile(path, []byte("文件内容"), 0600))
+		rel := strings.TrimPrefix(filepath.ToSlash(path), root)
+		if got, err := documentPath(root, rel); err != nil || got != path {
+			t.Fatalf("reply link %q: %q, %v", rel, got, err)
+		}
+		if name == "说明.md" {
+			if got, err := new(Board).PreviewFile(root, rel); err != nil || got != "文件内容" {
+				t.Fatalf("reply preview %q: %q, %v", rel, got, err)
+			}
+		}
+		mustOK(t, os.Remove(path))
+		if _, err := documentPath(root, rel); err == nil {
+			t.Fatalf("opened missing file %q", rel)
+		}
+	}
+}
+
 func TestOutputDocuments(t *testing.T) {
 	dir := t.TempDir()
 	project := filepath.Join(dir, "项目")

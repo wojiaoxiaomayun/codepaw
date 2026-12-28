@@ -1,5 +1,5 @@
 <script lang="ts">
-import { copyIcon, copyTable, createMarkdown, installReplyDetails } from './markdown'
+import { copyIcon, copyTable, createMarkdown, followMarkdownLink, installReplyDetails } from './markdown'
 import { isDiagram } from './diagrams'
 const md = createMarkdown(true)
 md.disable('image')
@@ -44,7 +44,7 @@ import {
   MessageSquareQuote,
   Pencil,
 } from 'lucide-vue-next'
-import { openBrowser, type Item } from './board'
+import type { Item } from './board'
 import { call } from 'mygo-runtime'
 import type { EditSummary } from './turnChanges'
 import { documentCandidates } from './documents'
@@ -154,24 +154,9 @@ watchPostEffect(() => {
   }))
 })
 function markdownAction(event: MouseEvent | KeyboardEvent) {
-  const target = event.target as Element
-  const link = target.closest<HTMLElement>('.web-link')
-  if (link?.dataset.url) {
-    if (event.type === 'mousedown') {
-      // Chromium won't start text selection on a focusable span. Restore
-      // keyboard access once the native mousedown action has run.
-      link.removeAttribute('tabindex')
-      requestAnimationFrame(() => (link.tabIndex = 0))
-      return
-    }
-    if (event instanceof KeyboardEvent) {
-      event.preventDefault()
-      if (event.repeat) return
-    } else if (event.detail && window.getSelection()?.isCollapsed === false) return
-    void openBrowser(link.dataset.url)
-    return
-  }
+  followMarkdownLink(event)
   if (event.type !== 'click') return
+  const target = event.target as Element
   const table = target.closest<HTMLButtonElement>('.copy-table')
   if (table) return void copyTable(table, markdownSource.value)
   const button = target.closest('.copy-code')

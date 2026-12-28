@@ -28,7 +28,12 @@ async (page) => {
     const user = {
       id: 'q',
       type: 'userMessage',
-      content: [{ type: 'text', text: '帮我整理 @docs/README.md 里的配置项' }],
+      content: [
+        {
+          type: 'text',
+          text: '帮我整理项目中的请求配置项，说明每个参数的默认值和用途，再给出生产环境下设置超时时间和重试次数的示例。\n@docs/README.md',
+        },
+      ],
     }
     window.sourceTable = [
       '| 参数 | 默认值 | 说明 |',
@@ -47,7 +52,7 @@ async (page) => {
       '| 目标数值 |'
     window.wideTable = wide
     const text = [
-      '## 请求配置',
+      '## 项目中的请求配置项及其默认值与生产环境下设置超时时间、重试次数和输出格式的完整示例',
       '',
       '下面是常用参数的默认值和用途。',
       '',
@@ -116,6 +121,21 @@ async (page) => {
     })
   await page.locator('.history-item').first().click()
   await table.waitFor()
+  await page.evaluate(() => document.fonts.ready)
+  const fillsFirstLine = (el) => {
+    const range = document.createRange()
+    range.selectNodeContents(el)
+    const css = getComputedStyle(el)
+    const width = el.clientWidth - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight)
+    const rects = range.getClientRects()
+    return rects.length > 1 && rects[0].width >= width - 3 * parseFloat(css.fontSize)
+  }
+  check(await page.locator('.user-message').evaluate(fillsFirstLine), 'user message wrapped too early')
+  check(await article.locator('h2').evaluate(fillsFirstLine), 'Markdown heading wrapped too early')
+  check(
+    await article.evaluate((el) => el.querySelector('p').clientWidth === el.clientWidth),
+    'Markdown paragraph narrower than the reply',
+  )
   check((await theme()) === 'codepaw', 'old settings did not migrate')
   const native = await appearance(table)
   check(native.startsWith('10px'), 'missing rounded corners')

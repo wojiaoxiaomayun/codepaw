@@ -12,7 +12,7 @@ foreach ($path in @($key, $menu, $desktop)) {
 }
 
 function Invoke-SetupProcess([string]$file, [string]$arguments) {
-    $process = Start-Process -FilePath $file -ArgumentList $arguments -WindowStyle Hidden -PassThru -Wait
+    $process = Start-Process -FilePath $file -ArgumentList $arguments -Environment $testProfile -WindowStyle Hidden -PassThru -Wait
     if ($process.ExitCode -ne 0) { throw "$file returned $($process.ExitCode)" }
 }
 
@@ -35,32 +35,44 @@ function Test-InstalledCopy([string]$dir) {
 
 $id = [guid]::NewGuid().ToString('N')
 $root = Join-Path ([IO.Path]::GetTempPath()) "CodePaw-$id"
+$testProfile = @{ APPDATA = (Join-Path $root 'Roaming'); LOCALAPPDATA = (Join-Path $root 'Local') }
+$location = Join-Path $testProfile.APPDATA 'CodePaw\workspace-location.json'
+$data = Join-Path $root '数据 目录 🐈'
+$database = Join-Path $data 'codepaw.db'
 $markers = @()
-$newDirs = @()
+New-Item -ItemType Directory -Path $root | Out-Null
 try {
-    foreach ($profile in @($env:LOCALAPPDATA, $env:APPDATA)) {
+    foreach ($profile in $testProfile.Values) {
         $dir = Join-Path $profile 'CodePaw'
-        if (!(Test-Path -LiteralPath $dir)) {
-            New-Item -ItemType Directory -Path $dir | Out-Null
-            $newDirs += $dir
-        }
+        New-Item -ItemType Directory -Path $dir | Out-Null
         $marker = Join-Path $dir "test-$id.txt"
         New-Item -ItemType File -Path $marker -Value $id | Out-Null
         $markers += $marker
     }
-    New-Item -ItemType Directory -Path $root | Out-Null
     $fs = New-Object -ComObject Scripting.FileSystemObject
     foreach ($folder in @('安装 测试 🐈', 'reinstall')) {
         $parent = if ($folder -eq 'reinstall') { $root } else { $fs.GetFolder($root).ShortPath }
         $dir = Join-Path $parent $folder
-        Invoke-SetupProcess $setup "/S /D=$dir"
+        if ($folder -eq 'reinstall') {
+            Invoke-SetupProcess $setup "/S /D=$dir"
+        } else {
+            Invoke-SetupProcess $setup "/S /DATA=`"$data`" /D=$dir"
+        }
         Test-InstalledCopy $dir
+        $paths = Get-Content -LiteralPath $location -Raw -Encoding utf8 | ConvertFrom-Json
+        if ($paths.current -ne $data -or $paths.pending -or !(Test-Path -LiteralPath $database)) {
+            throw 'Installer did not preserve the selected data directory'
+        }
+        $dbHash = (Get-FileHash -LiteralPath $database).Hash
         $extra = Join-Path $dir 'unrelated.txt'
         New-Item -ItemType File -Path $extra -Value $id | Out-Null
         # Running setup again must use the registered location.
         Invoke-SetupProcess $setup '/S'
         Test-InstalledCopy $dir
         Invoke-SetupProcess (Join-Path $dir 'CodePaw-Uninstall.exe') '/S'
+        if ((Get-FileHash -LiteralPath $database).Hash -ne $dbHash -or !(Test-Path -LiteralPath $location)) {
+            throw 'Upgrade or uninstall changed the selected workspace'
+        }
         foreach ($path in @($key, $menu, (Join-Path $dir 'CodePaw.exe'), (Join-Path $dir 'CodePaw-Uninstall.exe'))) {
             if (Test-Path -LiteralPath $path) { throw "Uninstall did not remove $path" }
         }
@@ -71,14 +83,21 @@ try {
         [IO.Directory]::Delete($dir)
         Write-Output "Install, upgrade, uninstall and user data retention passed in $folder"
     }
-    [IO.Directory]::Delete($root)
 } finally {
-    foreach ($marker in $markers) {
-        if (Test-Path -LiteralPath $marker) { Remove-Item -LiteralPath $marker }
-    }
-    foreach ($dir in $newDirs) {
-        if ((Test-Path -LiteralPath $dir) -and !(Get-ChildItem -LiteralPath $dir -Force)) {
-            [IO.Directory]::Delete($dir)
+    # Windows may create Shell caches in the temporary profiles.
+    $testRoot = Get-Item -LiteralPath $root
+    foreach ($profile in $testProfile.Values) {
+        $item = Get-Item -LiteralPath $profile
+        if ($item.LinkType -or $item.Parent.FullName -ne $testRoot.FullName -or $testRoot.Name -ne "CodePaw-$id") {
+            throw "Unexpected test profile path: $profile"
         }
+        Remove-Item -LiteralPath $item.FullName -Recurse -Force
+    }
+    if (Test-Path -LiteralPath $database) {
+        Remove-Item -LiteralPath $database
+        [IO.Directory]::Delete($data)
+    }
+    if (!(Get-ChildItem -LiteralPath $root -Force)) {
+        [IO.Directory]::Delete($root)
     }
 }

@@ -1,5 +1,17 @@
-import { message, openThread, request, same, sessions, show, titleOf, toast, type Thread } from './board'
+import {
+  message,
+  openBrowser,
+  openTask,
+  openThread,
+  request,
+  same,
+  sessions,
+  titleOf,
+  toast,
+  type Thread,
+} from './board'
 import type { Draft } from './draft'
+import { isWebUrl, threadIdFromUrl } from './fileRefs'
 
 export function threadChoices(history: Thread[], query: string, cwd: string, exclude?: string) {
   const choices = new Map<string, Thread & { active?: boolean; opened?: boolean }>()
@@ -30,14 +42,22 @@ export function threadChoices(history: Thread[], query: string, cwd: string, exc
 
 export async function openReference(threadId: string) {
   const session = sessions.value.find((s) => s.threadId === threadId)
-  if (session) return show(session)
+  if (session) return openTask(session, false)
   try {
     const { thread } = await request<{ thread: Thread }>('thread/read', { threadId, includeTurns: false })
-    if (thread.id !== threadId || !thread.cwd) throw new Error('找不到原会话')
-    await openThread(thread)
+    if (thread?.id !== threadId || !thread.cwd) throw new Error('找不到原会话')
+    await openThread(thread, (s) => openTask(s, false))
   } catch (error) {
     toast('无法打开原会话 · ' + message(error))
   }
+}
+
+export function openContentLink(url: string, onThread?: () => void) {
+  const id = threadIdFromUrl(url)
+  if (id) {
+    onThread?.()
+    void openReference(id)
+  } else if (isWebUrl(url)) void openBrowser(url)
 }
 
 export function attachThread(draft: Draft, t: Thread) {

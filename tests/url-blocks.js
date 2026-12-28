@@ -61,9 +61,14 @@
   const field = composer.locator('textarea').first()
   const editor = composer.locator('.ProseMirror')
   const links = editor.getByRole('link')
+  const pencils = editor.getByRole('button', { name: '编辑链接' })
+  const dialog = page.getByRole('dialog', { name: '编辑链接', exact: true })
+  const address = dialog.getByRole('textbox', { name: '链接地址' })
+  const save = dialog.getByRole('button', { name: '保存', exact: true })
   await bubbles.nth(1).waitFor()
   check((await bubbles.locator('.file-block').count()) === 1, 'URL path mistaken for a file')
   check((await bubbles.getByRole('link').count()) === 2, 'missing history links')
+  check(!(await bubbles.getByLabel('编辑链接').count()), 'history editable without a draft')
   check(
     await bubbles
       .last()
@@ -96,7 +101,44 @@
   check((await links.count()) === 1, 'failed to remove just one link')
   await page.keyboard.press('Control+z')
   await links.nth(1).waitFor()
-  const expected = '请参考' + mixed + '的示例，谢谢'
+  await pencils.last().hover()
+  await page.locator('.app-tooltip').getByText('编辑链接', { exact: true }).waitFor()
+  await pencils.last().click()
+  check((await address.inputValue()) === second, 'edit lost part of the URL or opened the wrong link')
+  check(
+    await address.evaluate((el) => el === document.activeElement && el.selectionEnd === el.value.length),
+    'edit did not focus the address',
+  )
+  await dialog.screenshot({ path: 'build/url-edit-dark.png', animations: 'disabled' })
+  for (const invalid of ['javascript:alert(1)', 'https://user:secret@host.test', 'codex://threads/123']) {
+    await address.fill(invalid)
+    await dialog.getByRole('alert').waitFor()
+    check(await save.isDisabled(), 'invalid address accepted')
+    await address.press('Enter')
+    check(await dialog.isVisible(), 'Enter bypassed URL validation')
+  }
+  await address.press('Escape')
+  await dialog.waitFor({ state: 'hidden' })
+  await pencils.last().press('Enter')
+  check((await address.inputValue()) === second, 'cancel changed the address')
+  const updated = second.replace('lang=zh', 'lang=en')
+  await address.evaluate((el) => {
+    const start = el.value.indexOf('lang=zh') + 5
+    el.setSelectionRange(start, start + 2)
+  })
+  await page.keyboard.insertText('en')
+  await address.press('Enter')
+  await dialog.waitFor({ state: 'hidden' })
+  check(
+    await page.evaluate(() => !window.sent.length && window.opened.length === 1),
+    'editing opened or sent the link',
+  )
+  check((await links.last().getAttribute('aria-label')) === '打开链接 ' + updated, 'edit not applied')
+  await page.keyboard.press('Control+z')
+  check((await links.last().getAttribute('aria-label')) === '打开链接 ' + second, 'undo failed')
+  await page.keyboard.press('Control+y')
+  check((await links.last().getAttribute('aria-label')) === '打开链接 ' + updated, 'redo failed')
+  const expected = '请参考' + mixed.replace(second, updated) + '的示例，谢谢'
   await editor.press('Control+a')
   const selected = await editor.evaluate((el) => {
     const clipboardData = new DataTransfer()
@@ -115,7 +157,7 @@
   await sent.getByRole('link').last().press('Enter')
   await sent.getByLabel('复制链接').last().click()
   check(
-    await page.evaluate((url) => window.opened[1] === url && window.copied === url, second),
+    await page.evaluate((url) => window.opened[1] === url && window.copied === url, updated),
     'wrong open/copy URL',
   )
   await page.getByTitle('复制消息').last().click()
@@ -123,9 +165,21 @@
   await page.getByTitle('编辑并重发').last().click()
   const edit = page.getByRole('dialog', { name: '编辑并重发' })
   await edit.getByRole('link').nth(1).waitFor()
+  await edit.getByRole('button', { name: '编辑链接' }).first().click()
+  const newFirst = 'https://example.org/文件夹/报告?x=1&y=2#结论'
+  await address.fill(' ' + newFirst + ' ')
+  await save.click()
+  await dialog.waitFor({ state: 'hidden' })
   await edit.getByText('重新发送', { exact: true }).click()
   await page.waitForFunction(() => window.sent.length === 2)
-  check(await page.evaluate((t) => window.sent[1].text === t, expected), 'resend changed message')
+  check(
+    await page.evaluate((t) => window.sent[1].text === t, expected.replace(first, newFirst)),
+    'resend did not use the new URL',
+  )
+  check(
+    (await sent.getByRole('link').first().getAttribute('aria-label')) === '打开链接 ' + first,
+    'history changed',
+  )
   await field.focus()
   await paste(field, first)
   await links.waitFor()
@@ -147,7 +201,8 @@
   await page.getByTitle('浅色主题').click()
   await page.setViewportSize({ width: 610, height: 820 })
   await field.focus()
-  await paste(field, 'https://example.org/' + 'long/'.repeat(215) + '?a=1#section')
+  const longUrl = 'https://example.org/' + 'long/'.repeat(215) + '?a=1#section'
+  await paste(field, longUrl)
   await links.waitFor()
   check(!(await composer.locator('.text-info').count()), 'URL alone triggered long-text controls')
   await page.keyboard.press('Backspace')
@@ -159,17 +214,49 @@
   check(
     await page.locator('.url-block').evaluateAll((blocks) =>
       blocks.every((block) => {
-        const [open, action] = block.querySelectorAll('button')
+        const [open, ...actions] = block.querySelectorAll('button')
         const label = open.querySelector('.truncate')
         const parent = block.closest('.user-message,.ProseMirror')
         return (
           label.clientWidth > 24 &&
           parent.scrollWidth <= parent.clientWidth + 1 &&
-          action.getBoundingClientRect().left >= open.getBoundingClientRect().right + 4
+          actions.every(
+            (b) => b.getBoundingClientRect().left >= b.previousElementSibling.getBoundingClientRect().right + 4,
+          )
         )
       }),
     ),
     'clipped text, overflow, or insufficient spacing',
   )
+  await page.keyboard.press('Tab')
+  check(await pencils.evaluate((el) => el.matches(':focus-visible')), 'keyboard cannot access edit')
+  await page.keyboard.press('Enter')
+  check((await address.inputValue()) === longUrl, 'long URL was truncated')
+  await dialog.screenshot({ path: 'build/url-edit-light.png', animations: 'disabled' })
+  check(
+    await dialog.evaluate((el) => {
+      const rect = el.getBoundingClientRect()
+      const field = el.querySelector('textarea')
+      return (
+        rect.left >= 0 && rect.right <= innerWidth && rect.top >= 0 && rect.bottom <= innerHeight &&
+        field.scrollTop === 0 && field.scrollWidth <= field.clientWidth + 1 && el.scrollWidth <= el.clientWidth
+      )
+    }),
+    'long address overflowed the editor',
+  )
+  await address.fill('')
+  await dialog.getByRole('button', { name: '移除' }).click()
+  check(!(await links.count()), 'clearing the address did not remove it')
+  await editor.press('Control+z')
+  check((await links.getAttribute('aria-label')) === '打开链接 ' + longUrl, 'undo lost the long URL')
+  await pencils.click()
+  const threadId = '01234567-89ab-7cde-8f01-23456789abcd'
+  await address.fill('codex://threads/' + threadId)
+  await save.click()
+  await editor.getByRole('link', { name: '打开会话 ' + threadId }).waitFor()
+  await pencils.click()
+  await address.fill(first)
+  await address.press('Control+Enter')
+  await editor.getByRole('link', { name: '打开链接 ' + first }).waitFor()
   check(!errors.length, errors.join('\n'))
 }

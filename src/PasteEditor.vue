@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Fragment, h, nextTick, onBeforeUnmount, onMounted, ref, render, watch } from 'vue'
+import { computed, Fragment, h, nextTick, onBeforeUnmount, onMounted, ref, render, watch } from 'vue'
 import { Schema, type Node as DocNode } from 'prosemirror-model'
 import { EditorState, Plugin, TextSelection } from 'prosemirror-state'
 import { EditorView } from 'prosemirror-view'
@@ -9,7 +9,7 @@ import { Eye, X } from 'lucide-vue-next'
 import type { Draft } from './draft'
 import { pasteLabel, validPastes, type PasteRange } from './pastes'
 import { textStats } from './textPreview'
-import { isWebUrl, mentionRef, rangeSuffix } from './fileRefs'
+import { isLinkUrl, mentionRef, rangeSuffix } from './fileRefs'
 import UrlBlock from './UrlBlock.vue'
 
 const props = defineProps<{
@@ -27,10 +27,16 @@ const emit = defineEmits<{
 }>()
 const mount = ref<HTMLElement>()
 const dialog = ref<HTMLDialogElement>()
-const editing = ref<string>()
+const editing = ref<{ kind: 'paste' | 'url'; text: string; getPos: () => number | undefined }>()
+const editingUrl = computed(() => editing.value?.kind === 'url')
+const editTitle = computed(() => (editingUrl.value ? '编辑链接' : '编辑粘贴文本'))
+const replacement = computed(() => {
+  const text = editing.value?.text ?? ''
+  return editingUrl.value ? text.trim() : text
+})
+const invalidUrl = computed(() => editingUrl.value && !!replacement.value && !isLinkUrl(replacement.value))
 let view: EditorView
 let synced = ''
-let editPosition: (() => number | undefined) | undefined
 
 // A single plain-text field with atomic pasted spans and references. The visible labels never
 // participate in clipboard text, undo history or the message sent to Codex.
@@ -58,7 +64,7 @@ function inlineNodes(text: string, mentions?: PasteRange[], pastes?: PasteRange[
     ...validPastes(text, mentions).map(({ from, to }) => ({
       from,
       to,
-      kind: isWebUrl(text.slice(from, to)) ? 'url' : 'file',
+      kind: isLinkUrl(text.slice(from, to)) ? 'url' : 'file',
     })),
   ].sort((a, b) => a.from - b.from)
   for (const { from, to, kind } of blocks) {
@@ -122,7 +128,7 @@ const filePositions = new WeakMap<HTMLElement, () => number | undefined>()
 function filePosition(anchor: HTMLElement) {
   return filePositions.get(anchor)?.()
 }
-function replace(start: number, end: number, text: string, kind?: 'paste' | 'file' | PasteRange[]) {
+function replace(start: number, end: number, text: string, kind?: 'paste' | 'file' | 'url' | PasteRange[]) {
   const tr = closeHistory(view.state.tr)
   let caret = start + text.length
   if (Array.isArray(kind)) {
@@ -174,8 +180,17 @@ function chip(node: DocNode, _view: EditorView, getPos: () => number | undefined
     const pos = getPos()
     if (pos !== undefined) replace(pos, pos + 1, '')
   }
+  const editBlock = async () => {
+    editing.value = { kind: node.attrs.kind, text: node.attrs.text, getPos }
+    await nextTick()
+    dialog.value?.showModal()
+    const field = dialog.value?.querySelector('textarea')
+    if (!field) return
+    field.setSelectionRange(0, editingUrl.value ? field.value.length : 0)
+    field.scrollTop = 0
+  }
   if (node.attrs.kind === 'url') {
-    render(h(UrlBlock, { url: node.attrs.text, removable: true, onRemove: removeBlock }), dom)
+    render(h(UrlBlock, { url: node.attrs.text, editable: true, onEdit: editBlock, onRemove: removeBlock }), dom)
     return { dom, stopEvent: () => true, destroy: () => render(null, dom) }
   }
   const file = node.attrs.kind === 'file'
@@ -207,13 +222,7 @@ function chip(node: DocNode, _view: EditorView, getPos: () => number | undefined
   } else {
     edit.textContent = pasteLabel(node.attrs.text)
     edit.title = '查看和编辑粘贴文本'
-    edit.onclick = async () => {
-      editPosition = getPos
-      editing.value = node.attrs.text
-      await nextTick()
-      dialog.value?.showModal()
-      dialog.value?.querySelector('textarea')?.setSelectionRange(0, 0)
-    }
+    edit.onclick = editBlock
   }
   const remove = document.createElement('button')
   remove.type = 'button'
@@ -231,13 +240,25 @@ function chip(node: DocNode, _view: EditorView, getPos: () => number | undefined
   }
 }
 function closeEditor() {
-  editing.value = undefined
-  editPosition = undefined
+  // A queued close event may arrive after another link has already opened.
+  if (!dialog.value?.open) editing.value = undefined
 }
 function save() {
-  const pos = editPosition?.()
+  const current = editing.value
+  if (!current || invalidUrl.value) return
+  const pos = current.getPos()
+  const text = replacement.value
   dialog.value?.close()
-  if (pos !== undefined && editing.value !== undefined) replace(pos, pos + 1, editing.value, 'paste')
+  if (pos === undefined) return
+  const block = view.state.doc.nodeAt(pos)
+  if (block?.attrs.kind !== current.kind) return
+  if (block.attrs.text === text) view.focus()
+  else replace(pos, pos + 1, text, current.kind)
+}
+function editEnter(event: KeyboardEvent) {
+  if (event.isComposing || event.keyCode === 229 || (!editingUrl.value && !event.ctrlKey)) return
+  event.preventDefault()
+  save()
 }
 
 function keyDown(editor: EditorView, event: KeyboardEvent) {
@@ -329,29 +350,34 @@ onBeforeUnmount(() => view.destroy())
     :data-placeholder="draft.text ? '' : placeholder"
   />
   <dialog
-    v-if="editing !== undefined"
+    v-if="editing"
     class="paste-dialog modal"
-    aria-label="编辑粘贴文本"
+    :class="{ 'url-editor': editingUrl }"
+    :aria-label="editTitle"
     ref="dialog"
     @keydown.stop
     @drop.stop.prevent
     @close="closeEditor"
   >
     <header class="row">
-      <strong>编辑粘贴文本</strong>
-      <button class="icon ml" title="关闭" @click="dialog?.close()"><X /></button>
+      <strong>{{ editTitle }}</strong>
+      <button type="button" class="icon ml" title="关闭" @click="dialog?.close()"><X /></button>
     </header>
     <textarea
-      v-model="editing"
-      aria-label="粘贴文本内容"
+      v-model="editing.text"
+      :aria-label="editingUrl ? '链接地址' : '粘贴文本内容'"
+      :aria-invalid="invalidUrl"
       spellcheck="false"
       autofocus
-      @keydown.ctrl.enter.prevent="save"
+      @keydown.enter="editEnter"
     />
+    <div v-if="invalidUrl" class="error" role="alert">请输入有效的 HTTP、HTTPS 或 Codex 会话链接。</div>
     <footer class="row">
-      <span class="truncate">{{ textStats(editing).label }}</span>
-      <button class="secondary ml" @click="dialog?.close()">取消</button>
-      <button class="primary" @click="save">{{ editing ? '保存' : '移除' }}</button>
+      <span v-if="!editingUrl" class="truncate">{{ textStats(editing.text).label }}</span>
+      <button type="button" class="secondary ml" @click="dialog?.close()">取消</button>
+      <button type="button" class="primary" :disabled="invalidUrl" @click="save">
+        {{ replacement ? '保存' : '移除' }}
+      </button>
     </footer>
   </dialog>
 </template>
@@ -445,5 +471,31 @@ onBeforeUnmount(() => view.destroy())
   margin-top: 14px;
   color: var(--muted);
   font-size: 12px;
+}
+.paste-dialog.url-editor {
+  width: min(560px, 94vw);
+}
+.paste-dialog.url-editor textarea {
+  field-sizing: content;
+  min-height: 3lh;
+  max-height: 38vh;
+  height: auto;
+  overflow-wrap: anywhere;
+}
+.paste-dialog textarea:focus {
+  border-color: var(--accent);
+}
+.paste-dialog textarea[aria-invalid='true'] {
+  border-color: var(--red);
+}
+.paste-dialog .error {
+  margin-top: 8px;
+  font-size: var(--type-label);
+}
+.paste-dialog.url-editor footer {
+  gap: 8px;
+  height: auto;
+  padding: 0;
+  border: 0;
 }
 </style>

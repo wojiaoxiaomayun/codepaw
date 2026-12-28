@@ -78,7 +78,7 @@ async (page) => {
       '',
       '调用入口见 `src/Survey Form.vue:24`。另见 src/tools.ts:5 和 [校验逻辑](src/check.ts#L4)。',
       '',
-      '[主页面 第 8–12 行](file:///D:/Studio/Atlas/src/Survey%20Form.vue) [越界](../private.ts) [远程](https://example.org/f.ts) [其他项目](D:/other/a.ts)',
+      '[主页面 第 8–12 行](file:///D:/Studio/Atlas/src/Survey%20Form.vue) [越界](../private.ts) [远程](https://example.org/f.ts) [其他项目](D:/other/a.ts#L12-L14)',
       '~~~js',
       'const x = "src/tools.ts:5"',
       '~~~',
@@ -92,6 +92,10 @@ async (page) => {
       async call(m, method, body) {
         if (m === 'Board.Projects') return [cwd]
         if (m === 'Board.PreviewFile') {
+          if (method === 'D:/' && body === 'other/a.ts') {
+            window.files.push(body)
+            return window.source
+          }
           if (method !== cwd) throw Error('project mismatch')
           window.files.push(body)
           if (body === 'src/check.ts') throw Error('文件不存在或已移动')
@@ -204,6 +208,14 @@ async (page) => {
   await refs.filter({ hasText: '校验逻辑' }).click()
   await full.getByText('文件不存在或已移动').waitFor()
   await full.getByTitle('关闭文件预览').click()
+  const other = page.getByRole('link', { name: '其他项目' })
+  await other.hover()
+  await page.locator('.app-tooltip').getByText(/other\/a.ts/).waitFor()
+  check(await page.evaluate(() => !window.files.includes('other/a.ts')), 'hover read another project')
+  await other.click()
+  await line(full, 12).waitFor()
+  check(await line(full, 14).evaluate((el) => el.classList.contains('located')), 'external line range lost')
+  await page.keyboard.press('Escape')
   const input = page.locator('.composer textarea:visible')
   await input.fill('请检查 @sub')
   const menu = page.locator('.suggest:popover-open')

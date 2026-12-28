@@ -1,6 +1,7 @@
 import type { MarkdownIt } from 'markdown-it'
 import { isDocument, relative } from './turnChanges'
-import { localDocumentPath } from './documents'
+import { absoluteDocument, localDocumentPath } from './documents'
+import { extension, externalAllowed, methodName, ruleFor } from './fileRules'
 import type { PasteRange } from './pastes'
 
 export type SourceRange = { line: number; column: number; end: number; endColumn: number }
@@ -62,7 +63,10 @@ export function sourceRef(value: string, cwd: string, caption?: string): SourceR
   const at = suffix ?? label
   if (suffix) path = path.slice(0, suffix.index)
   path = relative(path.replace(/^file:\/\/\/(?=[a-z]:\/)/i, '').replace(/^\/(?=[a-z]:\/)/i, ''), cwd)
-  if (!path || /[:*?"<>|#\x00-\x1f]/.test(path) || /(?:^|\/)(?:\.{0,2}|\.git)(?:\/|$)/i.test(path)) return
+  if (absoluteDocument(path)) {
+    if (!localDocumentPath(path, cwd)) return
+  } else if (!path || /[:*?"<>|#\x00-\x1f]/.test(path) || /(?:^|\/)(?:\.{0,2}|\.git)(?:\/|$)/i.test(path))
+    return
   const name = path.split('/').pop()!
   if (isDocument(name) || /\.(?:ico|zip|gz|dll|exe|woff2?|mp[34]|webm)$/i.test(name)) return
   if (!link && !knownFile(name) && !namedFile.test(name) && !(path.includes('/') && name.includes('.')))
@@ -103,9 +107,25 @@ export function isWebUrl(value: string) {
   )
 }
 
-export function webLinksIn(text: string) {
+// Linkify checks the part after the scheme. Only accept complete thread IDs,
+// including when an address is followed by punctuation in Chinese prose.
+const threadPath =
+  /^\/\/threads\/([\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12})\/?(?=$|[\s，。；：！？、）】》」』”’…)"'\]}>]|[.,;:!?](?=\s|$))/i
+
+export function threadIdFromUrl(value: string) {
+  if (!/^codex:/i.test(value)) return
+  const path = value.slice(6)
+  const match = threadPath.exec(path)
+  if (match && match[0] === path) return match[1].toLowerCase()
+}
+
+export function isLinkUrl(value: string) {
+  return isWebUrl(value) || !!threadIdFromUrl(value)
+}
+
+export function linksIn(text: string) {
   const links: (PasteRange & { url: string })[] = []
-  const pattern = /(?<![a-z0-9_@./+-])https?:\/\/[^\s<>"`，。；：！？、（）【】《》「」『』“”‘’…]+/gi
+  const pattern = /(?<![a-z0-9_@./+-])(?:https?|codex):\/\/[^\s<>"`，。；：！？、（）【】《》「」『』“”‘’…]+/gi
   for (const match of text.matchAll(pattern)) {
     // Leave prose punctuation and enclosing brackets in the original text.
     // Balanced parentheses in e.g. Wikipedia paths belong to the address.
@@ -125,7 +145,7 @@ export function webLinksIn(text: string) {
       end--
     }
     const url = candidate.slice(0, end)
-    if (isWebUrl(url)) links.push({ from: match.index, to: match.index + url.length, url })
+    if (isLinkUrl(url)) links.push({ from: match.index, to: match.index + url.length, url })
   }
   return links
 }
@@ -133,7 +153,7 @@ export function webLinksIn(text: string) {
 // Restore both kinds of inline reference from plain history. A URL can
 // itself contain an @path. Never turn that into a local file reference.
 export function mentionsIn(text: string, pastes?: PasteRange[]) {
-  const links = webLinksIn(text).filter(({ from, to }) => !pastes?.some((p) => p.from < to && from < p.to))
+  const links = linksIn(text).filter(({ from, to }) => !pastes?.some((p) => p.from < to && from < p.to))
   const matches: (PasteRange & (SourceRef | { url: string }))[] = [...links]
   const pattern =
     /(?<![a-zA-Z0-9_.+@-])@(?:"(?:[^"\\\n]|\\.)+"(?::\d+:\d+-\d+:\d+|:\d+(?:-\d+)?|#L?\d+(?:-L?\d+)?)?|[^\s@",;，。；：！？、（）()<>`]+)/gu
@@ -163,33 +183,49 @@ export function mentionsIn(text: string, pastes?: PasteRange[]) {
 
 export function installFileRefs(md: MarkdownIt) {
   const escape = md.utils.escapeHtml
+  md.linkify.add('codex:', { validate: (text, pos) => threadPath.exec(text.slice(pos))?.[0].length ?? 0 })
   // Keep the text selectable without giving the WebView a navigable href.
-  // The desktop bridge validates the URL again before opening.
-  function webLink(href: string) {
-    if (!isWebUrl(href)) return
+  function contentLink(href: string) {
+    const threadId = threadIdFromUrl(href)
+    if (!threadId && !isWebUrl(href)) return
     const url = escape(href)
+    const title = threadId ? '在 CodePaw 中打开会话 ' + threadId : '在默认浏览器中打开 ' + url
+    return `<span role="link" tabindex="0" class="web-link" data-url="${url}" title="${title}">`
+  }
+  function rangeAttrs({ line, end, column, endColumn }: SourceRef) {
     return (
-      '<span role="link" tabindex="0" class="web-link" data-url="' +
-      url +
-      '" title="在默认浏览器中打开 ' +
-      url +
-      '">'
+      ` data-line="${line || ''}" data-end="${end || ''}"` +
+      ` data-column="${column || ''}" data-end-column="${endColumn || ''}"`
     )
   }
   function button(file: SourceRef) {
-    return (
-      '<button type="button" class="source-link" data-source="' +
-      escape(file.path) +
-      '" data-line="' +
-      (file.line || '') +
-      '" data-end="' +
-      (file.end || '') +
-      '" data-column="' +
-      (file.column || '') +
-      '" data-end-column="' +
-      (file.endColumn || '') +
-      '">'
-    )
+    return `<button type="button" class="source-link" data-source="${escape(file.path)}"${rangeAttrs(file)}>`
+  }
+  // A line reference is a request to inspect source. For whole files a
+  // configured opener takes precedence over the usual source preview.
+  function localLink(value: string, cwd: string, caption?: string): SourceRef | string | undefined {
+    const source = sourceRef(value, cwd, caption)
+    const path = source?.line ? source.path : localDocumentPath(value, cwd, caption !== undefined)
+    if (!path) return source && !absoluteDocument(source.path) ? source : undefined
+    const rule = ruleFor(path)
+    const preview = !!source?.line || (!rule && knownFile(path))
+    // Only project source buttons offer an automatic hover preview.
+    if (source && preview && !absoluteDocument(path)) return source
+    const attr = ` data-open-file="${escape(path)}"`
+    if (!preview && rule?.method !== 'preview' && !externalAllowed(extension(path))) return
+    // Keep incidental names like host.example out of the keyboard tab order.
+    if (!rule && !preview && !isDocument(path) && caption === undefined && !path.includes('/'))
+      return '<span' + attr + '>'
+    const method = preview ? 'CodePaw 预览' : methodName(rule)
+    const title = escape(`用${method}打开 · ${path}`)
+    const mode = preview ? ' data-preview=""' : ''
+    const range = source?.line ? rangeAttrs(source) : ''
+    return `<span class="file-link" role="link" tabindex="0"${attr}${mode}${range} title="${title}">`
+  }
+  function wrapFile(file: SourceRef | string, raw: string, code?: string) {
+    return typeof file === 'string'
+      ? file + (code ?? escape(raw)) + '</span>'
+      : button(file) + escape(raw) + '</button>'
   }
   const { code_inline, text } = md.renderer.rules
   md.renderer.rules.link_open = (tokens, i, _, env) => {
@@ -199,13 +235,11 @@ export function installFileRefs(md: MarkdownIt) {
     for (; j < tokens.length && tokens[j].type !== 'link_close'; j++) caption += tokens[j].content
     // Linkify can stop at the username of a bare URL containing credentials.
     const partial = tokens[i].markup === 'linkify' && /^(?::[^\s/?#]*)?@/.test(tokens[j + 1]?.content || '')
-    const web = !partial && webLink(href)
-    const file = !web && typeof env?.cwd === 'string' && sourceRef(href, env.cwd, caption)
-    if (env) env.link = file ? 'button' : 'span'
-    const path =
-      !web && !file && !!env?.reply && typeof env.cwd === 'string' && localDocumentPath(href, env.cwd, true)
-    const attr = path ? ' data-open-file="' + escape(path) + '"' : ''
-    return web || (file ? button(file) : '<span class="link"' + attr + ' title="' + escape(href) + '">')
+    const link = !partial && contentLink(href)
+    const start = link || (typeof env?.cwd === 'string' && localLink(href, env.cwd, caption))
+    if (env) env.link = typeof start === 'object' ? 'button' : 'span'
+    if (typeof start === 'object') return button(start)
+    return start || '<span class="link" title="' + escape(href) + '">'
   }
   md.renderer.rules.link_close = (_tokens, _i, _opts, env) => {
     const button = env?.link === 'button'
@@ -214,13 +248,11 @@ export function installFileRefs(md: MarkdownIt) {
   }
   md.renderer.rules.code_inline = (tokens, i, options, env, self) => {
     const value = tokens[i].content
-    const web = !env?.link && webLink(value)
-    if (web) return web + code_inline!(tokens, i, options, env, self) + '</span>'
-    const file = typeof env?.cwd === 'string' && !env.link && sourceRef(value, env.cwd)
-    if (file) return button(file) + escape(value) + '</button>'
-    const path = !!env?.reply && !env.link && typeof env.cwd === 'string' && localDocumentPath(value, env.cwd)
+    const link = !env?.link && contentLink(value)
+    if (link) return link + code_inline!(tokens, i, options, env, self) + '</span>'
+    const file = !env?.link && typeof env?.cwd === 'string' && localLink(value, env.cwd)
     const code = code_inline!(tokens, i, options, env, self)
-    return path ? '<span data-open-file="' + escape(path) + '">' + code + '</span>' : code
+    return file ? wrapFile(file, value, code) : code
   }
   md.renderer.rules.text = (tokens, i, options, env, self) => {
     const value = tokens[i].content
@@ -233,18 +265,11 @@ export function installFileRefs(md: MarkdownIt) {
       pos = 0
     for (const match of value.matchAll(pattern)) {
       const raw = match[1]
-      const file = sourceRef(raw, env.cwd)
       if (/^(?:node|vue|react|next|nuxt)\.js$/i.test(raw)) continue
-      let rendered: string
-      if (file && knownFile(file.path)) {
-        rendered = button(file) + escape(raw) + '</button>'
-      } else {
-        const path = env.reply ? localDocumentPath(raw, env.cwd) : undefined
-        if (!path) continue
-        rendered = '<span data-open-file="' + escape(path) + '">' + escape(raw) + '</span>'
-      }
+      const file = localLink(raw, env.cwd)
+      if (!file) continue
       const end = match.index + match[0].length
-      html += escape(value.slice(pos, end - raw.length)) + rendered
+      html += escape(value.slice(pos, end - raw.length)) + wrapFile(file, raw)
       pos = end
     }
     return html + escape(value.slice(pos))

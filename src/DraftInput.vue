@@ -65,11 +65,11 @@ import {
 } from './resources'
 import {
   fileToken,
+  isLinkUrl,
   isMarkdown,
   isPreviewImage,
-  isWebUrl,
+  linksIn,
   previewInputs,
-  webLinksIn,
   type InsertRange,
 } from './fileRefs'
 
@@ -205,8 +205,8 @@ function paste(e: ClipboardEvent) {
     const text = e.clipboardData.getData('text/plain')
     const range = selection()
     if (!range) return
-    const fold = foldPaste(text) && !isWebUrl(text.trim())
-    const links = fold ? [] : webLinksIn(text)
+    const fold = foldPaste(text) && !isLinkUrl(text.trim())
+    const links = fold ? [] : linksIn(text)
     if (!fold && !links.length) return
     e.preventDefault()
     close()

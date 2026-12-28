@@ -19,11 +19,11 @@ import {
   UserRoundPlus,
   X,
 } from 'lucide-vue-next'
-import { message, navigate, openBrowser } from './board'
+import { message, navigate } from './board'
 import { byId, expandResources, folderPath, folders, resourceUsages, type Resource } from './resources'
 import { resolveParameters, renderParams, kinds, presets } from './parameters'
 import { avatarOf, roles } from './roles'
-import { copyTable, createMarkdown } from './markdown'
+import { copyTable, createMarkdown, followMarkdownLink } from './markdown'
 import { probeService, countTools } from './mcp'
 import ChoiceMenu from './ChoiceMenu.vue'
 import ResourceLinks from './ResourceLinks.vue'
@@ -154,11 +154,7 @@ function markdownAction(e: MouseEvent | KeyboardEvent) {
   const target = e.target as HTMLElement
   const button = target.closest<HTMLButtonElement>('.copy-table')
   if (button && e.type === 'click') return void copyTable(button, props.item.text)
-  const url = target.closest<HTMLElement>('.web-link')?.dataset.url
-  if (url && (e instanceof KeyboardEvent ? !e.repeat : window.getSelection()?.isCollapsed)) {
-    e.preventDefault()
-    void openBrowser(url)
-  }
+  followMarkdownLink(e)
 }
 function addField() {
   props.item.fields.push({ name: '', value: '' })
@@ -378,6 +374,7 @@ async function follow(kind: string, id: string) {
                 v-if="item.text"
                 class="markdown resource-text"
                 v-html="html"
+                @mousedown.left="markdownAction"
                 @click="markdownAction"
                 @keydown.enter="markdownAction"
                 @dblclick="edit"

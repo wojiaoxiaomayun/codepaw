@@ -890,11 +890,11 @@ export function make(cwd: string, { model, effort, access }: SessionConfig, t?: 
   if (activate) show(s)
   return s
 }
-export async function openThread(t: Thread) {
+export async function openThread(t: Thread, activate = show) {
   const existing = sessions.value.find((s) => s.threadId === t.id)
-  const s = existing ?? make(t.cwd, sessionDefaults.value, t)
-  if (existing) show(s)
-  else await loadTurns(s)
+  const s = existing ?? make(t.cwd, sessionDefaults.value, t, false)
+  activate(s)
+  if (!existing) await loadTurns(s)
   const id = t.match?.itemId
   if (id) {
     while (

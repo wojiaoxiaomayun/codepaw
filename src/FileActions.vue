@@ -13,6 +13,8 @@ import {
 } from 'lucide-vue-next'
 import { message, toast } from './board'
 import { useContextMenu } from './contextMenu'
+import { replyFileLocation } from './documents'
+import { linkActivated } from './markdown'
 import { isDocument } from './turnChanges'
 import {
   extension,
@@ -31,7 +33,8 @@ import FilePreview from './FilePreview.vue'
 defineProps<{ light: boolean }>()
 const preview = ref<InstanceType<typeof FilePreview>>()
 const { menu, submenu, trigger, position, showSubmenu, leaveSubmenu, menuScrolled, keys } = useContextMenu()
-const target = shallowRef<{ anchor: HTMLElement; cwd: string; path: string }>()
+type FileTarget = { anchor: HTMLElement; cwd: string; path: string }
+const target = shallowRef<FileTarget>()
 const ext = computed(() => extension(target.value?.path || ''))
 const rule = computed(() => ruleFor(target.value?.path || ''))
 const external = computed(() => externalAllowed(ext.value))
@@ -39,17 +42,25 @@ const canPreview = computed(() => !isDocument(target.value?.path || ''))
 const inline = ref(false)
 const editing = shallowRef<{ rules: FileRule[]; version: string; index: number; ext: string }>()
 
-async function context(event: MouseEvent) {
-  const anchor = (event.target as Element).closest<HTMLElement>(
-    '[data-open-file], .answer button[data-source], .user-message button[data-source]',
-  )
+function targetFor(anchor: HTMLElement | null): FileTarget | undefined {
   const path = anchor?.dataset.openFile || anchor?.dataset.source
   const cwd = anchor?.closest<HTMLElement>('[data-source-root]')?.dataset.sourceRoot
-  if (!anchor || !path || !cwd || anchor.closest('dialog')) return
+  if (!anchor || !path || cwd === undefined || anchor.closest('dialog')) return
+  const location = anchor.classList.contains('file-link') ? replyFileLocation(cwd, path) : { cwd, path }
+  if (location.cwd) return { anchor, ...location }
+}
+
+async function context(event: MouseEvent) {
+  const file = targetFor(
+    (event.target as Element).closest<HTMLElement>(
+      '[data-open-file], .answer button[data-source], .user-message button[data-source]',
+    ),
+  )
+  if (!file) return
   event.preventDefault()
   preview.value?.hide()
   menu.value?.hidePopover()
-  target.value = { anchor, cwd, path }
+  target.value = file
   // A second panel may cover the parent menu near the middle of a narrow window.
   inline.value = innerWidth < 620
   await nextTick()
@@ -71,22 +82,39 @@ async function save(list: FileRule[]) {
   toast('已保存文件打开规则')
 }
 
-async function open(method?: OpenMethod | 'reveal') {
-  const file = target.value
+function activate(event: MouseEvent | KeyboardEvent) {
+  if (event.defaultPrevented || !(event.target instanceof Element)) return
+  if (event instanceof KeyboardEvent ? event.key !== 'Enter' : event.button !== 0) return
+  const file = targetFor(event.target.closest<HTMLElement>('.markdown .file-link'))
+  if (file && linkActivated(event, file.anchor)) void open(undefined, file)
+}
+
+async function open(method?: OpenMethod | 'reveal', file = target.value) {
   if (!file) return
   menu.value?.hidePopover()
-  const { cwd, path, anchor } = file
+  const { anchor, cwd, path } = file
+  const preferred = anchor.hasAttribute('data-preview') ? 'preview' : ruleFor(path)?.method
   try {
     if (method === 'reveal') await call('Board.RevealDocument', cwd, path)
-    else if ((method ?? rule.value?.method) === 'preview') await preview.value?.open(anchor, true)
+    else if ((method ?? preferred) === 'preview') await preview.value?.open(anchor, true, { cwd, path })
     else if (method) await call('Board.OpenFileWith', cwd, path, method)
     else await openExternalFile(cwd, path)
   } catch (e) {
     toast('无法打开文件 · ' + message(e))
   }
 }
-onMounted(() => document.addEventListener('contextmenu', context))
-onUnmounted(() => document.removeEventListener('contextmenu', context))
+onMounted(() => {
+  document.addEventListener('contextmenu', context)
+  document.addEventListener('mousedown', activate)
+  document.addEventListener('click', activate)
+  document.addEventListener('keydown', activate)
+})
+onUnmounted(() => {
+  document.removeEventListener('contextmenu', context)
+  document.removeEventListener('mousedown', activate)
+  document.removeEventListener('click', activate)
+  document.removeEventListener('keydown', activate)
+})
 </script>
 
 <template>
