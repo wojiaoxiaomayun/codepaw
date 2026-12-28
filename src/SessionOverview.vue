@@ -12,7 +12,7 @@ import {
   MessageSquareDashed,
   X,
 } from 'lucide-vue-next'
-import { color, nameOf, previewSessions, state, stateLabel, type Session } from './board'
+import { color, dockStateLabel, nameOf, previewSessions, state, stateLabel, type Session } from './board'
 import TaskPreview from './TaskPreview.vue'
 
 const props = defineProps<{ groups: { path: string; list: Session[] }[]; current?: Session }>()
@@ -72,8 +72,8 @@ watch(
             :key="s.key"
             class="task-link"
             :style="{ '--project': s.cwd ? color(s.cwd) : 'var(--accent)' }"
-            :title="s.title + '\n' + s.cwd + ' · ' + stateLabel(s)"
-            :aria-label="'打开会话 · ' + s.title + ' · ' + nameOf(s.cwd) + ' · ' + stateLabel(s)"
+            :title="s.title + '\n' + s.cwd + ' · ' + dockStateLabel(s)"
+            :aria-label="'打开会话 · ' + s.title + ' · ' + nameOf(s.cwd) + ' · ' + dockStateLabel(s)"
             :aria-current="current === s || undefined"
             @click="emit('select', s)"
           >
@@ -88,8 +88,11 @@ watch(
               </span>
             </span>
             <TaskPreview :s="s" />
-            <span v-if="!grouped" class="row task-project">
-              <i class="dot" /><span class="truncate">{{ nameOf(s.cwd) }}</span>
+            <span v-if="!grouped || s.visibility === 'minimized'" class="row task-project">
+              <template v-if="!grouped">
+                <i class="dot" /><span class="truncate">{{ nameOf(s.cwd) }}</span>
+              </template>
+              <span v-if="s.visibility === 'minimized'" class="ml">已最小化</span>
             </span>
           </button>
         </div>

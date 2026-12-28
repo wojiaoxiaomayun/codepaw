@@ -1,15 +1,16 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, inject, onMounted, ref } from 'vue'
 import { ChevronDown, Plus, X } from 'lucide-vue-next'
 import { message, toast } from './board'
+import { replySessionKey } from './replyRole'
 import { avatarOf, cloneRole, groupOf, openRole, roles } from './roles'
 import { writeStore } from './store'
 import { byId, expandResources, type Resource } from './resources'
 import { completeParameters } from './parameters'
-import { checkText } from './sensitiveText'
 import RoleAvatar from './RoleAvatar.vue'
 import ChoiceMenu from './ChoiceMenu.vue'
 const props = defineProps<{ item: Resource; reply?: boolean; preferred?: string }>()
+const fromSession = inject(replySessionKey, undefined)
 const emit = defineEmits<{ close: [] }>()
 const dialog = ref<HTMLDialogElement>()
 const options = computed(() =>
@@ -51,7 +52,6 @@ async function storeReply() {
   if (!props.reply || stored.value) return
   const item = props.item
   if (!item.name.trim() || !item.text.trim()) throw Error('请填写资料名称和正文')
-  checkText(item.name, item.text)
   item.params = completeParameters(item)
   expandResources([item.id], item)
   await writeStore('SaveResource', item)
@@ -82,7 +82,7 @@ async function create() {
   try {
     await storeReply()
     emit('close')
-    openRole({ added: props.item.id, create: true })
+    openRole({ added: props.item.id, create: true }, fromSession)
   } catch (e) {
     error.value = message(e)
   } finally {

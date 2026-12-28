@@ -9,6 +9,9 @@ async (page) => {
   await page.emulateMedia({ reducedMotion: 'no-preference' })
   await page.addInitScript(() => {
     localStorage.clear()
+    localStorage.setItem('codepaw.sessionDefaults.v1', JSON.stringify({
+      model: '', effort: '', access: 'workspace', motionMode: 'system',
+    }))
     window.mygo = {
       on: () => () => {},
       call: async (name, method) => {

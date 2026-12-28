@@ -334,11 +334,9 @@ function action(
 [data-state='stopping'] {
   color: var(--dim);
 }
-@media (prefers-reduced-motion: no-preference) {
-  [data-state='running'] .dot,
-  [data-state='starting'] .dot {
-    animation: breathe 1.9s ease-in-out infinite;
-  }
+html[data-motion='on'] [data-state='running'] .dot,
+html[data-motion='on'] [data-state='starting'] .dot {
+  animation: breathe 1.9s ease-in-out infinite;
 }
 @keyframes breathe {
   50% {

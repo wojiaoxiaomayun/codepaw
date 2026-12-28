@@ -20,7 +20,7 @@ import {
   Trash2,
   X,
 } from 'lucide-vue-next'
-import { make, message, sessionDefaults, toast, view } from './board'
+import { boardOrigin, make, message, sessionDefaults, toast } from './board'
 import { backToChat, choice, reviewRole, roleOrigin } from './roleTurns'
 import { writeStore } from './store'
 import {
@@ -55,7 +55,6 @@ const confirm = ref<HTMLDialogElement>()
 const query = ref(''),
   archive = ref(false)
 const target = ref('ungrouped')
-const origin = ref('')
 const width = ref(0)
 const wide = computed(() => width.value >= 1040)
 const narrow = computed(() => width.value < 740)
@@ -100,10 +99,8 @@ const observer = new ResizeObserver((entries) => {
 })
 onMounted(() => observer.observe(page.value!))
 onBeforeUnmount(() => observer.disconnect())
-onDeactivated(() => {
-  origin.value = ''
-  void flush()
-})
+onDeactivated(() => void flush())
+defineExpose({ beforeBack: flush })
 
 function select(r?: Role, copy = false) {
   load(r, copy)
@@ -242,8 +239,8 @@ async function useRole(action: 'create' | 'apply' | 'preview') {
   await nextTick()
   document.getElementById(session.key)?.querySelector<HTMLElement>('.folder-control')?.focus()
 }
-watch(view, (next) => {
-  if (next !== 'roles' && next !== 'resources') roleOrigin.value = undefined
+watch(boardOrigin, (origin) => {
+  if (!origin) roleOrigin.value = undefined
 })
 onActivated(async () => {
   const request = roleTarget.value
@@ -266,7 +263,6 @@ onActivated(async () => {
   if (request?.id) {
     const r = roles.value.find((r) => r.id === request.id)
     if (r && (await switchTo(r)) && request.member) {
-      origin.value = request.member
       locate({ resourceId: request.member })
     }
   } else if (!draft.value && visible.value.length && page.value!.clientWidth >= 740) select(visible.value[0])
@@ -297,12 +293,6 @@ watch(
         <PanelLeft />
       </button>
       <h1>角色</h1>
-      <button v-if="roleOrigin" class="plain" @click="flush().then((ok) => ok && backToChat())">
-        <ArrowLeft :size="15" />返回会话
-      </button>
-      <button v-if="origin" class="plain" @click="library(origin)">
-        <ArrowLeft :size="15" />返回资源详情
-      </button>
       <template v-if="draft && (!narrow || showEditor)">
         <span class="lib-muted ml" role="status">{{ status }}</span>
         <button v-if="!draft.revision" class="plain" :disabled="saving" @click="confirm?.showModal()">

@@ -174,6 +174,8 @@ async (page) => {
   check((await page.locator('.answer').filter({hasText:'进度说明'}).count()) === 4, 'intermediate messages visible')
   check(!(await page.locator('.answer').filter({hasText:'进度说明'}).locator('button').count()), 'no commentary, partial, plan or legacy progress actions')
   check(!(await page.locator('.trace, .execution-list').locator('button').count()), 'no reasoning or execution actions')
+  // Expanding the trace and execution log changes the virtual window on the next layout.
+  await page.locator('.answer').getByText('回复3', { exact: true }).waitFor()
   // The first turn may still be mounted when the wider stream wraps fewer lines.
   const replies = 2 + (await page.locator('.answer').getByText('回复1', { exact: true }).count())
   check((await page.getByTitle(fork).count()) === replies && (await page.getByTitle('复制回复').count()) === replies, 'final and legacy answers only')

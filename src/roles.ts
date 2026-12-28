@@ -115,10 +115,10 @@ export function roleSkillName(name: string) {
 type RoleTarget = { id?: string; member?: string; added?: string; replace?: string; create?: boolean }
 export const roleLibrary = ref<{ id?: string; create?: boolean; copy?: boolean }>()
 export const roleTarget = ref<RoleTarget>()
-export function openRole(target: RoleTarget = {}) {
+export function openRole(target: RoleTarget = {}, fromSession?: string) {
   roleTarget.value = target
   roleLibrary.value = undefined
-  navigate('roles')
+  navigate('roles', { fromSession })
 }
 export function openLibrary(id?: string, create = false, copy = false) {
   roleLibrary.value = { id, create, copy }

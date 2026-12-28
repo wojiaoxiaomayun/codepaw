@@ -18,7 +18,7 @@ import {
   ShieldAlert,
   Trash2,
 } from 'lucide-vue-next'
-import { color, connected, message, nameOf, navigate, projectFilter, sessionDefaults, toast } from './board'
+import { color, connected, filterPage, message, nameOf, projectFilter, sessionDefaults, toast } from './board'
 import { isRunning, removeTodo, setTodoTarget, toggleTodo, type Todo, type TodoTarget } from './todos'
 import { changeQueue, hasConversation, openTodo, paused, heldProjects, startingTodos } from './todoRuns'
 import { normalize } from './groups'
@@ -90,7 +90,7 @@ async function change(remove = false) {
           v-if="item.cwd"
           class="group-link"
           :title="item.cwd"
-          @click="navigate('todos', { project: item.cwd })"
+          @click="filterPage({ project: item.cwd })"
         >
           <Folder :size="13" :style="{ color: color(item.cwd) }" />
           <span class="truncate">{{ duplicate ? item.cwd : nameOf(item.cwd) }}</span>

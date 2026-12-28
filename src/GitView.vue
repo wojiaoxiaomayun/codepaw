@@ -28,9 +28,9 @@ import {
 } from 'lucide-vue-next'
 import {
   chooseFolder,
+  filterPage,
   message,
   nameOf,
-  navigate,
   normalize,
   predictionDefaults,
   projectFilter,
@@ -68,7 +68,7 @@ const cwd = computed(
 )
 async function selectProject(path?: string) {
   const next = path ?? (await chooseFolder())
-  if (next && !same(next, cwd.value)) navigate('git', { project: next })
+  if (next && !same(next, cwd.value)) filterPage({ project: next })
 }
 
 const repo = shallowRef<GitStatus>()

@@ -4,7 +4,6 @@ import { writeStore } from './store'
 import { meta, parent } from './appResources'
 import {
   checkDependencies,
-  checkText,
   existing,
   fail,
   find,
@@ -29,7 +28,6 @@ function prepare(r: Resource, p: Params) {
   if (p.tags) r.tags = [...new Set(p.tags)].join(' ')
   r.favorite = p.favorite ?? r.favorite
   r.text = p.text ?? r.text
-  checkText(p.name ?? '', p.text ?? '', p.tags?.join(' ') ?? '')
 }
 function saved(id: string) {
   return byId(id) ?? fail('未找到保存的资源')
@@ -37,7 +35,7 @@ function saved(id: string) {
 function skillInfo(r: Resource) {
   return {
     ...meta(r),
-    description: safeText(r.skill!.description),
+    description: r.skill!.description,
     hash: r.skill!.hash,
     files: r.skill!.files ?? [],
     refs: r.refs,
@@ -61,7 +59,7 @@ register(
       r = await readSkill(entry)
     if (p.file && !r.skill?.files?.includes(p.file)) fail('找不到技能附属文件')
     const body = p.file ? await call<string>('Board.SkillFileText', r.id, r.skill!.hash, p.file) : r.text
-    const part = textPage(safeText(body), p, 16000)
+    const part = textPage(body, p, 16000)
     await c.confirm({ 技能: r.name, 文件: p.file ?? 'SKILL.md', 发送给当前会话: part.text })
     choose(p, 'Skill')
     return { ...skillInfo(r), external: entry.skill!.hash !== r.skill!.hash, file: p.file, ...part }
@@ -108,8 +106,6 @@ for (const action of ['create_skill', 'update_skill', 'duplicate_skill'] as cons
       if (copy) Object.assign(r, { id: crypto.randomUUID(), revision: '', name: r.name + '-copy' })
       prepare(r, p)
       if (p.description !== undefined) r.skill = { ...r.skill!, description: p.description }
-      checkText(p.description ?? '')
-      for (const body of Object.values(p.addFiles ?? {})) checkText(body)
       if (p.refs) r.refs = [...new Set(p.refs)]
       if (p.mcpTools) r.refs = [...new Set([...r.refs, ...Object.keys(p.mcpTools)])]
       r.mcpTools = Object.fromEntries(
@@ -124,7 +120,7 @@ for (const action of ['create_skill', 'update_skill', 'duplicate_skill'] as cons
         技能: r.name,
         分组: dest,
         说明: r.skill!.description,
-        指令: safeText(r.text),
+        指令: r.text,
         依赖: deps.map((x) => x.name),
         工具: r.mcpTools,
         写入文件: p.addFiles,
@@ -225,7 +221,6 @@ for (const preview of [true, false]) {
             ],
           }
         prepare(r, { ...p, name: r.name })
-        checkText(r.text, r.skill.description)
         await c.check()
         await writeStore('SaveResource', r)
         return { ...skillInfo(saved(r.id)), imported: true }
@@ -277,11 +272,11 @@ function connectionInfo(m: McpSpec) {
   return m.locked || m.source
     ? {}
     : {
-        command: safeText(m.command ?? ''),
-        args: m.args?.map(safeText),
+        command: m.command ?? '',
+        args: m.args,
         envVars: m.envVars,
         dir: m.cwd,
-        url: safeText(m.url ?? ''),
+        url: m.url ?? '',
         tokenEnv: m.tokenEnv,
       }
 }
@@ -294,7 +289,7 @@ register(
   review,
   async (p, c) => {
     const r = choose(p, 'MCP')
-    const data = { ...serverInfo(r), ...connectionInfo(r.mcp!), text: safeText(r.text) }
+    const data = { ...serverInfo(r), ...connectionInfo(r.mcp!), text: r.text }
     await c.confirm({ 发送给当前会话: data })
     choose(p, 'MCP')
     return data
@@ -323,7 +318,6 @@ for (const action of ['create_mcp', 'update_mcp', 'duplicate_mcp'] as const) {
         fail('导入连接由源配置管理，可修改名称、全局启用与工具范围。更换连接请重新导入')
       if (copy) Object.assign(r, { id: crypto.randomUUID(), revision: '', name: r.name + ' 副本' })
       prepare(r, p)
-      checkText(p.command ?? '', p.url ?? '', ...(p.args ?? []))
       for (const key of ['transport', 'command', 'args', 'envVars', 'url', 'tokenEnv', 'allowed'] as const)
         if (p[key] !== undefined) Object.assign(m, { [key]: p[key] })
       if (p.dir !== undefined) m.cwd = p.dir

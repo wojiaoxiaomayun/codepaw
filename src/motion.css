@@ -89,7 +89,7 @@
 }
 
 /* Keep interactive targets and the terminal at their final layout size. */
-@media (prefers-reduced-motion: no-preference) {
+:where(html[data-motion='on']) {
   .app {
     --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
     --ease-move: cubic-bezier(0.4, 0, 0.2, 1);
@@ -311,7 +311,7 @@
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
+:where(html[data-motion='reduced'], html[data-motion='off']) {
   .collapsed > #board-sidebar {
     display: none;
   }
@@ -331,4 +331,16 @@
   .app .turn-tick::before {
     transition: none;
   }
+}
+
+/* Explicitly turning effects off also stops the gentler activity indicators. */
+html[data-motion='off'] .app :is(.spin, .spinning, .working-cat .paw, .progress-copy) {
+  animation: none;
+}
+html[data-motion='off'] .app .progress-copy {
+  background: none;
+  color: var(--muted);
+}
+html[data-motion='off'] .app :not(.composer-glow) {
+  transition-duration: 0s;
 }

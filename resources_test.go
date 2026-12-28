@@ -48,6 +48,21 @@ func TestResourceGraph(t *testing.T) {
 	}
 }
 
+func TestResourcePreservesCredentialExamples(t *testing.T) {
+	b := testBoard(t, t.TempDir())
+	item := resource{
+		ID: "sample", Name: "配置示例", Text: "密码：example-only\n{{token}}",
+		Fields: []resourceField{{Name: "password", Value: "example-field"}},
+		Params: []parameter{{Name: "token", Kind: "text", Value: "example-default"}},
+	}
+	mustOK(t, b.SaveResource(item))
+	saved := latestResource(t, b, item.ID)
+	if saved.Text != item.Text || len(saved.Fields) != 1 || saved.Fields[0] != item.Fields[0] ||
+		len(saved.Params) != 1 || saved.Params[0].Value != item.Params[0].Value {
+		t.Fatal("resource data changed during storage")
+	}
+}
+
 func TestResourceUsedByTodo(t *testing.T) {
 	b := testBoard(t, t.TempDir())
 	mustOK(t, b.SaveResource(resource{ID: "r", Name: "周报", Kind: "提示词"}))

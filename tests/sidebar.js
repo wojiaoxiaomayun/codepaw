@@ -85,9 +85,10 @@ async (page) => {
   check(await page.locator('.pane-head').evaluateAll(heads => heads.every(header => {
     const bounds = header.getBoundingClientRect()
     const buttons = header.querySelectorAll('.pane-actions button')
-    return buttons.length === 3 && [...buttons].every(button => {
+    return buttons.length === 4 && [...buttons].every((button, index) => {
       const rect = button.getBoundingClientRect()
-      return rect.width > 0 && rect.left >= bounds.left && rect.right <= bounds.right
+      return rect.width > 0 && rect.left >= bounds.left && rect.right <= bounds.right &&
+        (!index || rect.left - buttons[index - 1].getBoundingClientRect().right >= 4)
     })
   })), 'narrow pane actions clipped')
   await handle.press('Home')

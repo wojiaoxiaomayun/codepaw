@@ -29,6 +29,7 @@ import {
   accents,
   factoryDefaults,
   markdownThemes,
+  motionModes,
   maxGitFetchMinutes,
   predictionCounts,
   radiusStyles,
@@ -67,6 +68,7 @@ import {
   installUpdate,
   openCodexStore,
   releasesUrl,
+  restartDisabled,
   restartForUpdate,
   update,
   updateHint,
@@ -117,6 +119,7 @@ const tabs = [
   { id: 'updates', label: '关于与更新', icon: Info },
 ] as const
 const countOptions = predictionCounts.map((count) => ({ value: String(count), label: count + ' 条' }))
+const motionOptions = Object.entries(motionModes).map(([value, label]) => ({ value, label }))
 const gitMessageModes = [
   { value: 'standard', label: '普通接口', hint: '使用会话默认模型生成提交说明。' },
   { value: 'sample', label: '预测接口', hint: '使用独立预测模型和推理强度，失败时不自动切换。' },
@@ -148,6 +151,13 @@ const appStatus = computed(() => {
 })
 const error = ref('')
 onMounted(() => dialog.value?.showModal())
+// The native close event is queued. Discard appearance previews immediately
+// so a quick Ctrl+, can't reopen the dialog with the previous draft.
+function closeSettings() {
+  dialog.value?.close()
+  emit('close')
+}
+
 watch(
   () => [draft.value.proxyMode, draft.value.proxyAddress],
   () => (error.value = ''),
@@ -268,7 +278,7 @@ async function save() {
     }
     await saveSettings({ ...draft.value, gitFetchMinutes: Number(intervalText.value) }, initialSettings)
     const changed = previous[0] !== savedSettings.proxyMode || previous[1] !== savedSettings.proxyAddress
-    dialog.value?.close()
+    closeSettings()
     toast(
       !changed
         ? '设置已保存'
@@ -293,9 +303,8 @@ async function save() {
     ref="dialog"
     class="settings"
     aria-labelledby="settings-title"
-    @click.self="!saving && !transferring && dialog?.close()"
-    @cancel="(saving || transferring) && $event.preventDefault()"
-    @close="emit('close')"
+    @click.self="!saving && !transferring && closeSettings()"
+    @cancel.prevent="!saving && !transferring && closeSettings()"
   >
     <div class="settings-layout" :inert="saving || transferring">
       <div class="categories scroll">
@@ -416,8 +425,24 @@ async function save() {
         role="tabpanel"
         aria-labelledby="tab-appearance"
       >
-        <h4 id="settings-interface">界面选项</h4>
-        <div class="appearance-options" role="group" aria-labelledby="settings-interface">
+        <div class="row motion-mode">
+          <div class="hint-title">
+            <h4>界面动效</h4>
+            <InfoHint
+              label="界面动效"
+              text="控制主题扩散、侧栏切换、会话缩放和图片生成等动画。始终开启时忽略系统的减少动画设置。输入框炫光由下方开关单独控制。"
+            />
+          </div>
+          <ChoiceMenu
+            form
+            kind="field"
+            label="界面动效"
+            :options="motionOptions"
+            :value="draft.motionMode"
+            @change="draft.motionMode = $event as Preferences['motionMode']"
+          />
+        </div>
+        <div class="appearance-options" role="group" aria-label="界面选项">
           <div v-if="desktop.supported" class="row shortcut" aria-live="polite">
             <Monitor :size="16" />桌面快捷方式
             <span v-if="desktop.exists && !desktop.error" class="ml">
@@ -703,16 +728,7 @@ async function save() {
             <button v-if="update.busy" class="secondary" disabled>
               <LoaderCircle class="spin" :size="14" />请稍候
             </button>
-            <button
-              v-else-if="update.ready"
-              class="primary"
-              :disabled="
-                update.restartBlocked ||
-                codexUpdate.busy === 'downloading' ||
-                codexUpdate.busy === 'installing'
-              "
-              @click="restartForUpdate"
-            >
+            <button v-else-if="update.ready" class="primary" :disabled="restartDisabled" @click="restartForUpdate">
               立即重启
             </button>
             <template v-else>
@@ -749,7 +765,7 @@ async function save() {
             <button
               v-else-if="codexUpdate.ready && !update.ready"
               class="primary"
-              :disabled="update.restartBlocked || update.busy === 'downloading'"
+              :disabled="restartDisabled"
               @click="restartForUpdate"
             >
               重启 CodePaw
@@ -804,14 +820,14 @@ async function save() {
 
       <p v-if="error" role="alert" class="red save-error">{{ error }}</p>
       <div v-if="active === 'backup' && !dirty" class="row dialog-actions">
-        <button class="secondary ml" @click="dialog?.close()">关闭</button>
+        <button class="secondary ml" @click="closeSettings">关闭</button>
       </div>
       <div v-else class="row dialog-actions">
         <button class="plain" @click="resetAll"><RotateCcw :size="14" />全部恢复默认</button>
-        <button class="secondary ml" @click="dialog?.close()">取消</button>
+        <button class="secondary ml" @click="closeSettings">取消</button>
         <button class="primary" @click="save">保存设置</button>
       </div>
-      <button class="icon close" title="关闭" aria-label="关闭设置" @click="dialog?.close()"><X /></button>
+      <button class="icon close" title="关闭" aria-label="关闭设置" @click="closeSettings"><X /></button>
     </div>
   </dialog>
 </template>
@@ -1008,8 +1024,13 @@ h4 {
 #settings-appearance {
   padding-block: 20px 14px;
 }
-#settings-interface {
-  margin-bottom: 8px;
+.motion-mode {
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: -4px 38px 8px 0;
+}
+.motion-mode h4 {
+  margin: 0;
 }
 .swatches,
 .radius-options {
@@ -1110,6 +1131,12 @@ h4 {
 }
 .appearance-options > .row + .row {
   border-top: 1px solid var(--border);
+}
+.motion-mode :deep(button.choice-trigger.field) {
+  width: auto;
+  max-width: 100%;
+  flex: none;
+  padding-block: 4px;
 }
 .shortcut .red {
   flex-basis: 100%;

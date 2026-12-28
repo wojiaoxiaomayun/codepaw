@@ -1,6 +1,6 @@
 import { computed, shallowRef, watch } from 'vue'
 import { callWith } from 'mygo-runtime'
-import { isTemporary, normalize, type Session } from './board'
+import { isTemporary, normalize, view, type Session } from './board'
 import { branchRevision } from './git'
 
 type Pending = {
@@ -75,7 +75,7 @@ function track(cwd: string) {
 export function useGitPending(session: () => Session) {
   const project = shallowRef<ReturnType<typeof track>>()
   watch(
-    () => session().cwd,
+    () => (view.value === 'all' ? session().cwd : ''),
     (cwd, _, cleanup) => {
       project.value = undefined
       if (!cwd || isTemporary(cwd)) return

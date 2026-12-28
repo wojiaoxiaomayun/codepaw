@@ -1,4 +1,5 @@
-import { nextTick, onBeforeUnmount, type Ref } from 'vue'
+import { nextTick, onBeforeUnmount, watch, type Ref } from 'vue'
+import { motionEnabled } from './motion'
 
 function revealTheme(button: HTMLButtonElement, light: boolean) {
   const rect = button.getBoundingClientRect()
@@ -30,7 +31,6 @@ function revealTheme(button: HTMLButtonElement, light: boolean) {
 }
 
 export function useThemeToggle(light: Ref<boolean>) {
-  const reduced = window.matchMedia('(prefers-reduced-motion: reduce)')
   const root = document.documentElement
   let active: { transition: ViewTransition; target: boolean; cancel?: () => void } | undefined
 
@@ -48,16 +48,15 @@ export function useThemeToggle(light: Ref<boolean>) {
   }
 
   window.addEventListener('resize', finish)
-  reduced.addEventListener('change', finish)
+  watch(motionEnabled, finish, { flush: 'sync' })
   onBeforeUnmount(() => {
     window.removeEventListener('resize', finish)
-    reduced.removeEventListener('change', finish)
     finish()
   })
 
   return (event: MouseEvent) => {
     const target = !(active?.target ?? light.value)
-    if (active || reduced.matches || document.hidden || !document.startViewTransition) {
+    if (active || !motionEnabled.value || document.hidden || !document.startViewTransition) {
       finish()
       light.value = target
       return

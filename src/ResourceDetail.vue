@@ -41,7 +41,6 @@ const props = defineProps<{
   dirty: boolean
   saving: boolean
   conflict: boolean
-  unsafe: boolean
   explicit: boolean
   problem: string
   source: string
@@ -481,10 +480,10 @@ async function follow(kind: string, id: string) {
           <button
             v-if="!conflict"
             class="primary"
-            :disabled="saving || unsafe || !item.name.trim()"
+            :disabled="saving || !item.name.trim()"
             @click="emit('accept')"
           >
-            {{ problem && !unsafe && !explicit ? '重试' : '保存' }}
+            {{ problem && !explicit ? '重试' : '保存' }}
           </button>
         </template>
         <template v-else>

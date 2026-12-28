@@ -703,6 +703,62 @@ main > :is(.workspace, .history-view, .todo-view, .git-view, .start, .blank) {
   --controls: 128px;
   height: 56px;
 }
+.topbar-title {
+  display: contents;
+}
+.topbar .page-back {
+  flex: none;
+}
+/* Keep the actions next to the port menu. Only the project filter wraps. */
+@container toolbar (max-width: 920px) {
+  .topbar:has(.update-action) .topbar-title {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    min-width: 0;
+    gap: var(--item-gap) 6px;
+  }
+  .topbar:has(.update-action) .group-chip {
+    order: 1;
+    padding: 2px 5px;
+    gap: var(--item-gap);
+    max-width: min(100%, 130px);
+  }
+  .topbar:has(.update-action) .page-back {
+    padding: 2px 3px;
+    font-size: var(--type-caption);
+    gap: var(--item-gap);
+  }
+  .topbar:has(.update-action) .topbar-title:has(.group-chip) h2 {
+    font-size: var(--type-reading);
+    line-height: 1.25;
+  }
+}
+@container toolbar (max-width: 520px) {
+  .topbar:has(.update-action) .divider {
+    display: none;
+  }
+  .topbar:has(.update-action) .topbar-title:has(.group-chip) h2 {
+    font-size: var(--type-ui);
+  }
+  .topbar:has(.app-update):has(.codex-update) .page-back svg {
+    display: none;
+  }
+}
+@media (max-width: 1130px) {
+  .topbar:has(.update-action) {
+    gap: 8px;
+    padding-inline: 12px calc(var(--controls) + 14px);
+  }
+}
+@container toolbar (max-width: 450px) {
+  .topbar .page-back,
+  .topbar:has(.page-back) .group-chip {
+    font-size: 12px;
+    padding-inline: 5px;
+    gap: var(--item-gap);
+  }
+}
 @container toolbar (min-width: 480px) {
   .topbar h2 {
     font-size: var(--type-section);
@@ -856,7 +912,7 @@ main > :is(.workspace, .history-view, .todo-view, .git-view, .start, .blank) {
   stroke-width: 1;
   opacity: 0.23;
 }
-@media (prefers-reduced-motion: no-preference) {
+:where(html[data-motion='on']) {
   .illustration img {
     animation: arrive 520ms cubic-bezier(0.23, 1, 0.32, 1);
   }

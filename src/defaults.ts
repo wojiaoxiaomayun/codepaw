@@ -11,11 +11,13 @@ watch(light, (v) => localStorage.setItem('codepaw.theme', v ? 'light' : 'dark'))
 
 export const markdownThemes = { codepaw: 'CodePaw', github: 'GitHub', notion: 'Notion' } as const
 export const radiusStyles = { square: '直角', compact: '微圆角', classic: '经典', round: '圆润' } as const
+export const motionModes = { always: '始终开启', system: '跟随系统', off: '关闭动效' } as const
 
 export type ProxyMode = 'auto' | 'direct' | 'manual'
 export type Preferences = SessionConfig & {
   accent: keyof typeof accents
   radius: keyof typeof radiusStyles
+  motionMode: keyof typeof motionModes
   composerGlow: boolean
   autoPredict: boolean
   predictionCount: number
@@ -68,6 +70,7 @@ export function factoryDefaults(): Preferences {
     access: 'workspace',
     accent: 'violet',
     radius: 'classic',
+    motionMode: 'always',
     composerGlow: true,
     autoPredict: false,
     predictionCount: 3,
@@ -114,6 +117,8 @@ function read(): Preferences {
       }
       if (typeof data.radius === 'string' && Object.hasOwn(radiusStyles, data.radius))
         settings.radius = data.radius
+      if (typeof data.motionMode === 'string' && Object.hasOwn(motionModes, data.motionMode))
+        settings.motionMode = data.motionMode
       if (typeof data.markdownTheme === 'string' && Object.hasOwn(markdownThemes, data.markdownTheme))
         settings.markdownTheme = data.markdownTheme
       if (validGitFetchMinutes(data.gitFetchMinutes)) settings.gitFetchMinutes = data.gitFetchMinutes

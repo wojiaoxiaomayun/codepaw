@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { light } from './defaults'
+import { motionEnabled } from './motion'
 import { revealHalftone, smooth, pitch } from './imageHalftone'
 
 const props = defineProps<{ image?: HTMLImageElement }>()
@@ -59,7 +60,6 @@ onMounted(() => {
   const el = canvas.value!
   const ctx = el.getContext('2d')
   fallback.value = !ctx
-  const reduced = matchMedia('(prefers-reduced-motion: reduce)')
   let visible = false
   let width = 0
   let height = 0
@@ -84,8 +84,8 @@ onMounted(() => {
       if (!image) return
       cancelAnimationFrame(frame)
       const done = () => emit('done')
-      if (!visible || document.hidden) return done()
-      if (ctx && !reduced.matches && performance.now() - started >= 300) {
+      if (!visible || document.hidden || !motionEnabled.value) return done()
+      if (ctx && performance.now() - started >= 300) {
         const previousWidth = width
         const previousHeight = height
         sizeCanvas(el.clientWidth, el.clientHeight)
@@ -101,7 +101,7 @@ onMounted(() => {
           return
         }
       }
-      image.animate({ opacity: [0, 1] }, 200)
+      image.animate({ opacity: [0, 1] }, { id: 'image-fade', duration: 200 })
       done()
     },
     { flush: 'post' },
@@ -120,10 +120,10 @@ onMounted(() => {
     cancelAnimationFrame(frame)
     const shown = visible && !document.hidden && width > 0 && height > 0
     if (props.image) {
-      if (!shown || reduced.matches) emit('done')
+      if (!shown || !motionEnabled.value) emit('done')
       return
     }
-    moving.value = shown && !reduced.matches && !!ctx
+    moving.value = shown && motionEnabled.value && !!ctx
     if (!shown || !ctx) return
     draw(ctx, width, height, time)
     last = performance.now()
@@ -144,13 +144,12 @@ onMounted(() => {
   })
   resize.observe(el)
   viewport.observe(el)
-  reduced.addEventListener('change', refresh)
+  watch(motionEnabled, refresh)
   document.addEventListener('visibilitychange', refresh)
   dispose = () => {
     cancelAnimationFrame(frame)
     resize.disconnect()
     viewport.disconnect()
-    reduced.removeEventListener('change', refresh)
     document.removeEventListener('visibilitychange', refresh)
   }
 })
@@ -257,13 +256,11 @@ canvas {
     rotate 11s linear infinite reverse,
     pulse 3.7s ease-in-out -1.85s infinite;
 }
-@media (prefers-reduced-motion: no-preference) {
-  .dots-enter-active {
-    transition: opacity 500ms ease-out 300ms;
-  }
-  .dots-enter-from {
-    opacity: 0;
-  }
+html[data-motion='on'] .dots-enter-active {
+  transition: opacity 500ms ease-out 300ms;
+}
+html[data-motion='on'] .dots-enter-from {
+  opacity: 0;
 }
 @keyframes rotate {
   to {

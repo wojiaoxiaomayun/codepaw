@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
+import { computed, nextTick, onActivated, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { ArrowDown, LoaderCircle } from 'lucide-vue-next'
 import { isTemporary, loadTurns, message, nameOf, toast, trimTurns, type Item, type Session } from './board'
 import Message from './Message.vue'
@@ -196,7 +196,7 @@ function renderWindow(force = false) {
 
 function restore() {
   const el = stream.value
-  if (!el || !list.value) return
+  if (!el?.isConnected || !list.value) return
   anchorAfterPrepend = undefined
   el.scrollTop = follow.value ? el.scrollHeight : list.value.offsetTop + top
   scrollable.value = el.scrollHeight > el.clientHeight + 1
@@ -205,11 +205,12 @@ function restore() {
   top = lastScroll - list.value.offsetTop
 }
 function onScroll() {
-  const el = stream.value!
-  if (el.scrollTop === lastScroll) return
+  const el = stream.value
+  // A queued scroll can fire after minimizing or switching panes.
+  if (!el?.isConnected || !list.value || el.scrollTop === lastScroll) return
   const up = el.scrollTop < lastScroll
   lastScroll = el.scrollTop
-  top = el.scrollTop - list.value!.offsetTop
+  top = el.scrollTop - list.value.offsetTop
   follow.value = el.scrollHeight - el.clientHeight - el.scrollTop < 24
   if (up && el.scrollTop <= 48) older()
   selected.value = undefined
@@ -225,7 +226,9 @@ function onWheel(event: WheelEvent) {
 // Keep the first visible row at the same pixel when an image decodes, a
 // disclosure opens, or estimated rows above it receive their actual heights.
 function measure() {
-  const root = list.value!
+  const root = list.value
+  // A cached board has no layout. Keep the last visible row heights and anchor.
+  if (!root?.isConnected) return
   // At scrollTop 0 the history button sits above the old first row. After
   // a prepend that same pixel can belong to a newly inserted, unmeasured row.
   const anchor = anchorAfterPrepend ?? rowAt(top + 16)
@@ -320,6 +323,8 @@ onMounted(() => {
   reset()
   locate()
 })
+// Reattach at the saved position before the first paint or a queued scroll event.
+onActivated(restore)
 function locate() {
   if (!props.s.locateItem || !list.value) return
   const i = items.findIndex((item) => item.id === props.s.locateItem)

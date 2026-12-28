@@ -11,7 +11,7 @@ import {
   Search,
   X,
 } from 'lucide-vue-next'
-import { color, groupFilter, nameOf, navigate, projectFilter, projects, same, selectedGroup } from './board'
+import { color, filterPage, groupFilter, nameOf, projectFilter, projects, same, selectedGroup } from './board'
 import { normalize } from './groups'
 import { lane, todos, queuedTodos, type Todo } from './todos'
 import { executeTodo, recoverRuns } from './todoRuns'
@@ -102,7 +102,7 @@ onMounted(recoverRuns)
         <button
           v-if="selectedGroup || projectFilter"
           class="plain back"
-          @click="navigate('todos', { group: '' })"
+          @click="filterPage({ group: '' })"
         >
           全部待办<ChevronRight :size="14" />
         </button>

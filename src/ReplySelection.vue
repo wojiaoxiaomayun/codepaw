@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { addReplyToRole } from './replyRole'
+import { addReplyToRole, replySessionKey } from './replyRole'
 import { inject, onBeforeUnmount, onMounted, ref } from 'vue'
 import { MessageSquarePlus, BookMarked, UserRoundPlus } from 'lucide-vue-next'
 import { pickedText } from './resources'
 import { navigate } from './board'
 
 const addToRole = inject(addReplyToRole)
+const fromSession = inject(replySessionKey)
 const emit = defineEmits<{ add: [text: string] }>()
 const action = ref<HTMLButtonElement>()
 const listeners = new AbortController()
@@ -77,7 +78,7 @@ function add(save: 'library' | 'role' | 'quote' = 'quote') {
   if (save === 'role') addToRole?.(current.text)
   else if (save === 'library') {
     pickedText.value = current.text
-    navigate('resources')
+    navigate('resources', { fromSession })
   } else emit('add', current.text)
 }
 onMounted(() => {

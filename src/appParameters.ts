@@ -29,7 +29,7 @@ const properties = {
   value: {
     type: 'string',
     description:
-      '固定默认值，留空可在运行时填写。数字也用字符串，多选用 JSON 数组字符串，日期 YYYY-MM-DD，范围 YYYY-MM-DD 至 YYYY-MM-DD，资源用普通资料 ID。不要填写密钥',
+      '固定默认值，留空可在运行时填写。数字也用字符串，多选用 JSON 数组字符串，日期 YYYY-MM-DD，范围 YYYY-MM-DD 至 YYYY-MM-DD，资源用普通资料 ID。资源默认值按原文保存，任务参数不能包含密钥',
   },
   preset: {
     type: 'string',

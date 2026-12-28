@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { addReplyToRole } from './replyRole'
+import { addReplyToRole, replySessionKey } from './replyRole'
 import { inject, computed } from 'vue'
 import { Copy, GitFork, BookMarked, UserRoundPlus } from 'lucide-vue-next'
 import { pickedText } from './resources'
@@ -10,11 +10,12 @@ import { messageText } from './messageContent'
 
 const props = defineProps<{ item: Item; forking?: boolean }>()
 const addToRole = inject(addReplyToRole)
+const fromSession = inject(replySessionKey)
 const emit = defineEmits<{ fork: [turnId: string] }>()
 const text = computed(() => messageText(props.item))
 function saveReply() {
   pickedText.value = text.value
-  navigate('resources')
+  navigate('resources', { fromSession })
 }
 </script>
 

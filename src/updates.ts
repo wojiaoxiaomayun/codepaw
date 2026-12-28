@@ -176,8 +176,15 @@ export async function installUpdate() {
   }
 }
 
+export const restartDisabled = computed(
+  () =>
+    update.restartBlocked ||
+    update.busy === 'downloading' ||
+    codexUpdate.busy === 'downloading' ||
+    codexUpdate.busy === 'installing',
+)
 export async function restartForUpdate() {
-  if ((!update.ready && !codexUpdate.ready) || update.restartBlocked || codexDownload || update.busy === 'downloading') return
+  if ((!update.ready && !codexUpdate.ready) || restartDisabled.value || codexDownload) return
   const source = update.ready ? update : codexUpdate
   source.error = ''
   try {

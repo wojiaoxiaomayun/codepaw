@@ -440,7 +440,10 @@ function commands() {
   })
   command('resume', '打开历史会话', History, () => {
     replace('')
-    navigate('history', { project: props.cwd && isTemporary(props.cwd) ? '' : props.cwd })
+    navigate('history', {
+      project: props.cwd && isTemporary(props.cwd) ? '' : props.cwd,
+      fromSession: props.intro ? '' : props.session?.key,
+    })
   })
   return items
 }

@@ -728,9 +728,25 @@ main:has(.terminal-panel.expanded) .workspace {
     padding: 0 16px;
   }
 }
-@container (max-width: 520px) {
+@container (width > 450px) {
+  .pane-head:has(.git-pending) .pane-heading {
+    flex: 1 0 64px;
+  }
+  .pane-state:has(.git-pending) {
+    flex-shrink: 1;
+    min-width: 0;
+  }
+}
+@container (max-width: 580px) {
   .pane-state:has(.git-pending) + .elapsed {
     display: none;
+  }
+  .status,
+  .git-pending :is(.git-open, .git-branch-control) {
+    font-size: 11px;
+    padding: 2px 5px;
+    gap: 4px;
+    line-height: 16px;
   }
 }
 @container (max-width:450px) {
@@ -763,13 +779,6 @@ main:has(.terminal-panel.expanded) .workspace {
   .tools {
     gap: var(--item-gap);
   }
-  .status,
-  .git-pending :is(.git-open, .git-branch-control) {
-    font-size: 11px;
-    padding: 2px 5px;
-    gap: 4px;
-    line-height: 16px;
-  }
 }
 @container (max-width:769px) {
   .flow.indexed {
@@ -789,7 +798,7 @@ main:has(.terminal-panel.expanded) .workspace {
     font-size: var(--type-label);
   }
 }
-@container (max-width: 385px) {
+@container (max-width: 450px) {
   .pane .pane-head {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto auto;
@@ -823,6 +832,15 @@ main:has(.terminal-panel.expanded) .workspace {
 }
 @container (max-width: 255px) {
   .pane-heading .temporary-folder svg {
+    display: none;
+  }
+}
+@container (max-width: 205px) {
+  .pane-actions .icon.pane-open {
+    width: 22px;
+  }
+  .pane-actions .pane-open svg:last-child,
+  .pane-heading small svg {
     display: none;
   }
 }
@@ -872,6 +890,11 @@ main:has(.terminal-panel.expanded) .workspace {
 @container toolbar (max-width: 920px) {
   .topbar .actions:has(.ports-trigger) {
     gap: 8px;
+  }
+}
+@container toolbar (max-width: 520px) {
+  .topbar .actions:has(.update-action) {
+    gap: var(--item-gap);
   }
 }
 @media (max-height: 730px) {

@@ -1,6 +1,9 @@
 import { nextTick, watch, type Ref } from 'vue'
 import { readRecovery, saveRecovery } from './recovery'
 import {
+  boardGroup,
+  boardOrigin,
+  boardProject,
   connected,
   message,
   focus,
@@ -39,6 +42,7 @@ function snapshot(layout: Layout) {
   const panes = sessions.value.filter(
     (s) =>
       s.visibility === 'open' ||
+      s.visibility === 'minimized' ||
       (s.visibility === 'background' && !s.taskRun) ||
       hasDraft(s.draft) ||
       s.queue.length,
@@ -50,9 +54,9 @@ function snapshot(layout: Layout) {
     collapsed: layout.collapsed.value,
     initial: draft(layout.initial.value),
     project: layout.draftProject.value,
-    groupFilter: groupFilter.value,
-    projectFilter: projectFilter.value,
-    focus: panes.findIndex((s) => s.key === focus.value),
+    groupFilter: boardGroup.value,
+    projectFilter: boardProject.value,
+    focus: panes.findIndex((s) => s.key === (boardOrigin.value?.focus ?? focus.value)),
     panes: panes.map((s) => ({
       cwd: s.cwd,
       draftScope: s.draftScope,
@@ -134,7 +138,7 @@ export async function restoreWorkspace(layout: Layout) {
         )
         if (!p.cwd) s.draftScope = p.draftScope
         s.title = p.title
-        s.visibility = p.visibility === 'open' ? 'open' : 'background'
+        s.visibility = p.visibility === 'open' || p.visibility === 'minimized' ? p.visibility : 'background'
         s.draft = p.draft
         if (p.role !== undefined) s.role = p.role
         if (p.roleReady !== undefined) s.roleReady = p.roleReady

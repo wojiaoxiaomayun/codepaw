@@ -11,13 +11,13 @@ import {
   SquareTerminal,
 } from 'lucide-vue-next'
 import {
+  dockStateLabel,
   focus,
   groupSessions,
   nameOf,
   openTask,
   previewSessions,
   state,
-  stateLabel,
   visible,
   type Session,
 } from './board'
@@ -73,20 +73,23 @@ function follow(event?: PointerEvent) {
 function leave() {
   if (!peek.value?.keyboard) peek.value = undefined
 }
-function scale(list: Session[], i: number) {
+function tickTransform(list: Session[], i: number) {
   const p = peek.value
-  const lift = p?.list === list ? 1.3 * Math.exp(-0.55 * (p.position - i) ** 2) : 0
-  return 1 + Math.max(list[i] === sessions.value[current.value] ? 0.48 : 0, lift)
+  const weight = p?.list === list ? Math.exp(-0.55 * (p.position - i) ** 2) : 0
+  if (list[i].visibility === 'minimized') return `scale(${1 + 0.4 * weight})`
+  const lift = Math.max(list[i] === sessions.value[current.value] ? 0.48 : 0, 1.3 * weight)
+  return `scaleX(${1 + lift})`
 }
-function open(s: Session) {
+function open(s: Session, solo = s.visibility !== 'minimized') {
   if (expanded.value) overview.value?.hidePopover()
   peek.value = undefined
-  openTask(s)
+  openTask(s, solo)
 }
 function step(delta: number) {
   const list = sessions.value
-  if (current.value < 0) open(delta < 0 ? list[list.length - 1] : list[0])
-  else open(list[(current.value + delta + list.length) % list.length])
+  // Keep cycling in focus mode even when the next session was minimized.
+  if (current.value < 0) open(delta < 0 ? list[list.length - 1] : list[0], true)
+  else open(list[(current.value + delta + list.length) % list.length], true)
 }
 function tick(i: number) {
   return track.value?.querySelectorAll<HTMLButtonElement>('.dock-tick')[i]
@@ -183,17 +186,18 @@ onBeforeUnmount(() => resize.disconnect())
           <button
             v-for="(s, i) in list"
             :key="s.key"
+            :id="'dock-' + s.key"
             class="dock-tick"
-            :class="[state(s), { highlighted: peek?.s === s }]"
+            :class="[state(s), { highlighted: peek?.s === s, minimized: s.visibility === 'minimized' }]"
             :tabindex="s === sessions[Math.max(0, current)] ? 0 : -1"
             :aria-current="s === sessions[current] || undefined"
-            :aria-label="nameOf(s.cwd) + ' · ' + s.title + ' · ' + stateLabel(s)"
+            :aria-label="nameOf(s.cwd) + ' · ' + s.title + ' · ' + dockStateLabel(s)"
             @focus="focused($event, list, i)"
             @keydown.up.prevent="move(sessions.indexOf(s) - 1)"
             @keydown.down.prevent="move(sessions.indexOf(s) + 1)"
             @click="open(s)"
           >
-            <i :style="{ transform: 'scaleX(' + scale(list, i) + ')' }" />
+            <i :style="{ transform: tickTransform(list, i) }" />
           </button>
         </div>
       </div>
@@ -266,7 +270,7 @@ onBeforeUnmount(() => resize.disconnect())
       <TaskPreview :s="peek.s" />
       <div class="row dock-caption">
         <strong class="truncate">{{ peek.s.title }}</strong>
-        <span class="row" :class="state(peek.s)"><i class="dot" />{{ stateLabel(peek.s) }}</span>
+        <span class="row" :class="state(peek.s)"><i class="dot" />{{ dockStateLabel(peek.s) }}</span>
       </div>
       <div class="dock-path">{{ nameOf(peek.s.cwd) }}</div>
     </div>
@@ -398,6 +402,11 @@ onBeforeUnmount(() => resize.disconnect())
 .dock-tick.highlighted i {
   background: var(--text);
 }
+.dock-tick.minimized i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+}
 .dock-count {
   flex: none;
   color: var(--muted);
@@ -476,14 +485,12 @@ onBeforeUnmount(() => resize.disconnect())
   display: flex;
   flex-direction: column;
 }
-@media (prefers-reduced-motion: no-preference) {
-  .dock-tick i {
-    transition:
-      transform 120ms var(--ease-out),
-      background-color 100ms;
-  }
-  .dock-preview {
-    transition: translate 105ms var(--ease-out);
-  }
+html[data-motion='on'] .dock-tick i {
+  transition:
+    transform 120ms var(--ease-out),
+    background-color 100ms;
+}
+html[data-motion='on'] .dock-preview {
+  transition: translate 105ms var(--ease-out);
 }
 </style>

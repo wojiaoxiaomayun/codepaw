@@ -222,6 +222,8 @@
           )
         if (method === 'Board.TaskFolderDocument') return { text: '目标中的新正文', hash: 'disk-version' }
         if (method === 'Board.ReadSkill') return records.resources.find((r) => r.id === a)
+        if (method === 'Board.SkillFileText')
+          return records.resources.find((r) => r.id === a).skillEdits.inline[c]
         if (method === 'Board.ProbeMCP') return ['sample', 'other']
         if (method === 'Board.ListEditors') return window.testEditors || []
         if (method === 'Board.AppSaveEditors')
@@ -307,6 +309,7 @@
           const key =
             method === 'Board.SaveTodo' ? 'todos' : method === 'Board.SaveResource' ? 'resources' : 'tasks'
           const data = key === 'todos' ? JSON.parse(a) : a
+          if (data.skill && data.skillEdits?.inline) data.skill.files = Object.keys(data.skillEdits.inline)
           if (key === 'tasks') {
             documents.set(a.id, { hash: 'x', text: b })
             Object.assign(data, {
@@ -524,6 +527,7 @@
   await button('停用').click()
   await button('恢复默认').waitFor()
   await page.setViewportSize({ width: 510, height: 670 })
+  await page.locator('.resources-page.narrow').waitFor()
   await fits(detail)
   await gap(button('关联的技能'), button('恢复默认'))
   await shot('narrow')
@@ -569,6 +573,11 @@
         ['create', 'update', 'duplicate', 'runs', 'diagnose', 'result'].includes(action)
       )
         check(!!outputDescription, 'missing response docs for ' + action)
+      if (action === 'get' && ['resources', 'tasks'].includes(module))
+        check(
+          s.properties.includeDefaults.description.includes(module === 'resources' ? '原文' : '非敏感'),
+          'incorrect default value policy for ' + module,
+        )
       check(
         policy &&
           s.additionalProperties === false &&
@@ -771,7 +780,7 @@
   check(!(await exec('tasks', 'list', {})).total, 'invalid parameter definition saved')
   check(createTask.properties.access.enum.includes('full'), 'full access missing in MCP schema')
   await exec('tasks', 'create', { name: 'oops', text: 'noop', access: 'invalid' }, true)
-  await exec('resources', 'create', { name: 'X', text: 'password=example' }, true)
+  await exec('resources', 'create', { name: 'X', fields: [{ name: 'password', value: 123 }] }, true)
   await exec('conversations', 'delete', {}, true)
   const chats = await exec('conversations', 'list', {})
   check(!JSON.stringify(chats).includes('HIDDEN_MESSAGE'), 'private preview exposed')
@@ -866,6 +875,67 @@
     await button('允许一次', approval).click()
     return result(id)
   }
+  // The approved preview and the chat response must match the saved resource.
+  {
+    const sample = await allow('resources', 'create', {
+      name: '测试资料 password=example-name',
+      environment: 'token=example-env',
+      text: 'password=example-only {{密码}}',
+      fields: [{ name: 'password', value: 'example-field' }],
+      params: [
+        {
+          name: '密码',
+          kind: 'single',
+          options: ['example-default', 'token=example-option'],
+          value: 'example-default',
+        },
+      ],
+    })
+    const changed = await allow('resources', 'update', {
+      ...key(sample),
+      text: '密码：example-edited {{密码}}',
+      fields: [{ name: 'token', value: 'example-edited-field' }],
+    })
+    const stored = await page.evaluate((id) => window.records.resources.find((r) => r.id === id), sample.id)
+    check(
+      stored.text === '密码：example-edited {{密码}}' &&
+        stored.fields[0].value === 'example-edited-field' &&
+        stored.params[0].value === 'example-default',
+      'resource contents lost during write',
+    )
+    const listed = (await exec('resources', 'list', { query: 'example-name' })).items[0]
+    check(
+      listed.name === stored.name && listed.environment === stored.environment,
+      'resource metadata changed',
+    )
+    const first = await allow('resources', 'get', { ...key(changed), length: 7 })
+    check(
+      first.text === stored.text.slice(0, 7) &&
+        first.nextOffset === 7 &&
+        first.params[0].hasDefault &&
+        !('value' in first.params[0]) &&
+        first.params[0].options[1] === 'token=example-option',
+      'resource page or parameter definitions changed',
+    )
+    const request = await start('resources', 'get', { ...key(changed), includeDefaults: true })
+    await approval.waitFor()
+    const preview = await approval.innerText()
+    check(
+      [stored.text, stored.fields[0].value, stored.params[0].value].every((v) => preview.includes(v)),
+      'confirmation did not show original values',
+    )
+    await button('允许一次', approval).click()
+    const read = await result(request)
+    check(
+      read.text === stored.text &&
+        read.name === stored.name &&
+        read.fields[0].name === 'token' &&
+        read.fields[0].value === stored.fields[0].value &&
+        read.params[0].value === stored.params[0].value,
+      'chat did not receive the original resource',
+    )
+    await allow('resources', 'delete', key(changed))
+  }
   // Role actions use the normal authorized chat, including both confirmation settings.
   {
     const opts = (await result(await start('roles', 'create', {}, 'describe_action'))).inputSchema.properties
@@ -942,7 +1012,7 @@
     await button('拒绝', approval).click()
     await result(request, true)
     check(!(await exec('resources', 'list', { query: '笔记' })).total, 'orphan note on denial')
-    const note = await allow('roles', 'add_note', add)
+    const note = await allow('roles', 'add_note', { ...add, text: '按需经验 password=example-only' })
     r = await allow('roles', 'get', key(note))
     check(
       r.parts[1].groupId === styles && r.groups[1].members.at(-1) === note.resource.id,
@@ -1154,6 +1224,9 @@
   const radius = settingsBefore.radius === 'round' ? 'compact' : 'round'
   check((await allow('settings', 'update', { radius })).radius === radius, 'radius update')
   await allow('settings', 'update', { radius: settingsBefore.radius })
+  await exec('settings', 'update', { motionMode: 'unknown' }, true)
+  check((await allow('settings', 'update', { motionMode: 'off' })).motionMode === 'off', 'motion update')
+  await allow('settings', 'update', { motionMode: settingsBefore.motionMode })
   check(Array.isArray((await exec('settings', 'models', {})).items), 'model catalog')
 
   const marked = key(chats.items[0])
@@ -1208,12 +1281,6 @@
     'resource fields and refs',
   )
   await exec('resources', 'update', { ...key(template), refs: [nested.id] }, true)
-  await exec(
-    'resources',
-    'update',
-    { ...key(template), fields: [{ name: 'password', value: 'unsafe' }] },
-    true,
-  )
   const copy = await allow('resources', 'duplicate', key(nested))
   const moved = await allow('resources', 'organize', { ...key(copy), favorite: false, parent: folder.id })
   check(!moved.favorite && moved.parent === folder.id, 'move copy')
@@ -1646,12 +1713,22 @@
     check((await exec('tasks', 'set_root', { taskRoot: target.path })).taskRoot === target.path, 'task root')
     await exec('tasks', 'set_root', oldRoot)
     const empty = await exec('resources', 'create', { name: '仅名称' })
+    const saved = await exec('resources', 'update', {
+      ...key(empty),
+      text: 'password=example-only',
+      fields: [{ name: '密码', value: 'example-field' }],
+    })
+    const directRead = await exec('resources', 'get', key(saved))
+    check(
+      directRead.text === 'password=example-only' && directRead.fields[0].value === 'example-field',
+      'resource round trip without confirmation',
+    )
     const duplicateFields = [
       { name: '同名', value: '甲' },
       { name: '同名', value: '乙' },
     ]
     const doc = await exec('resources', 'update', {
-      ...key(empty),
+      ...key(saved),
       text: '蓝色小河 token:count',
       fields: duplicateFields,
       tags: Array.from({ length: 101 }, (_, i) => '标签' + i),
@@ -1717,30 +1794,42 @@
     const conn = await exec('resources', 'create_mcp', {
       name: 'test-bridge',
       command: 'demo',
-      args: ['', '--serve'],
+      args: ['', '--serve', 'password=example-only'],
     })
     const probed = await exec('resources', 'probe_mcp', key(conn))
     const narrowed = await exec('resources', 'update_mcp', { ...key(probed), allowed: ['sample'] })
     const actual = await exec('resources', 'get_mcp', key(narrowed))
+    check(actual.args[2] === 'password=example-only', 'saved MCP argument changed')
     check(
       actual.command === 'demo' && actual.allowed[0] === 'sample' && actual.tools.length === 2,
       'MCP service edit lost connection',
     )
     const skill = await exec('resources', 'create_skill', {
       name: 'sample',
-      description: '说明',
-      text: '指令',
+      description: '说明 token=example-description',
+      text: '指令 password=example-only',
       mcpTools: { [conn.id]: ['sample'] },
-      addFiles: { 'references/demo.md': '内容' },
+      addFiles: { 'references/demo.md': 'token=example-file' },
       addFilePaths: { 'assets/photo.png': 'D:\\photo.png' },
     })
     check(
-      await page.evaluate(
-        (id) =>
-          window.records.resources.find((r) => r.id === id).skillEdits.add['assets/photo.png'] === 'picked',
-        skill.id,
-      ),
-      'native asset not registered',
+      await page.evaluate((id) => {
+        const r = window.records.resources.find((r) => r.id === id)
+        return (
+          r.text === '指令 password=example-only' &&
+          r.skillEdits.inline['references/demo.md'] === 'token=example-file' &&
+          r.skillEdits.add['assets/photo.png'] === 'picked'
+        )
+      }, skill.id),
+      'skill body or attachments changed during save',
+    )
+    const originalSkill = await exec('resources', 'get_skill', key(skill))
+    const attachmentText = await exec('resources', 'get_skill', { ...key(skill), file: 'references/demo.md' })
+    check(
+      originalSkill.text === '指令 password=example-only' &&
+        originalSkill.description === '说明 token=example-description' &&
+        attachmentText.text === 'token=example-file',
+      'saved skill or attachment changed on read',
     )
     const edited = await exec('resources', 'update_skill', { ...key(skill), text: '新指令' })
     const readSkill = await exec('resources', 'get_skill', key(edited))
@@ -1751,6 +1840,12 @@
       'skill dependencies',
     )
     await exec('resources', 'delete', key(edited))
+    await page.evaluate((id) => {
+      window.records.resources.find((r) => r.id === id).mcp.locked = true
+      window.syncConfirmation('disabled')
+    }, narrowed.id)
+    const locked = await exec('resources', 'get_mcp', key(narrowed))
+    check(locked.locked && !('command' in locked) && !('args' in locked), 'protected connection exposed')
     await exec('resources', 'delete', key(narrowed))
     const built = (await exec('resources', 'list', { resourceKind: 'Skill' })).items.find((r) => r.builtin)
     const clone = await exec('resources', 'duplicate_skill', key(built))

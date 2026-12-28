@@ -1,6 +1,6 @@
-import { nextTick, shallowRef, toRaw } from 'vue'
+import { shallowRef, toRaw } from 'vue'
 import { call } from 'mygo-runtime'
-import { view, type Session } from './board'
+import { navigate, returnToSession, type Session } from './board'
 import { inputs, type Draft } from './draft'
 import { byId } from './resources'
 import { roles, roleTarget, avatarOf, type Role } from './roles'
@@ -54,21 +54,15 @@ export const roleOrigin = shallowRef<{ draft: Draft; session?: Session }>()
 export function manageRoles(draft: Draft, session?: Session) {
   roleOrigin.value = { draft, session }
   roleTarget.value = { id: (session ? session.role : draft.role)?.id }
-  view.value = 'roles'
+  navigate('roles', { fromSession: session?.key ?? '' })
 }
-export function backToChat(apply?: Role) {
+export function backToChat(apply: Role) {
   if (!roleOrigin.value) return
   const { session, draft } = roleOrigin.value
-  if (apply) {
-    if (session) setRole(session, apply)
-    else draft.role = choice(apply)
-  }
+  if (session) setRole(session, apply)
+  else draft.role = choice(apply)
   roleOrigin.value = undefined
-  view.value = 'all'
-  nextTick(() => {
-    const root = session ? document.getElementById(session.key) : document.querySelector('.welcome')
-    root?.querySelector<HTMLElement>('.ProseMirror,textarea')?.focus({ preventScroll: true })
-  })
+  returnToSession()
 }
 function refs(draft?: Draft) {
   return (

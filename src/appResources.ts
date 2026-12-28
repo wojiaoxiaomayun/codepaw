@@ -10,12 +10,12 @@ import {
   type Resource,
 } from './resources'
 import { editTemplate, prepareTemplate, parameterSummary } from './appParameters'
+import type { AppGrant } from './codepaw'
 import { resolveParameters } from './parameters'
 import { available } from './mcp'
 import { writeStore } from './store'
 import {
   checkDependencies,
-  checkText,
   direct,
   existing,
   fail,
@@ -32,16 +32,18 @@ import {
   type Params,
 } from './appRegistry'
 
-export function meta(r: Resource) {
+export function meta(r: Resource, role: AppGrant['role'] = 'chat') {
+  // Tasks can browse the catalog but cannot read resource contents.
+  const display = role === 'chat' ? (text: string) => text : safeText
   return {
     id: r.id,
     revision: r.revision,
-    name: safeText(r.name),
+    name: display(r.name),
     kind: r.kind,
     parent: r.parent,
-    folderPath: safeText(folderPath(r.parent)),
-    tags: safeText(r.tags),
-    environment: safeText(r.environment ?? ''),
+    folderPath: display(folderPath(r.parent)),
+    tags: display(r.tags),
+    environment: display(r.environment ?? ''),
     builtin: r.builtin,
     favorite: r.favorite,
   }
@@ -58,7 +60,7 @@ register(
   [],
   [...perPage, 'parent', 'favorite', 'resourceKind'],
   direct,
-  (p) =>
+  (p, c) =>
     page(
       resources.value
         .filter(
@@ -68,7 +70,7 @@ register(
             (!p.resourceKind || r.kind === p.resourceKind) &&
             (!p.query || matches(r, p.query)),
         )
-        .map(meta),
+        .map((r) => meta(r, c.grant.role)),
       p,
     ),
 )
@@ -84,7 +86,7 @@ register(
     if (r.builtin || r.kind === '分组') fail('请选择非内置资源')
     return page(
       resourceUsages(r.id)
-        .map((v) => ({ ...v, name: safeText(v.name) }))
+        .map((v) => (v.module === 'resources' ? v : { ...v, name: safeText(v.name) }))
         .filter((v) => match(v.name, p)),
       p,
     )
@@ -93,20 +95,19 @@ register(
 register(
   'resources',
   'capabilities',
-  '查看技能说明、依赖或 MCP 可用工具名，不读取凭据和启动配置',
+  '查看技能说明、依赖或 MCP 可用工具名，不读取服务启动配置',
   existing,
   [],
   direct,
   (p) => {
     const r = find(resources.value, p)
-    if (r.skill)
-      return { ...meta(r), description: safeText(r.skill.description), refs: r.refs, tools: r.mcpTools }
+    if (r.skill) return { ...meta(r), description: r.skill.description, refs: r.refs, tools: r.mcpTools }
     if (r.mcp)
       return {
         ...meta(r),
         transport: r.mcp.transport,
         global: r.mcp.global,
-        tools: available(r.mcp).map(safeText),
+        tools: available(r.mcp),
       }
     fail('请选择技能或 MCP')
   },
@@ -114,23 +115,20 @@ register(
 register(
   'resources',
   'get',
-  '读取普通资源正文、自定义字段、参数和引用',
+  '读取资料原文、自定义字段、参数和引用',
   existing,
   ['includeDefaults', 'offset', 'length'],
   review,
   async (p, c) => {
     const r = ordinary(p)
-    const part = textPage(safeText(r.text), p)
-    const fields = r.fields.map((f) => ({
-      name: safeText(f.name),
-      value: safeText(f.name + '=' + f.value) === f.name + '=' + f.value ? f.value : '[已隐藏疑似敏感内容]',
-    }))
+    const part = textPage(r.text, p)
+    const fields = r.fields
     const resolved = resolveParameters(r),
-      params = parameterInfo(resolved.fields, p.includeDefaults)
+      params = parameterInfo(resolved.fields, p.includeDefaults, 'original')
     await c.confirm({
       资源: r.name,
       '资源 ID': r.id,
-      发送给当前会话: part.text || '（正文为空）',
+      发给当前会话: part.text || '（正文为空）',
       自定义字段: fields.length ? fields : undefined,
       引用: r.refs.length ? r.refs.map((id) => byId(id)?.name) : undefined,
       参数定义: params.length ? (p.includeDefaults ? params : parameterSummary(resolved)) : undefined,
@@ -194,7 +192,6 @@ for (const action of ['create_group', 'update_group', 'create', 'update', 'dupli
       if (p.refs) r.refs = [...new Set(p.refs)]
       if (p.environment !== undefined) r.environment = p.environment
       editTemplate(r, before?.text ?? '', p.params)
-      checkText(p.name ?? '', p.text ?? '', p.environment ?? '', p.tags?.join(' ') ?? '')
       checkParent(r)
       const dest = parent(r.parent)
       if (!folder) references(r.refs, r)

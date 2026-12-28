@@ -1,6 +1,6 @@
 import { nextTick } from 'vue'
+import { motionEnabled } from './motion'
 
-const reduced = window.matchMedia('(prefers-reduced-motion: reduce)')
 const timing = { duration: 280, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', id: 'pane-layout' }
 
 function measure(workspace: HTMLElement) {
@@ -16,7 +16,7 @@ function measure(workspace: HTMLElement) {
 // The grid commits its final size in one render. Scaling the pane itself would
 // also scale the row heights measured by MessageStream's virtual list.
 export async function animatePaneLayout(workspace: HTMLElement) {
-  if (reduced.matches) return
+  if (!motionEnabled.value) return
   const before = measure(workspace)
   for (const { el } of before.values()) {
     for (const animation of el.getAnimations()) {
@@ -24,7 +24,7 @@ export async function animatePaneLayout(workspace: HTMLElement) {
     }
   }
   await nextTick()
-  if (!workspace.isConnected || reduced.matches) return
+  if (!workspace.isConnected || !motionEnabled.value) return
   for (const [id, { el, rect }] of measure(workspace)) {
     const from = before.get(id)?.rect
     if (!from) continue

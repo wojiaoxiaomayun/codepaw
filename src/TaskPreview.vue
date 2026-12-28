@@ -10,11 +10,9 @@ const props = defineProps<{ s: Session }>()
 // fetch more history just to display the thumbnail.
 const question = computed(() => {
   const item = props.s.pending ?? props.s.items.findLast((i) => i.type === 'userMessage')
-  if (!item && props.s.visibility === 'background' && !props.s.threadId) {
-    return {
-      text: '草稿 · ' + draftPreview(props.s.draft).slice(0, 120),
-      image: undefined,
-    }
+  if (!item && props.s.visibility !== 'open' && !props.s.threadId) {
+    const text = draftPreview(props.s.draft).slice(0, 120)
+    if (text) return { text: '草稿 · ' + text, image: undefined }
   }
   if (!item) return
   const image = userImages(item)[0]

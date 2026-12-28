@@ -3,11 +3,18 @@ import { appModules, type AppGrant, type AppNotice } from './codepaw'
 import { swatches, normalize } from './groups'
 import { icons, type Command } from './projectCommands'
 import { byId, expandResources, type Resource } from './resources'
-import { checkText, checkField, safeText } from './sensitiveText'
+import { checkText, checkField, hasSecret } from './sensitiveText'
 export { checkText, safeText } from './sensitiveText'
 import { parameterSchema, parseParameters, type ParameterEdit } from './appParameters'
 import type { Parameter, Values } from './parameters'
-import { accents, radiusStyles, markdownThemes, type SessionConfig, type Preferences } from './defaults'
+import {
+  accents,
+  motionModes,
+  radiusStyles,
+  markdownThemes,
+  type SessionConfig,
+  type Preferences,
+} from './defaults'
 import type { Task } from './tasks'
 import { bots, type RoleGroup, type RolePart } from './roles'
 
@@ -120,6 +127,7 @@ export type Params = {
   theme: 'light' | 'dark'
   accent: Preferences['accent']
   radius: Preferences['radius']
+  motionMode: Preferences['motionMode']
   markdownTheme: Preferences['markdownTheme']
   composerGlow: boolean
   autoPredict: boolean
@@ -228,7 +236,7 @@ const description: Record<keyof Params, string> = {
   favorite: '是否收藏',
   pinned: '是否置顶',
   archived: '查询已归档会话，默认 false',
-  fields: '普通资源的自定义字段，整体替换，空数组清空。值可使用 {{参数}}，请勿填密钥',
+  fields: '普通资源的自定义字段，整体替换，空数组清空。值可使用 {{参数}}，随资源原文保存',
   color: '分组颜色 · ' + swatches.map(([name, value]) => name + ' ' + value).join('、'),
   direction: '向上或向下移动一位',
   scripts: 'scripts 操作返回的可导入脚本名，导入时不执行',
@@ -249,6 +257,7 @@ const description: Record<keyof Params, string> = {
       .map(([key, name]) => key + ' ' + name)
       .join('、'),
   markdownTheme: 'Markdown 样式',
+  motionMode: '界面动效（always 始终开启、system 跟随系统、off 关闭动效）',
   composerGlow: '输入框发光效果',
   autoPredict: '自动预测',
   predictionCount: '预测条数，1 至 5',
@@ -315,6 +324,7 @@ const enums: Partial<Record<Field, readonly string[]>> = {
   theme: ['light', 'dark'],
   accent: Object.keys(accents),
   radius: Object.keys(radiusStyles),
+  motionMode: Object.keys(motionModes),
   markdownTheme: Object.keys(markdownThemes),
   gitMessageMode: ['standard', 'sample'],
 }
@@ -416,6 +426,8 @@ export function schema(k: Field, a: Action) {
     desc = '正文的起始字符位置，从 0 开始。使用结果中的 nextOffset 续读'
   if (k === 'refs' && a.action.endsWith('_skill')) desc = '该技能直接依赖的 MCP 服务 ID 列表，传 [] 清空依赖'
   if (k === 'hash' && a.module === 'resources') desc = '技能包版本'
+  if (k === 'includeDefaults' && a.module === 'resources')
+    desc = '按原文返回固定参数默认值，包括密码或令牌。默认只返回是否已设置'
   if (
     k === 'path' &&
     a.module === 'projects' &&
@@ -567,9 +579,11 @@ export function parse(a: Action, raw: unknown): Params {
       parsed.params = parseParameters(value)
       if (a.action === 'create' && parsed.params.some((p) => !p.kind || p.renameFrom !== undefined))
         fail('新参数需指定 kind，不需要 renameFrom')
-      for (const p of parsed.params) {
-        checkField(p.name, p.value ?? '')
-        for (const option of p.options ?? []) checkText(option)
+      if (a.module !== 'resources') {
+        for (const p of parsed.params) {
+          checkField(p.name, p.value ?? '')
+          for (const option of p.options ?? []) checkText(option)
+        }
       }
       continue
     }
@@ -620,7 +634,6 @@ export function parse(a: Action, raw: unknown): Params {
             )
           )
             invalid()
-          if (k === 'fields') checkField(row.name, row.value)
         }
         const names = value.map((row) => row[keys[0]].trim())
         if (k === 'items' && new Set(names).size !== names.length) fail('参数项重复 · ' + k)
@@ -687,9 +700,13 @@ export function textPage(text: string, p: Pick<Partial<Params>, 'offset' | 'leng
   return { text: text.slice(offset, end), nextOffset: end < text.length ? end : undefined }
 }
 // Fixed defaults are included only when explicitly requested.
-export function parameterInfo(fields: Parameter[], includeDefaults = false) {
+export function parameterInfo(
+  fields: Parameter[],
+  includeDefaults = false,
+  mode: 'filtered' | 'original' = 'filtered',
+) {
   return fields.map(({ name, kind, required, min, max, options, preset, value }) => {
-    checkText(name, ...(options ?? []))
+    if (mode === 'filtered') checkText(name, ...(options ?? []))
     return {
       name,
       kind,
@@ -698,9 +715,7 @@ export function parameterInfo(fields: Parameter[], includeDefaults = false) {
       max,
       options,
       preset: preset || undefined,
-      ...(includeDefaults && {
-        value: safeText(name + '=' + value) === name + '=' + value ? value : undefined,
-      }),
+      ...(includeDefaults && (mode === 'original' || !hasSecret(name + '=' + value)) && { value }),
       hasDefault: !!(preset || value.trim()),
     }
   })

@@ -12,6 +12,7 @@ const settings = [
   'access',
   'accent',
   'radius',
+  'motionMode',
   'markdownTheme',
   'composerGlow',
   'autoPredict',

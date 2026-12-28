@@ -8,13 +8,15 @@
 
 **CodePaw 是一款 Windows 桌面应用，把 Codex 多会话、项目待办和定时任务放在同一个窗口里。** 一个会话跑测试时，你可以审批另一个会话的命令，顺手检查 Git 或 SVN 的代码差异。每周都要做的项目总结，也可以保存为任务，按时生成报告。
 
-[下载 Windows x64 版](https://github.com/wojiaoxiaomayun/codepaw/releases/latest) · [查看 v0.4.5 更新说明](docs/releases/v0.4.5.md) · [▶ 观看 22 秒演示（MP4）](docs/media/codepaw-demo.mp4)
+[下载 Windows x64 版](https://github.com/wojiaoxiaomayun/codepaw/releases/latest) · [查看 v0.4.6 更新说明](docs/releases/v0.4.6.md) · [▶ 观看 22 秒演示（MP4）](docs/media/codepaw-demo.mp4)
 
 ![CodePaw 的「开始新会话」首屏，抱着笔记本电脑的猫猫和两个小伙伴出现在项目选择器与输入框上方](docs/media/new-session-zh.png)
 
 ## 一眼看清各个会话的进度
 
 会话可以平铺，也可以按项目分组。双击会话标题可以放大，按 `Esc` 回到平铺视图。右侧 Dock 中每根刻度代表一个会话，颜色表示任务状态，项目之间用细线分隔。滑过刻度或用上下方向键移动焦点，即可预览项目名和最近一轮对话。点击或按 Enter 切换会话。
+
+暂时不用的会话，点右上角的「−」最小化到 Dock。其余会话自动重排，点击对应的小圆点即可恢复。默认设置下，重启后仍保留最小化状态。
 
 点 Dock 的网格图标打开「会话总览」，可按面板顺序预览全部会话，或按项目分组查看。总览会单独记住你的选择。
 

@@ -2,7 +2,6 @@
 import { computed, nextTick, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from 'vue'
 import { call } from 'mygo-runtime'
 import {
-  ArrowLeft,
   Cable,
   ChevronDown,
   FileJson,
@@ -41,7 +40,7 @@ import McpImport from './McpImport.vue'
 import CodePawBuiltin from './CodePawBuiltin.vue'
 import ChoiceMenu from './ChoiceMenu.vue'
 
-const { draft, current, dirty, conflict, problem, unsafe, saving, explicit, load, flush } = useResourceDraft()
+const { draft, current, dirty, conflict, problem, saving, explicit, load, flush } = useResourceDraft()
 const page = ref<HTMLElement>(),
   tree = ref<InstanceType<typeof ResourceTree>>(),
   detail = ref<InstanceType<typeof ResourceDetail>>()
@@ -155,6 +154,7 @@ async function ready() {
   if (!ok) drawer.value = false
   return ok
 }
+defineExpose({ beforeBack: ready })
 async function select(id: string, reveal = false, keepTree = false) {
   if (draft.value?.id !== id) {
     if (!(await ready())) return
@@ -400,7 +400,6 @@ onDeactivated(() => {
         <PanelLeft />
       </button>
       <h1>资源库</h1>
-      <button v-if="origin" class="plain" @click="visitRole()"><ArrowLeft :size="16" />返回角色</button>
       <div class="ml row library-actions">
         <template v-if="!focusMode">
           <ChoiceMenu
@@ -476,8 +475,7 @@ onDeactivated(() => {
           :item="draft"
           :dirty="dirty"
           :saving="saving"
-          :problem="unsafe ? '检测到疑似密钥，请移除后再保存。' : problem"
-          :unsafe="unsafe"
+          :problem="problem"
           :conflict="conflict"
           :explicit="explicit"
           :source="importSource"

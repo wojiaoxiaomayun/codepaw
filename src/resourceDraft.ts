@@ -3,24 +3,9 @@ import { message } from './board'
 import { byId, expandResources, type Resource } from './resources'
 import { writeStore } from './store'
 import { completeParameters } from './parameters'
-import { hasSecret } from './sensitiveText'
 
 export const cloneResource = (r: Resource): Resource => JSON.parse(JSON.stringify(r))
 
-function suspicious(r: Resource) {
-  return [
-    r.name,
-    r.text,
-    r.tags,
-    r.environment || '',
-    r.skill?.description || '',
-    r.mcp?.url || '',
-    r.mcp?.command || '',
-    ...(r.mcp?.args || []),
-    ...r.fields.map((f) => f.name + '=' + f.value),
-    ...(r.params || []).map((p) => p.name + '=' + p.value),
-  ].some(hasSecret)
-}
 function validate(r: Resource) {
   if (!r.name.trim()) throw Error('请填写名称')
   if (r.fields.some((f) => !f.name.trim())) throw Error('请填写自定义字段名')
@@ -40,7 +25,6 @@ export function useResourceDraft() {
   const review = ref(false)
   const data = computed(() => JSON.stringify(draft.value))
   const dirty = computed(() => !!draft.value && saved.value !== data.value)
-  const unsafe = computed(() => dirty.value && !!draft.value && suspicious(draft.value))
   const current = computed(() => draft.value && byId(draft.value.id))
   const conflict = computed(
     () => !saving.value && !!draft.value?.revision && current.value?.revision !== draft.value.revision,
@@ -97,7 +81,7 @@ export function useResourceDraft() {
     clearTimeout(timer)
     if (pending && !(await pending)) return false
     while (dirty.value) {
-      if (conflict.value || unsafe.value) return false
+      if (conflict.value) return false
       if (explicit.value && !accept) {
         problem.value = '请先保存或取消当前修改'
         return false
@@ -113,7 +97,7 @@ export function useResourceDraft() {
   watch(data, () => {
     clearTimeout(timer)
     problem.value = ''
-    if (!dirty.value || !draft.value || conflict.value || unsafe.value) return
+    if (!dirty.value || !draft.value || conflict.value) return
     if (!explicit.value) timer = window.setTimeout(() => void flush(), 650)
   })
   watch([current, saving], () => {
@@ -128,5 +112,5 @@ export function useResourceDraft() {
   onDeactivated(() => {
     if (!explicit.value) void flush()
   })
-  return { draft, current, dirty, conflict, problem, unsafe, explicit, saving, load, flush }
+  return { draft, current, dirty, conflict, problem, explicit, saving, load, flush }
 }

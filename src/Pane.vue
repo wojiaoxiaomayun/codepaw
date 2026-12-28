@@ -13,6 +13,7 @@ import {
   LoaderCircle,
   Maximize2,
   MessageCircleQuestion,
+  Minus,
   Minimize2,
   Square,
   X,
@@ -27,6 +28,7 @@ import {
   interrupt,
   isTemporary,
   loadTurns,
+  minimizePane,
   nameOf,
   navigate,
   now,
@@ -45,7 +47,7 @@ import WorkingCat from './WorkingCat.vue'
 import CommandRail from './CommandRail.vue'
 import ResourceRole from './ResourceRole.vue'
 import { blankResource, type Resource } from './resources'
-import { addReplyToRole } from './replyRole'
+import { addReplyToRole, replySessionKey } from './replyRole'
 import ReplySelection from './ReplySelection.vue'
 import GitBranchPicker from './GitBranchPicker.vue'
 import { useGitPending } from './gitPending'
@@ -65,6 +67,7 @@ import AccessMenu from './AccessMenu.vue'
 import Approval from './Approval.vue'
 const props = defineProps<{ s: Session; solo: boolean; canZoom: boolean; compact: boolean }>()
 const replyResource = ref<Resource>()
+provide(replySessionKey, props.s.key)
 provide(addReplyToRole, (text) => {
   const name = text
     .trim()
@@ -179,7 +182,7 @@ function drop(event: DragEvent) {
             class="git-open"
             :title="pendingGit.title"
             :aria-label="(pendingGit.svn ? '打开项目 SVN，' : '打开项目 Git，') + pendingGit.summary"
-            @click="navigate('git', { project: s.cwd })"
+            @click="navigate('git', { project: s.cwd, fromSession: s.key })"
           >
             <GitCommitHorizontal :size="15" />
             <span v-if="pendingGit.total" class="git-count">{{ pendingGit.total }}</span>
@@ -203,6 +206,15 @@ function drop(event: DragEvent) {
           @click.prevent="emit('actions', $event)"
         >
           <FolderOpen /><ChevronDown />
+        </button>
+        <button
+          class="icon"
+          title="最小化到 Dock"
+          aria-label="最小化到 Dock"
+          :aria-controls="'dock-' + s.key"
+          @click="minimizePane(s, $event.detail === 0)"
+        >
+          <Minus />
         </button>
         <button v-if="canZoom" class="icon" @click="zoom" :title="solo ? '恢复平铺' : '最大化此会话'">
           <Minimize2 v-if="solo" /><Maximize2 v-else />

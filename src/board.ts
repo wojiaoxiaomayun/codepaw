@@ -166,7 +166,7 @@ export type Session = SessionConfig & {
   turnId: string
   completedTurnId?: string
   manualPredictions?: { threadId: string; turnId: string; messages: string[] }
-  visibility: 'open' | 'background' | 'closed'
+  visibility: 'open' | 'minimized' | 'background' | 'closed'
   status: 'idle' | 'done' | 'failed' | 'interrupted'
   problem: string
   draft: Draft
@@ -383,6 +383,9 @@ export function state(s: Session) {
 export function stateLabel(s: Session) {
   return s.prompts[0]?.params.questions ? '待回复' : states[state(s)]
 }
+export function dockStateLabel(s: Session) {
+  return (s.visibility === 'minimized' ? '已最小化 · ' : '') + stateLabel(s)
+}
 function notifySession(s: Session, status: string) {
   if (s.taskRun) return
   if (!savedSettings.notifications || window.mygo?.platform !== 'win32') return
@@ -428,6 +431,10 @@ export const ungroupedEntries = computed(() =>
 watch(projectByPath, (current, previous) => {
   const key = normalize(projectFilter.value)
   if (previous.has(key) && !current.has(key)) projectFilter.value = ''
+  if (boardOrigin.value?.project) {
+    const path = normalize(boardOrigin.value.project)
+    if (previous.has(path) && !current.has(path)) boardOrigin.value.project = ''
+  }
 })
 
 let generationProjects = 0
@@ -734,7 +741,37 @@ watch(current, (list) => {
 watch([selectedGroup, projectGroups], () => {
   if (groupFilter.value && (!selectedGroup.value || !projectGroups.value.length)) groupFilter.value = ''
 })
-export function navigate(to: View, scope: { project?: string; group?: string } = {}) {
+
+// Only a direct action in a conversation owns a return target. An empty key
+// denotes the new conversation composer, which has no pane yet.
+export const boardOrigin = ref<{
+  pane: string
+  project: string
+  group: string
+  focus: string
+  scroll: number
+}>()
+export const boardProject = computed(() => boardOrigin.value?.project ?? projectFilter.value)
+export const boardGroup = computed(() => boardOrigin.value?.group ?? groupFilter.value)
+
+type PageFilter = { project?: string; group?: string }
+export function navigate(to: View, scope: PageFilter & { fromSession?: string } = {}) {
+  boardOrigin.value =
+    view.value === 'all' && scope.fromSession !== undefined
+      ? {
+          pane: scope.fromSession,
+          project: projectFilter.value,
+          group: groupFilter.value,
+          focus: focus.value,
+          scroll: document.querySelector('main > .workspace, main > .start')?.scrollTop ?? 0,
+        }
+      : undefined
+  view.value = to
+  filterPage(scope)
+}
+// Changing a filter within the same page keeps its session shortcut.
+export function filterPage(scope: PageFilter) {
+  const to = view.value
   if (to === 'resources' || to === 'tasks' || to === 'roles') scope = { group: '' }
   if (to !== 'history') shelf.value = 'all'
   const project = scope.project || ''
@@ -743,11 +780,26 @@ export function navigate(to: View, scope: { project?: string; group?: string } =
   focus.value = ''
   projectFilter.value = project
   groupFilter.value = group
-  view.value = to
   if (search.value) search.value = ''
   else if (!changeScope && (to === 'history' || (to === 'all' && !current.value.length))) void refresh()
 }
+export function returnToSession() {
+  const origin = boardOrigin.value
+  if (!origin) return
+  const group = sections.value.some((g) => g.id === origin.group) ? origin.group : ''
+  navigate('all', { project: origin.project, group })
+  if (current.value.some((s) => s.key === origin.focus)) focus.value = origin.focus
+  nextTick(() => {
+    const board = document.querySelector('main > .workspace, main > .start')
+    if (board) board.scrollTop = origin.scroll
+    const root = origin.pane ? document.getElementById(origin.pane) : document.querySelector('.welcome')
+    root
+      ?.querySelector<HTMLElement>('.composer > textarea, .entry > textarea, .ProseMirror')
+      ?.focus({ preventScroll: true })
+  })
+}
 export function show(s: Session, solo = false) {
+  boardOrigin.value = undefined
   shelf.value = 'all'
   s.visibility = 'open'
   if (!inGroup(s)) groupFilter.value = ''
@@ -756,14 +808,26 @@ export function show(s: Session, solo = false) {
   view.value = 'all'
   focus.value = solo ? s.key : ''
 }
-export function openTask(s: Session) {
-  show(s, true)
+export function openTask(s: Session, solo = true) {
+  show(s, solo)
   nextTick(() => {
     const pane = document.getElementById(s.key)
+    if (!solo) pane?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
     const target =
       pane?.querySelector<HTMLElement>('.question-card:not(.folded)') ??
       pane?.querySelector<HTMLElement>('textarea, .ProseMirror')
     target?.focus({ preventScroll: true })
+  })
+}
+export function minimizePane(s: Session, keyboard: boolean) {
+  focus.value = ''
+  // User-minimized sessions outlive background task cleanup.
+  s.visibility = 'minimized'
+  if (!current.value.length) void refresh()
+  nextTick(() => {
+    const tick = document.getElementById('dock-' + s.key)
+    tick?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    if (keyboard) tick?.focus({ preventScroll: true })
   })
 }
 export function closePane(s: Session) {

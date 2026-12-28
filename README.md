@@ -8,13 +8,15 @@
 
 **CodePaw brings Codex sessions, project queues, and scheduled tasks into one Windows desktop app.** Run tests in one session, approve a command in another, and review a Git or SVN diff without switching windows. Save the instructions you reuse and schedule work like a weekly project report.
 
-[Download for Windows x64](https://github.com/wojiaoxiaomayun/codepaw/releases/latest) · [What’s new in v0.4.5 (中文)](docs/releases/v0.4.5.md) · [▶ Watch the 22-second demo (MP4)](docs/media/codepaw-demo.mp4)
+[Download for Windows x64](https://github.com/wojiaoxiaomayun/codepaw/releases/latest) · [What’s new in v0.4.6 (中文)](docs/releases/v0.4.6.md) · [▶ Watch the 22-second demo (MP4)](docs/media/codepaw-demo.mp4)
 
 ![CodePaw’s new session screen with the cat at its laptop above the project picker and prompt box](docs/media/new-session.png)
 
 ## Keep track of each session
 
 Tile conversations or group them by project. Double-click a session title to focus on it, then press `Esc` to return to the grid. Each tick in the Dock on the right represents a session. Colors indicate status, and thin lines separate projects. Hover or use the up and down arrow keys to preview the project and latest exchange. Click or press Enter to open the session.
+
+Click the minus button in a session’s header to minimize it to the Dock. The remaining tiles reflow. Click the dot to restore the session. By default, minimized sessions stay in the Dock across restarts.
 
 Click the Dock’s grid button to see all sessions in board order or grouped by project. The overview remembers your choice independently of the board layout.
 

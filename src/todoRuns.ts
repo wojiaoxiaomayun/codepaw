@@ -162,7 +162,7 @@ async function launch(todo: Todo) {
     s.model = config.model || (s.loaded ? previous.model : '')
     s.effort = config.effort
     s.access = config.access
-    s.visibility = 'open'
+    if (s.visibility !== 'minimized') s.visibility = 'open'
   }
   try {
     const started = send(s, draft, 'todo', work)

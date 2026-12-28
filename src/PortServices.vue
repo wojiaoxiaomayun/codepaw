@@ -355,10 +355,8 @@ onUnmounted(() => {
     padding-inline: 4px;
   }
 }
-@media (prefers-reduced-motion: no-preference) {
-  .ports-trigger b,
-  .ports-panel .confirm {
-    animation: fade-in 170ms ease-out;
-  }
+html[data-motion='on'] .ports-trigger b,
+html[data-motion='on'] .ports-panel .confirm {
+  animation: fade-in 170ms ease-out;
 }
 </style>

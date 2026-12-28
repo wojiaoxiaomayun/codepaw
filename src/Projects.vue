@@ -26,6 +26,7 @@ import {
 import {
   chooseFolder,
   color,
+  filterPage,
   groupFilter,
   isTemporary,
   message,
@@ -123,14 +124,15 @@ async function addProject() {
   const path = await chooseFolder()
   if (path) reveal(path)
 }
-function projectView() {
-  return view.value === 'tasks' || view.value === 'resources' ? 'all' : view.value
+function selectScope(scope: { project?: string; group?: string }) {
+  if (view.value === 'tasks' || view.value === 'resources') navigate('all', scope)
+  else filterPage(scope)
 }
 function selectGroup(id: string) {
-  navigate(projectView(), { group: groupFilter.value === id ? '' : id })
+  selectScope({ group: groupFilter.value === id ? '' : id })
 }
 function selectProject(path: string) {
-  navigate(projectView(), {
+  selectScope({
     project: same(path, projectFilter.value) ? '' : path,
   })
 }
@@ -220,7 +222,7 @@ function commandSettings() {
 }
 function openProjectView(target: 'git' | 'todos') {
   menu.value?.hidePopover()
-  navigate(target, { project: menuProject.value })
+  navigate(target, { project: menuProject.value, fromSession: sessionMenu.value })
 }
 function launchEditor(app: ProjectEditor) {
   menu.value?.hidePopover()

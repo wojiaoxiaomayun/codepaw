@@ -8,6 +8,9 @@ async (page) => {
   await page.setViewportSize({ width: 1250, height: 820 })
   await page.addInitScript(() => {
     localStorage.clear()
+    localStorage.setItem('codepaw.sessionDefaults.v1', JSON.stringify({
+      model: '', effort: '', access: 'workspace', motionMode: 'system',
+    }))
     const thread = { id: 'loading', cwd: 'D:\\Studio', name: '项目检查', updatedAt: Date.now() / 1000 }
     window.mygo = {
       on(_, cb) {

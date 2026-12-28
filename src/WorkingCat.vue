@@ -84,13 +84,11 @@
     transform: scaleY(0.12);
   }
 }
-@media (prefers-reduced-motion: reduce) {
-  .working-cat {
-    --typing: 1.25s;
-  }
-  .kitten,
-  .eyes {
-    animation: none;
-  }
+html[data-motion='reduced'] .working-cat {
+  --typing: 1.25s;
+}
+html:not([data-motion='on']) .kitten,
+html:not([data-motion='on']) .eyes {
+  animation: none;
 }
 </style>

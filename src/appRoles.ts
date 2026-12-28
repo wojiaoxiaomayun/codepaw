@@ -394,7 +394,6 @@ register(
     const r = lookup(p),
       g = group(r, p.groupId)
     const note = { ...blankResource(), name: p.name.trim(), text: p.text }
-    checkText(note.name, note.text)
     note.params = completeParameters(note)
     expandResources([note.id], note)
     await c.confirm(

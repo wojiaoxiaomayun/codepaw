@@ -52,7 +52,7 @@
           case 'Board.SchedulePreview':
             return [Date.now() + 3600000]
           case 'Board.SaveResource':
-            if (name.text.includes('sample-value-for-testing')) window.plainSecret = true
+            window.savedResource = name
             if (args.length !== 1 || 'credential' in name || 'endpoint' in name)
               throw Error('retired external source fields in save')
             if (name.revision)
@@ -188,18 +188,18 @@
   await tag.press(',')
   await tag.press('Backspace')
   check((await editor.locator('.tag-pill').count()) === 3, 'tag removal failed')
-  await editor.getByLabel(/正文/).fill('token: sample-value-for-testing')
-  await editor
-    .getByRole('alert')
-    .filter({ hasText: /疑似密钥/ })
-    .waitFor()
-  check(
-    (await control('保存').isDisabled()) && (await page.evaluate(() => !window.plainSecret)),
-    'secret allowed in plain text',
-  )
-  await editor.getByLabel(/正文/).fill('按主题建立子目录')
-  await editor.getByRole('alert').waitFor({ state: 'hidden' })
+  const sample = '密码：example-only\ntoken: sample-value-for-testing'
+  await editor.getByLabel(/正文/).fill(sample)
+  await page.waitForFunction((text) => window.savedResource?.text === text, sample)
+  await saved()
+  check(!(await editor.getByRole('alert').count()), 'unexpected credential warning')
   await control('添加字段').click()
+  await editor.getByPlaceholder('字段名').fill('password')
+  await editor.getByPlaceholder('字段值').fill('example-only')
+  await page.waitForFunction(() => window.savedResource?.fields[0]?.value === 'example-only')
+  await saved()
+  check((await editor.getByLabel(/正文/).inputValue()) === sample, 'resource text changed on save')
+  await editor.getByLabel(/正文/).fill('按主题建立子目录')
   await editor.getByPlaceholder('字段名').fill('分隔符')
   await editor.getByPlaceholder('字段值').fill('-')
   await control(/所属分组/).click()

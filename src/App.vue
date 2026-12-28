@@ -2,8 +2,8 @@
 import { computed, nextTick, onMounted, onUnmounted, provide, ref, watch } from 'vue'
 import { call } from 'mygo-runtime'
 import {
+  ArrowLeft,
   ArrowUp,
-  Folder,
   GitBranch,
   History,
   LayoutDashboard,
@@ -22,13 +22,15 @@ import {
   X,
 } from 'lucide-vue-next'
 import {
-  color,
+  boardGroup,
+  boardOrigin,
+  boardProject,
   connect,
   connected,
   connecting,
   current,
+  filterPage,
   focus,
-  groupSessions,
   history,
   isTemporary,
   make,
@@ -40,12 +42,12 @@ import {
   notice,
   offline,
   previewSessions,
+  returnToSession,
   send,
   setSessionProject,
   sessions,
   sessionDefaults,
   toast,
-  groupFilter,
   projectFilter,
   projectByPath,
   selectedGroup,
@@ -67,7 +69,7 @@ import ProjectPicker from './ProjectPicker.vue'
 import { incomplete, queuedTodos } from './todos'
 import { restoreWorkspace } from './workspace'
 import { storeError, workspaceNotice } from './store'
-import Pane from './Pane.vue'
+import SessionBoard from './SessionBoard.vue'
 import SessionDock from './SessionDock.vue'
 import TerminalPanel from './TerminalPanel.vue'
 import CommandManager from './CommandManager.vue'
@@ -82,10 +84,11 @@ import { emptyDraft, hasDraft, preview, reading } from './draft'
 import ComposerOptions from './ComposerOptions.vue'
 import RolePicker from './RolePicker.vue'
 import RolePreview from './RolePreview.vue'
-import { reviewing, roleOrigin } from './roleTurns'
+import { reviewing } from './roleTurns'
 import AccessMenu from './AccessMenu.vue'
 import Settings from './Settings.vue'
 import Quota from './Quota.vue'
+import UpdateActions from './UpdateActions.vue'
 import PortServices from './PortServices.vue'
 import { accents, light, savedSettings, type Preferences } from './defaults'
 import { useThemeIcons } from './icons'
@@ -93,8 +96,8 @@ import { appVersion, updateHint, useAutoUpdate } from './updates'
 import { loadEditors } from './editors'
 import Projects from './Projects.vue'
 import ResizableSidebar from './ResizableSidebar.vue'
-import { animatePaneLayout } from './paneMotion'
 import { useThemeToggle } from './themeMotion'
+import { useInterfaceMotion } from './motion'
 import { ungrouped } from './groups'
 const sidebar = ref<InstanceType<typeof Projects>>()
 const terminalPanel = ref<InstanceType<typeof TerminalPanel>>()
@@ -106,6 +109,33 @@ const titles = {
   resources: '资源库',
   roles: '角色',
   tasks: '任务',
+}
+const rolePage = ref<InstanceType<typeof Roles>>()
+const resourcePage = ref<InstanceType<typeof Resources>>()
+const returning = ref(false)
+const backTitle = computed(() => {
+  const key = boardOrigin.value?.pane
+  const title = key && sessions.value.find((s) => s.key === key)?.title
+  return title ? '返回会话 · ' + title : '返回会话'
+})
+async function goBack() {
+  const target = boardOrigin.value
+  if (!target || returning.value || document.querySelector('dialog[open]')) return
+  returning.value = true
+  try {
+    const editor =
+      view.value === 'roles' ? rolePage.value : view.value === 'resources' ? resourcePage.value : null
+    if (editor && !(await editor.beforeBack())) return
+    if (target === boardOrigin.value) returnToSession()
+  } finally {
+    returning.value = false
+  }
+}
+// Consume Chromium's native Back even without a target so it cannot leave the desktop app.
+function mouseBack(event: MouseEvent) {
+  if (event.button !== 3 || (!window.mygo && !boardOrigin.value)) return
+  event.preventDefault()
+  void goBack()
 }
 const windows = window.mygo?.platform === 'win32'
 const customButtons = windows && !!window.mygo?.window
@@ -144,6 +174,7 @@ const settings = ref<Preferences>()
 const settingsPage = ref<'session' | 'editors' | 'updates'>('session')
 useAutoUpdate()
 useThemeIcons(light, settings)
+useInterfaceMotion(() => settings.value?.motionMode ?? savedSettings.motionMode)
 const toggleTheme = useThemeToggle(light)
 const accent = computed(() => accents[settings.value?.accent ?? savedSettings.accent])
 function openSettings(page: 'session' | 'editors' | 'updates' = updateHint.value ? 'updates' : 'session') {
@@ -156,12 +187,12 @@ watch(sessionDefaults, (next) => {
 })
 const initial = ref(emptyDraft()),
   draftProject = ref('')
-const introCwd = computed(() => draftProject.value || projectFilter.value)
+const introCwd = computed(() => draftProject.value || boardProject.value)
 watch(projectByPath, (projects, previous) => {
   const key = normalize(draftProject.value)
   if (previous.has(key) && !projects.has(key)) draftProject.value = ''
 })
-watch([projectFilter, groupFilter], () => {
+watch([boardProject, boardGroup], () => {
   draftProject.value = ''
 })
 const lightbox = ref<HTMLDialogElement>()
@@ -171,22 +202,6 @@ watch(preview, (src) => {
 })
 const introProject = ref<InstanceType<typeof ProjectPicker>>()
 const composer = ref<InstanceType<typeof DraftInput>>()
-const groupedByProject = computed(() => grouped.value && !focus.value && visible.value.length > 1)
-const groups = computed(() =>
-  groupedByProject.value ? groupSessions(visible.value) : [{ path: '', list: visible.value }],
-)
-const workspace = ref<HTMLElement>()
-watch([groups, columns], () => {
-  if (workspace.value) animatePaneLayout(workspace.value)
-})
-function grid(n: number) {
-  const cols = n === 1 ? 1 : n <= 4 ? (n === 3 && columns.value ? 3 : 2) : n <= 9 ? 3 : 4
-  return {
-    '--cols': cols,
-    '--rows': Math.ceil(n / cols),
-    '--composer-rows': n > cols || groups.value.length > 1 ? 1 : 2,
-  }
-}
 function selectProject(path: string) {
   draftProject.value = path
   nextTick(() => composer.value?.focus())
@@ -243,6 +258,11 @@ function submitIntro() {
   else void introProject.value?.open()
 }
 function key(e: KeyboardEvent) {
+  if (e.key === 'BrowserBack' && (window.mygo || boardOrigin.value)) {
+    e.preventDefault()
+    if (!e.repeat) void goBack()
+    return
+  }
   if (document.querySelector('dialog[open]')) return
   if (e.ctrlKey && e.code === 'Backquote') {
     e.preventDefault()
@@ -288,8 +308,12 @@ onMounted(() => {
   void loadEditors()
   void restoreWorkspace({ initial, draftProject, grouped, columns, compact, collapsed }).then(connect)
   window.addEventListener('keydown', key)
+  window.addEventListener('mouseup', mouseBack, true)
 })
-onUnmounted(() => window.removeEventListener('keydown', key))
+onUnmounted(() => {
+  window.removeEventListener('keydown', key)
+  window.removeEventListener('mouseup', mouseBack, true)
+})
 </script>
 
 <template>
@@ -403,20 +427,32 @@ onUnmounted(() => window.removeEventListener('keydown', key))
           <PanelLeft />
         </button>
         <span class="divider" />
-        <h2>{{ titles[view] }}</h2>
-        <button
-          v-if="selectedGroup"
-          class="group-chip truncate"
-          :title="'清除分组筛选 · ' + selectedGroup.name"
-          @click="navigate(view, { group: '' })"
-        >
-          <Layers3 :size="15" :style="{ color: selectedGroup.color }" /><span class="truncate">{{
-            selectedGroup.name
-          }}</span
-          ><X :size="13" />
-        </button>
-        <span v-if="view === 'all' && current.length" class="count">{{ current.length }}</span>
+        <div class="topbar-title">
+          <h2>{{ titles[view] }}</h2>
+          <button
+            v-if="boardOrigin"
+            class="plain page-back"
+            :title="backTitle"
+            :disabled="returning"
+            @click="goBack"
+          >
+            <ArrowLeft :size="15" />返回会话
+          </button>
+          <button
+            v-if="selectedGroup"
+            class="group-chip truncate"
+            :title="'清除分组筛选 · ' + selectedGroup.name"
+            @click="filterPage({ group: '' })"
+          >
+            <Layers3 :size="15" :style="{ color: selectedGroup.color }" /><span class="truncate">{{
+              selectedGroup.name
+            }}</span
+            ><X :size="13" />
+          </button>
+          <span v-if="view === 'all' && current.length" class="count">{{ current.length }}</span>
+        </div>
         <div class="ml row actions">
+          <UpdateActions v-if="windows" />
           <PortServices v-if="windows" />
           <button
             type="button"
@@ -465,8 +501,8 @@ onUnmounted(() => window.removeEventListener('keydown', key))
         {{ offline }}<button class="ml plain" @click="connect"><RotateCw :size="14" />重连</button>
       </div>
 
-      <KeepAlive><Roles v-if="view === 'roles'" /></KeepAlive>
-      <KeepAlive><Resources v-if="view === 'resources'" /></KeepAlive>
+      <KeepAlive><Roles v-if="view === 'roles'" ref="rolePage" /></KeepAlive>
+      <KeepAlive><Resources v-if="view === 'resources'" ref="resourcePage" /></KeepAlive>
       <TodoList v-if="view === 'todos'" @new="newSession" />
       <Tasks v-else-if="view === 'tasks'" />
       <GitView v-else-if="view === 'git'" />
@@ -476,104 +512,85 @@ onUnmounted(() => window.removeEventListener('keydown', key))
         <button v-if="selectedGroup.id !== ungrouped" class="secondary" @click="sidebar?.edit(selectedGroup)">
           <Plus :size="15" />添加项目
         </button>
-        <button v-else class="secondary" @click="navigate(view, { group: '' })">查看全部项目</button>
+        <button v-else class="secondary" @click="filterPage({ group: '' })">查看全部项目</button>
       </div>
       <div v-else-if="view === 'history'" class="history-view scroll"><HistoryList /></div>
-      <div
-        v-else-if="(view === 'all' || roleOrigin) && visible.length"
-        v-show="view === 'all'"
-        ref="workspace"
-        :class="['workspace', 'scroll', { grouped: groupedByProject }]"
-      >
-        <section v-for="group in groups" :key="group.path" class="group">
-          <div v-if="groupedByProject" class="group-title row">
-            <Folder :size="16" :style="{ color: color(group.path) }" />{{ nameOf(group.path)
-            }}<span class="count">{{ group.list.length }}</span>
-            <button class="icon" title="新建会话" @click="newSession(group.path)"><Plus /></button>
-          </div>
-          <div
-            :class="['grid', { trio: group.list.length === 3 && !columns }]"
-            :style="grid(group.list.length)"
-          >
-            <Pane
-              v-for="s in group.list"
-              :key="s.key"
-              :s="s"
-              @new="newSession(s.cwd)"
-              @temporary="newTemporary(s)"
-              @project="chooseProject(s, $event)"
-              @actions="sidebar?.openSessionMenu($event, s.cwd, s.key)"
-              :solo="!!focus"
-              :compact="compact"
-              :can-zoom="current.length > 1 || !!focus"
-            />
-          </div>
-        </section>
-      </div>
-
-      <div class="start scroll" v-else-if="view === 'all' || roleOrigin" v-show="view === 'all'">
-        <div class="welcome">
-          <div class="illustration" aria-hidden="true">
-            <svg viewBox="0 0 720 174" fill="none">
-              <ellipse cx="360" cy="90" rx="330" ry="51" transform="rotate(-8 360 90)" />
-              <circle cx="102" cy="95" r="4" fill="var(--blue)" />
-              <circle cx="646" cy="75" r="3" fill="var(--amber)" />
-              <path
-                d="M84 47q0 9 9 9-9 0-9 9 0-9-9-9 9 0 9-9zm514 70q0 8 8 8-8 0-8 8 0-8-8-8 8 0 8-8z"
-                fill="currentColor"
-              />
-            </svg>
-            <img src="./crew.webp" alt="" draggable="false" />
-          </div>
-          <h1>
-            <template v-if="introCwd"
-              >在 <em>{{ nameOf(introCwd) }}</em> 中开始</template
-            >
-            <template v-else-if="selectedGroup"
-              >在“<em>{{ selectedGroup.name }}</em
-              >”中开始</template
-            >
-            <template v-else>开始<em class="underlined">新会话</em></template>
-          </h1>
-          <div class="session-launch">
-            <span class="composer-glow" aria-hidden="true"><i /></span>
-            <ProjectPicker
-              ref="introProject"
-              class="intro-targets"
-              :cwd="introCwd"
-              :disabled="reading(initial) || creatingTemporary"
-              @change="selectProject"
-              @temporary="newTemporary('intro')"
-            />
-            <DraftInput
-              ref="composer"
-              intro
-              :cwd="introCwd"
-              :draft="initial"
-              @project="draftProject = $event"
-              @new="newSession(introCwd)"
-              @submit="submitIntro"
-            >
-              <template #access>
-                <AccessMenu v-model="intro.access" toolbar />
-              </template>
-              <template #role><RolePicker :draft="initial" /></template>
-              <template #settings>
-                <ComposerOptions v-model:model="intro.model" v-model:effort="intro.effort" />
-              </template>
-              <button
-                class="send"
-                title="开始会话"
-                :disabled="!connected || reading(initial)"
-                @click="submitIntro"
+      <KeepAlive v-if="view === 'all' || boardOrigin">
+        <SessionBoard
+          v-if="view === 'all' && (visible.length || !selectedGroup || selectedGroup.paths.length)"
+          :panes="visible"
+          :grouped="grouped"
+          :columns="columns"
+          :compact="compact"
+          :solo="!!focus"
+          @new="newSession"
+          @temporary="newTemporary"
+          @project="chooseProject"
+          @actions="(event, s) => sidebar?.openSessionMenu(event, s.cwd, s.key)"
+        >
+          <div class="welcome">
+            <div class="illustration" aria-hidden="true">
+              <svg viewBox="0 0 720 174" fill="none">
+                <ellipse cx="360" cy="90" rx="330" ry="51" transform="rotate(-8 360 90)" />
+                <circle cx="102" cy="95" r="4" fill="var(--blue)" />
+                <circle cx="646" cy="75" r="3" fill="var(--amber)" />
+                <path
+                  d="M84 47q0 9 9 9-9 0-9 9 0-9-9-9 9 0 9-9zm514 70q0 8 8 8-8 0-8 8 0-8-8-8 8 0 8-8z"
+                  fill="currentColor"
+                />
+              </svg>
+              <img src="./crew.webp" alt="" draggable="false" />
+            </div>
+            <h1>
+              <template v-if="introCwd"
+                >在 <em>{{ nameOf(introCwd) }}</em> 中开始</template
               >
-                <ArrowUp :size="19" :stroke-width="2.5" />
-              </button>
-            </DraftInput>
+              <template v-else-if="selectedGroup"
+                >在“<em>{{ selectedGroup.name }}</em
+                >”中开始</template
+              >
+              <template v-else>开始<em class="underlined">新会话</em></template>
+            </h1>
+            <div class="session-launch">
+              <span class="composer-glow" aria-hidden="true"><i /></span>
+              <ProjectPicker
+                ref="introProject"
+                class="intro-targets"
+                :cwd="introCwd"
+                :disabled="reading(initial) || creatingTemporary"
+                @change="selectProject"
+                @temporary="newTemporary('intro')"
+              />
+              <DraftInput
+                ref="composer"
+                intro
+                :cwd="introCwd"
+                :draft="initial"
+                @project="draftProject = $event"
+                @new="newSession(introCwd)"
+                @submit="submitIntro"
+              >
+                <template #access>
+                  <AccessMenu v-model="intro.access" toolbar />
+                </template>
+                <template #role><RolePicker :draft="initial" /></template>
+                <template #settings>
+                  <ComposerOptions v-model:model="intro.model" v-model:effort="intro.effort" />
+                </template>
+                <button
+                  class="send"
+                  title="开始会话"
+                  :disabled="!connected || reading(initial)"
+                  @click="submitIntro"
+                >
+                  <ArrowUp :size="19" :stroke-width="2.5" />
+                </button>
+              </DraftInput>
+            </div>
+            <HistoryList v-if="connected && (history.length || !projectFilter)" compact />
           </div>
-          <HistoryList v-if="connected && (history.length || !projectFilter)" compact />
-        </div>
-      </div>
+        </SessionBoard>
+      </KeepAlive>
       <SessionDock
         v-if="view === 'all' && previewSessions.length"
         v-model:grouped="grouped"

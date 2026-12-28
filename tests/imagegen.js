@@ -14,6 +14,9 @@ async (page) => {
       : route.fulfill({ path: 'public/codepaw.png', contentType: 'image/png' }),
   )
   await page.addInitScript(() => {
+    localStorage.setItem('codepaw.sessionDefaults.v1', JSON.stringify({
+      model: '', effort: '', access: 'workspace', motionMode: 'system',
+    }))
     const cwd = 'D:\\Studio\\Atlas'
     const thread = { id: 'paint', cwd, name: '应用图标设计', updatedAt: Date.now() / 1000 }
     const url = '/_attachments/' + 'a'.repeat(64) + '.png'
