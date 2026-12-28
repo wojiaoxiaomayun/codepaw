@@ -1,23 +1,29 @@
 <script setup lang="ts">
-import { computed, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { call, callWith } from 'mygo-runtime'
 import {
   AlertTriangle,
   ArrowDownToLine,
   Check,
+  Copy,
   FileMinus2,
+  FolderPlus,
   GitCommitHorizontal,
+  ListMinus,
+  ListPlus,
   LoaderCircle,
   Undo2,
 } from 'lucide-vue-next'
 import { message, toast } from './board'
 import { useContextMenu } from './contextMenu'
-import { changeNames, type GitFile, type GitStatus } from './git'
+import { changeNames, svnSelectable, type GitFile, type GitStatus } from './git'
+import { copy } from './messageActions'
 
 const props = defineProps<{
   repo: GitStatus
   draft: string
   checked: GitFile[]
+  filtered: boolean
   hiddenCount: number
   busy: boolean
 }>()
@@ -25,6 +31,7 @@ const emit = defineEmits<{
   start: []
   finish: [problem: string, committed: boolean]
   conflicts: []
+  check: [files: GitFile[], checked: boolean]
 }>()
 const labels = { commit: '提交', update: '更新', revert: '撤销更改', ignore: '忽略', add: '添加目录' }
 type Action = keyof typeof labels
@@ -35,6 +42,14 @@ const targets = ref<GitFile[]>([])
 const stamp = ref('')
 const problem = ref('')
 const { menu, keys, position } = useContextMenu()
+const untracked = shallowRef<GitFile>()
+const directory = ref('')
+const scope = shallowRef<GitFile[]>([])
+const allChecked = computed(() => {
+  const selected = new Set(props.checked.map((f) => f.path))
+  return scope.value.every((f) => selected.has(f.path))
+})
+const discardable = computed(() => scope.value.filter((f) => f.discardable))
 const conflicts = computed(() => props.repo.files.some((f) => f.kind === 'U'))
 const canCommit = computed(() => !!props.checked.length && !!props.draft.trim())
 const needsStamp = computed(() => action.value === 'commit' || action.value === 'revert')
@@ -48,13 +63,32 @@ const tip = computed(() =>
         : '提交勾选的变更到 SVN 服务器 · Ctrl+Enter',
 )
 let job: AbortController | undefined
-function context(event: MouseEvent | KeyboardEvent, path: string) {
-  const file = props.repo.files.find((f) => f.path === path)
-  if (props.busy || file?.kind !== '?' || file.blocked) return
-  targets.value = [file]
+async function context(event: MouseEvent | KeyboardEvent, path: string, files: GitFile[]) {
+  if (props.busy) return
+  const file = files.find((f) => f.path === path)
+  // Grouping rows end in "/" and have no SVN status of their own. A directory
+  // with property changes or a pending add is a real row without that suffix.
+  const folder = path.endsWith('/') || file?.svn?.dir
+  if (file?.blocked || (!folder && file?.kind !== '?')) return
+  untracked.value = file?.kind === '?' ? file : undefined
+  directory.value = folder ? path.replace(/\/$/, '') : ''
+  const prefix = directory.value + '/'
+  scope.value =
+    folder && !untracked.value
+      ? files.filter((f) => svnSelectable(f) && (path === '.' || f.path === path || f.path.startsWith(prefix)))
+      : []
   const box = (event.currentTarget as HTMLElement).getBoundingClientRect()
+  await nextTick()
   if ('clientX' in event && (event.clientX || event.clientY)) position(event.clientX, event.clientY)
   else position(box.left + 12, box.bottom)
+}
+function toggleDirectory() {
+  menu.value?.hidePopover()
+  if (!props.busy) emit('check', scope.value, !allChecked.value)
+}
+function copyDirectory() {
+  menu.value?.hidePopover()
+  void copy(directory.value, '相对路径')
 }
 async function ask(next: Action, files: GitFile[] = []) {
   if (props.busy) return
@@ -170,8 +204,27 @@ defineExpose({ activate, context, ask })
     class="context-menu menu-list scroll"
     @keydown.stop="keys"
   >
-    <button role="menuitem" :disabled="busy" @click="ask('ignore', targets)">
+    <button v-if="untracked?.svn?.dir" role="menuitem" :disabled="busy" @click="ask('add', [untracked])">
+      <FolderPlus />添加目录
+    </button>
+    <button v-if="untracked" role="menuitem" :disabled="busy" @click="ask('ignore', [untracked])">
       <FileMinus2 />添加到 svn:ignore
+    </button>
+    <button v-if="scope.length" role="menuitem" :disabled="busy" @click="toggleDirectory">
+      <ListMinus v-if="allChecked" /><ListPlus v-else />
+      <span>{{ allChecked ? '取消勾选' : '勾选' }}{{ filtered ? '筛选结果' : '目录内变更' }}</span>
+      <span class="ml subtle">{{ scope.length }}</span>
+    </button>
+    <button v-if="directory" role="menuitem" @click="copyDirectory"><Copy />复制相对路径</button>
+    <button
+      v-if="discardable.length && !repo.operation"
+      role="menuitem"
+      class="red"
+      :disabled="busy"
+      @click="ask('revert', discardable)"
+    >
+      <Undo2 /><span>{{ filtered ? '撤销筛选项' : '撤销目录内更改' }}</span>
+      <span class="ml subtle">{{ discardable.length }}</span>
     </button>
   </div>
   <dialog ref="dialog" aria-label="确认 SVN 操作" @click.self="dialog?.close()" @close="job?.abort()">

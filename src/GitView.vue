@@ -53,6 +53,7 @@ import GitConflict from './GitConflict.vue'
 import {
   branchRevision,
   fileKey,
+  svnSelectable,
   type GitFile,
   type IgnoreChange,
   type GitStatus,
@@ -223,9 +224,7 @@ async function refresh(prefer?: string): Promise<void> {
     const newConflict = !conflicts.value.length && next.files.some((f) => f.kind === 'U')
     repo.value = next
     if (next.svn) {
-      const retained = next.files.filter(
-        (f) => checked.value.has(f.path) && !f.blocked && f.kind !== 'U' && !(f.svn?.dir && f.kind === '?'),
-      )
+      const retained = next.files.filter((f) => checked.value.has(f.path) && svnSelectable(f))
       checked.value = new Set(retained.map((f) => f.path))
     } else checked.value.clear()
     if (old !== draftKey.value) {
@@ -637,7 +636,9 @@ async function copy() {
             :busy="busy"
             :draft="draft"
             :checked="svnFiles"
+            :filtered="!!search.trim()"
             :hidden-count="svnFiles.filter((f) => !matches(f)).length"
+            @check="checkFiles"
             @start="startSvn"
             @finish="finishSvn"
             @conflicts="showConflicts"
@@ -692,7 +693,8 @@ async function copy() {
             @add-directory="svnActions?.ask('add', [$event])"
             @discard="repo.svn ? svnActions?.ask('revert', $event) : askDiscard($event)"
             @context="
-              (event, path) => (repo?.svn ? svnActions?.context(event, path) : ignoreMenu?.open(event, path))
+              (event, path) =>
+                repo?.svn ? svnActions?.context(event, path, files) : ignoreMenu?.open(event, path)
             "
             @batch="askBatch(i === 1 ? 'unstageAll' : 'stageAll')"
           />

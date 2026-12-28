@@ -14,7 +14,7 @@ import {
   Plus,
   Undo2,
 } from 'lucide-vue-next'
-import { changeNames, fileKey, fileTree, type GitFile } from './git'
+import { changeNames, fileKey, fileTree, svnSelectable, type GitFile } from './git'
 
 const props = defineProps<{
   files: GitFile[]
@@ -38,7 +38,7 @@ const emit = defineEmits<{
   addDirectory: [file: GitFile]
 }>()
 const discardable = computed(() => props.files.filter((file) => file.discardable))
-const selectable = computed(() => props.files.filter((f) => !f.blocked && !(f.svn?.dir && f.kind === '?')))
+const selectable = computed(() => props.files.filter(svnSelectable))
 const allChecked = computed(
   () => selectable.value.length > 0 && selectable.value.every((f) => props.checked?.has(f.path)),
 )
@@ -140,7 +140,7 @@ function title(f: GitFile) {
             <ChevronRight v-if="folded.has(row.folderKey)" /><ChevronDown v-else />
           </button>
           <button
-            v-if="checked && !conflicts && !row.file.blocked && !(row.file.svn?.dir && row.file.kind === '?')"
+            v-if="checked && !conflicts && svnSelectable(row.file)"
             class="svn-check"
             role="checkbox"
             :aria-checked="checked.has(row.path)"

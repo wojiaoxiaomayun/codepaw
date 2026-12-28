@@ -64,6 +64,10 @@ export function fileKey(f: GitFile) {
   return (f.staged ? 'index:' : 'work:') + f.path
 }
 
+export function svnSelectable(file: GitFile) {
+  return !file.blocked && file.kind !== 'U' && !(file.svn?.dir && file.kind === '?')
+}
+
 export type IgnoreChange = { ignore: string; dir: string }
 type TreeRow = { key: string; depth: number; name: string; path: string; file?: GitFile; folderKey?: string }
 type Folder = { folders: Map<string, Folder>; files: GitFile[]; change?: GitFile }
