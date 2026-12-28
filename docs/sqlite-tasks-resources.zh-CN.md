@@ -66,7 +66,17 @@
 - `run.messageSent` 为 `true` 表示已接收，为 `false` 表示确认未发送，为 `null` 表示无法确认。结合 `turnId`、`stage`、`error`、`reasonCode` 和 `downgradeReason` 判断。收到会话编号不代表消息已发送。
 - `run.windowsSandbox` 是执行前通过 `config/read` 和 `windowsSandbox/readiness` 获取的模式、就绪状态和观测时间。只提取白名单状态，不读取日志，不回传配置原文。沙箱状态与 Codex 返回的文件权限分别记录，不能仅凭当前沙箱状态断定历史失败原因。
 
-内置 MCP 在 `tasks` 和 `resources` 的 `create`、`update` 操作中支持模板参数。`describe_action` 返回控件类型、默认值格式、日期预设和示例。下面的 `execute_action` 调用会创建一个手动任务，运行时用日历选择起止日期。
+创建或修改任务和普通资源时，模板参数是可选的。固定地址、端口等直接保存原文，无需添加占位符或内层 `params` 数组。例如，保存一个服务地址可以这样调用 `execute_action`。
+
+```json
+{
+  "module": "resources",
+  "action": "create",
+  "params": { "name": "搜索服务地址", "text": "https://search.example.com:9200" }
+}
+```
+
+只有需要在引用资源或运行任务时填写、选择或动态计算某个值，才为它定义模板参数。`describe_action` 返回控件类型、默认值格式、日期预设和示例。下面的手动任务需要用户在运行时用日历选择起止日期，因此使用日期范围控件。
 
 ```json
 {

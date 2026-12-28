@@ -53,9 +53,8 @@ const properties = {
 export const parameterSchema = {
   type: 'array',
   description:
-    '模板参数定义。text 中写 {{时间段}}，这里用同名 range 即可在执行时显示起止日历。未定义的占位符继承引用参数或生成必填文本。更新同名参数只改传入属性，renameFrom 改名，value 或 preset 传空字符串清空默认值，min/max 传 null 清除。[] 重置全部本地定义。',
+    '可选的模板参数定义。固定内容或无需修改参数时省略此数组。仅为需要动态填写的值定义同名控件。未定义的占位符继承引用参数或生成必填文本。更新同名参数只改传入属性，renameFrom 改名，value 或 preset 传空字符串清空默认值，min/max 传 null 清除。[] 重置全部本地定义。',
   items: { type: 'object', properties, required: ['name', 'kind'], additionalProperties: false },
-  examples: [[{ name: '时间段', kind: 'range', required: true, preset: 'lastWeek' }]],
 }
 
 export type ParameterEdit = Pick<Parameter, 'name'> &

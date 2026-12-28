@@ -16,7 +16,7 @@ func appTool(name, description string, keys ...string) object {
 	props := object{}
 	for _, key := range keys {
 		if key == "params" {
-			props[key] = object{"type": "object", "description": "Action input from describe_action. For task and resource templates, pair {{name}} in text with a nested params array of control definitions."}
+			props[key] = object{"type": "object", "description": "Action input from describe_action. For fixed content, omit the nested params array and add no placeholders. Only define template controls when the user needs variable input."}
 		} else {
 			props[key] = object{"type": "string"}
 		}

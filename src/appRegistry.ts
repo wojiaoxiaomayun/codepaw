@@ -188,7 +188,7 @@ const description: Record<keyof Params, string> = {
   revision: '列表返回的当前版本',
   name: '名称',
   title: '待办内容',
-  text: '正文。任务和普通资源可写 {{名称}} 作为占位符，在 params 数组中定义同名控件',
+  text: '正文',
   query: '按标题或名称筛选',
   path: '已知项目完整路径',
   command: 'PowerShell 命令。保存时不会自动执行',
@@ -236,7 +236,7 @@ const description: Record<keyof Params, string> = {
   favorite: '是否收藏',
   pinned: '是否置顶',
   archived: '查询已归档会话，默认 false',
-  fields: '普通资源的自定义字段，整体替换，空数组清空。值可使用 {{参数}}，随资源原文保存',
+  fields: '普通资源的自定义字段，整体替换，空数组清空。固定值按原文保存，仅需动态填写的值使用占位符',
   color: '分组颜色 · ' + swatches.map(([name, value]) => name + ' ' + value).join('、'),
   direction: '向上或向下移动一位',
   scripts: 'scripts 操作返回的可导入脚本名，导入时不执行',
@@ -414,6 +414,8 @@ export function schema(k: Field, a: Action) {
   }
   const clearPath = k === 'path' && a.module === 'todos'
   let desc = clearPath ? '已知项目完整路径，空字符串表示未关联项目' : description[k]
+  if (k === 'text' && a.optional.includes('params'))
+    desc = '正文。固定内容直接填写，仅在用户需要模板变量时添加 {{名称}} 占位符。修改正文时保留仍在使用的占位符'
   if (k === 'path' && a.module === 'projects' && a.action === 'add')
     desc = '已有目录的绝对路径。省略时让用户在本机选择文件夹'
   if (a.module === 'tasks' && a.action === 'create') {

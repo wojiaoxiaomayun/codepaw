@@ -549,6 +549,11 @@
     ),
     'missing or sticky grant',
   )
+  const instructions = await page.evaluate(() => window.turns[0].input.map((part) => part.text).join('\n'))
+  check(
+    instructions.includes('省略内层 params') && !instructions.includes('{{时间段}}'),
+    'built-in skill suggests adding a date range to fixed content',
+  )
   const modules = await result(await start(undefined, undefined, {}, 'list_modules'))
   check(
     modules.length === 8 &&
@@ -738,13 +743,26 @@
     (await result(await start(module, action, {}, 'describe_action'))).inputSchema
   const createTask = await schema('tasks', 'create')
   check(createTask.properties.autoLearn.type === 'boolean', 'missing autoLearn setting')
-  check(
-    createTask.properties.history && createTask.examples[0].text.includes('{{时间段}}'),
-    'missing template example',
-  )
+  check(createTask.properties.history, 'missing task history setting')
   for (const module of ['tasks', 'resources']) {
     for (const action of ['create', 'update']) {
-      const { items } = (await schema(module, action)).properties.params
+      const spec = await schema(module, action)
+      const { items, description } = spec.properties.params
+      const [plain, template] = spec.examples
+      check(
+        !spec.required.includes('params') &&
+          description.includes('省略') &&
+          !plain.text.includes('{{') &&
+          !('params' in plain) &&
+          spec.examples.every((example) => spec.required.every((field) => field in example)),
+        'fixed content requires template inputs in ' + module + '.' + action,
+      )
+      check(
+        module === 'resources'
+          ? !JSON.stringify(spec).includes('时间段')
+          : template.text.includes('{{时间段}}') && template.params[0].kind === 'range',
+        'incorrect date range example in ' + module + '.' + action,
+      )
       check(
         items.properties.kind.enum.length === 8 &&
           items.properties.preset.enum.includes('lastWeek') &&
@@ -874,6 +892,16 @@
       )
     await button('允许一次', approval).click()
     return result(id)
+  }
+  // The first examples should work as-is for a static service address.
+  {
+    const [plain] = (await schema('resources', 'create')).examples
+    const saved = await allow('resources', 'create', plain)
+    const [edit] = (await schema('resources', 'update')).examples
+    const changed = await allow('resources', 'update', { ...edit, ...key(saved), text: plain.text + '/docs' })
+    const read = await allow('resources', 'get', key(changed))
+    check(read.text === plain.text + '/docs' && !read.params.length, 'static resource acquired parameters')
+    await allow('resources', 'delete', key(changed))
   }
   // The approved preview and the chat response must match the saved resource.
   {

@@ -19,6 +19,30 @@ type Request = {
   tool: string
   args: { module?: string; action?: string; params?: unknown }
 }
+
+function templateExamples(a: Action) {
+  if (!a.optional.includes('params') || !['create', 'update'].includes(a.action)) return
+  const target = (name: string) => (a.action === 'update' ? { id: '列表中的 ID', revision: '当前版本' } : { name })
+  if (a.module === 'resources') {
+    return [
+      { ...target('搜索服务地址'), text: 'https://search.example.com:9200' },
+      {
+        ...target('按主题查找资料'),
+        text: '查找与 {{主题}} 相关的资料',
+        params: [{ name: '主题', kind: 'text', required: true }],
+      },
+    ]
+  }
+  return [
+    { ...target('文档巡检'), text: '逐页检查文档，列出失效链接。' },
+    {
+      ...target('按日期范围回顾工作'),
+      text: '整理 {{时间段}} 的工作记录',
+      params: [{ name: '时间段', kind: 'range', required: true }],
+    },
+  ]
+}
+
 async function dispatch(notice: AppNotice, g: AppGrant, { threadId, tool, args }: Request) {
   if (threadId !== g.threadId) fail('会话不匹配')
   const all = available(g)
@@ -36,16 +60,6 @@ async function dispatch(notice: AppNotice, g: AppGrant, { threadId, tool, args }
   const a = actions.find((a) => a.action === args.action) ?? fail('无权执行该操作')
   if (tool === 'describe_action') {
     const properties = Object.fromEntries([...a.required, ...a.optional].map((k) => [k, schema(k, a)]))
-    const examples =
-      a.optional.includes('params') && ['create', 'update'].includes(a.action)
-        ? [
-            {
-              ...(a.action === 'update' ? { id: '列表中的 ID', revision: '当前版本' } : { name: '工作回顾' }),
-              text: '整理 {{时间段}} 的工作记录',
-              params: [{ name: '时间段', kind: 'range', required: true }],
-            },
-          ]
-        : undefined
     return {
       title: a.title,
       policy: policyFor(a),
@@ -55,7 +69,7 @@ async function dispatch(notice: AppNotice, g: AppGrant, { threadId, tool, args }
         properties,
         required: a.required,
         additionalProperties: false,
-        examples,
+        examples: templateExamples(a),
       },
     }
   }
