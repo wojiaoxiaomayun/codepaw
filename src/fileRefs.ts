@@ -227,6 +227,14 @@ export function installFileRefs(md: MarkdownIt) {
       ? file + (code ?? escape(raw)) + '</span>'
       : button(file) + escape(raw) + '</button>'
   }
+  md.renderer.rules.file_citation = (tokens, i, _, env) => {
+    const path = tokens[i].content
+    if (typeof env?.hasFileCard === 'function' && env.hasFileCard(path)) return ''
+    // Keep an ordinary, clickable filename for unverified and out-of-project outputs.
+    const name = path.split('/').pop()!
+    const file = typeof env?.cwd === 'string' && localLink(encodeURIComponent(path), env.cwd, name)
+    return '<p>' + (file ? wrapFile(file, name) : escape(name)) + '</p>\n'
+  }
   const { code_inline, text } = md.renderer.rules
   md.renderer.rules.link_open = (tokens, i, _, env) => {
     const href = String(tokens[i].attrGet('href') || '')

@@ -62,7 +62,9 @@ async (page) => {
                     id: 'ans',
                     type: 'agentMessage',
                     phase: 'final_answer',
-                    text: '已生成 [季度报告](D:/Studio/Atlas/交付/季度报告.docx) 和数据汇总，另附 PDF。',
+                    text:
+                      '已生成 [季度报告](D:/Studio/Atlas/交付/季度报告.docx) 和数据汇总，另附 PDF。\n\n' +
+                      ':codex-file-citation{path="交付/数据汇总.xlsx" artifact_kind="workbook" purpose="output"}',
                   },
                 ],
               },
@@ -83,6 +85,7 @@ async (page) => {
     'irrelevant document diff',
   )
   check(!(await page.locator('.reply-documents').count()), 'duplicate document')
+  check(!(await page.locator('.answer').innerText()).includes('codex-file-citation'), 'raw history citation')
   check(await page.evaluate(() => window.opened.length === 0), 'opened without a click')
   await card.screenshot({ path: 'build/document-card.png', animations: 'disabled' })
   for (const btn of await card.locator('.open-document').all()) await btn.click()
@@ -301,6 +304,62 @@ async (page) => {
   })
   await html.locator('.edit-file').getByText('old.htm').waitFor()
   check(!(await html.locator('.open-document').count()), 'deleted HTML offered open')
+  const output = 'outputs/20261228/大科学装置 v1_双ES对比 #1.xlsx'
+  await page.evaluate((path) => {
+    const text = [
+      '已整理 84 条记录。',
+      '',
+      ':codex-file-citation{path="D:/Studio/Atlas/' + path + '" artifact_kind="workbook" purpose="output"}',
+      ':codex-file-citation{purpose="output"\n path="' + path + '" artifact_kind="workbook"}',
+      '',
+      '本次仅执行了只读查询。',
+      '',
+      ':codex-file-citation{path="E:/其他项目/附件.xlsx" purpose="output"}',
+      ':codex-file-citation{path="不存在.pdf" purpose="output"}',
+      '',
+      '~~~text',
+      ':codex-file-citation{path="示例.xlsx" purpose="output"}',
+      '~~~',
+    ].join('\n')
+    window.probes.length = 0
+    window.fire('turn/started', { turn: { id: 'outputs' } })
+    window.fire('item/completed', {
+      turnId: 'outputs',
+      item: { id: 'citations', type: 'agentMessage', phase: 'final_answer', text },
+    })
+  }, output)
+  const result = page.locator('.answer').filter({ hasText: '已整理 84 条记录' })
+  await result.waitFor()
+  check(!(await result.locator('article').innerText()).includes('artifact_kind'), 'raw streaming citation')
+  check(!(await page.evaluate(() => window.probes.length)), 'early citation probe')
+  await page.evaluate(() =>
+    window.fire('turn/completed', { turn: { id: 'outputs', status: 'completed', items: [] } }),
+  )
+  const button = result.getByRole('button', { name: '打开 ' + output })
+  await button.waitFor()
+  check((await result.locator('.document-file').count()) === 1, 'duplicate citation cards')
+  check(
+    (await result.locator('article p').allTextContents()).join('|') ===
+      '已整理 84 条记录。|本次仅执行了只读查询。|附件.xlsx|不存在.pdf',
+    'output citation leaked into prose or swallowed adjacent text',
+  )
+  check((await result.locator('pre code').innerText()).includes('codex-file-citation'), 'lost code example')
+  const checks = await page.evaluate(() => window.probes)
+  check(checks.join('|') === output + '|不存在.pdf', 'unexpected citation probes ' + JSON.stringify(checks))
+  for (const width of [1280, 520]) {
+    await page.setViewportSize({ width, height: 910 })
+    await button.hover()
+    await button.focus()
+    check(await result.evaluate((el) => el.scrollWidth <= el.clientWidth + 1), 'citation overflow')
+    await result.screenshot({ path: 'build/document-citation-' + width + '.png', animations: 'disabled' })
+  }
+  await button.click()
+  check((await page.evaluate(() => window.opened.at(-1)[1])) === output, 'wrong cited document')
+  await result.getByRole('link', { name: '附件.xlsx' }).click()
+  check(
+    (await page.evaluate(() => window.opened.at(-1).join(''))) === 'E:/其他项目/附件.xlsx',
+    'wrong outside citation',
+  )
   check(!errors.length, errors.join('\n'))
   return 'Document buttons, HTML review and undo, PPT, history, local links, deduplication, failed open, deleted files and layout passed'
 }

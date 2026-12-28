@@ -1,9 +1,11 @@
 <script lang="ts">
 import { copyIcon, copyTable, createMarkdown, followMarkdownLink, installReplyDetails } from './markdown'
 import { isDiagram } from './diagrams'
+import { installFileCitations } from './documents'
 const md = createMarkdown(true)
 md.disable('image')
 installReplyDetails(md)
+installFileCitations(md)
 // Keep conversation content from navigating the privileged desktop webview.
 const validateLink = md.validateLink
 md.validateLink = (url) => validateLink(url) || /^file:\/\/\/[a-z]:\//i.test(url)
@@ -105,17 +107,15 @@ watch(text, (value) => {
   }
 })
 onBeforeUnmount(() => clearTimeout(pendingRender))
-const body = computed(() => {
-  const diagrams: string[] = []
-  const env = { reply: props.reply, diagrams, cwd: props.cwd }
+const parsed = computed(() => {
+  const env = { agent: it.value.type === 'agentMessage', reply: props.reply, cwd: props.cwd }
   const tokens = md.parse(markdownSource.value, env)
-  const html = md.renderer.render(tokens, md.options, env)
   const documents = props.reply ? documentCandidates(tokens, props.cwd, props.reported) : []
-  return { html, diagrams, documents }
+  return { tokens, env, documents }
 })
 const documents = shallowRef<string[]>([])
 watch(
-  () => props.reply && body.value.documents,
+  () => props.reply && parsed.value.documents,
   async (paths, _, cleanup) => {
     documents.value = []
     if (!paths || !paths.length) return
@@ -126,6 +126,21 @@ watch(
   },
   { immediate: true },
 )
+const displayedFiles = computed(() => {
+  const paths = new Set(documents.value.map((path) => path.toLowerCase()))
+  for (const file of props.reported?.files ?? []) paths.add(file.path.toLowerCase())
+  return paths
+})
+const body = computed(() => {
+  const { tokens, env } = parsed.value
+  const diagrams: string[] = []
+  const html = md.renderer.render(tokens, md.options, {
+    ...env,
+    diagrams,
+    hasFileCard: (path: string) => displayedFiles.value.has(path.toLowerCase()),
+  })
+  return { html, diagrams }
+})
 // Mount Vue controls in place, including inside Markdown lists and blockquotes.
 const article = ref<HTMLElement>()
 function rememberDetails(event: Event) {

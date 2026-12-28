@@ -1,4 +1,4 @@
-import type { Token } from 'markdown-it'
+import type { MarkdownIt, Token } from 'markdown-it'
 import { relative, type EditSummary } from './turnChanges'
 import { extension, ruleFor } from './fileRules'
 
@@ -37,6 +37,37 @@ export function replyFileLocation(cwd: string, path: string) {
   return absoluteDocument(path) ? { cwd: path.slice(0, 3), path: path.slice(3) } : { cwd, path }
 }
 
+// A standalone Codex output directive describes a file, not a paragraph.
+// Parse at block level so fenced examples and the source lines of tables survive.
+export function installFileCitations(md: MarkdownIt) {
+  md.block.ruler.before(
+    'paragraph',
+    'file_citation',
+    (state, start, end, silent) => {
+      const pos = state.bMarks[start] + state.tShift[start]
+      if (!state.env?.agent || typeof state.env.cwd !== 'string') return false
+      if (!state.src.startsWith(':codex-file-citation{', pos)) return false
+      const source = state.src.slice(pos, Math.min(state.eMarks[end - 1], pos + 8192))
+      const match =
+        /^:codex-file-citation\{((?:\s*[\w-]+\s*=\s*"[^"\n]*")+)\s*\}[ \t]*(?=\n|$)/.exec(source)
+      if (!match) return false
+      const attrs = new Map(
+        Array.from(match[1].matchAll(/([\w-]+)\s*=\s*"([^"]*)"/g), (m) => [m[1], m[2]]),
+      )
+      if (attrs.has('purpose') && attrs.get('purpose') !== 'output') return false
+      const path = localDocumentPath((attrs.get('path') || '').replaceAll('\\\\', '\\'), state.env.cwd)
+      if (!path) return false
+      if (silent) return true
+      const token = state.push('file_citation', '', 0)
+      token.content = path
+      state.line = start + match[0].split('\n').length
+      token.map = [start, state.line]
+      return true
+    },
+    { alt: ['paragraph'] },
+  )
+}
+
 // Script-generated documents may only be mentioned in the final answer.
 // Use Markdown tokens so link captions, fenced examples and remote links
 // cannot be mistaken for local output paths.
@@ -53,6 +84,7 @@ export function documentCandidates(tokens: Token[], cwd: string, edits?: EditSum
     paths.push(path)
   }
   for (const token of tokens) {
+    if (token.type === 'file_citation') add(token.content)
     if (token.type !== 'inline') continue
     let linked = false
     for (const part of token.children || []) {
